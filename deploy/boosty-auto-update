@@ -158,7 +158,8 @@ if ! command -v curl >/dev/null; then
   status unavailable "Для проверок и скачивания релизов требуется curl."
   exit 0
 fi
-work="$(mktemp -d "$DATA/.auto-update-XXXXXXXX")"
+# Root-owned temporary directory, outside the service-writable data tree.
+work="$(mktemp -d)"
 trap 'rm -rf -- "$work"' EXIT
 release_url="https://github.com/$REPO/releases/download/dev"
 if ! curl -fLsS --retry 2 --connect-timeout 10 --max-time 70 "$release_url/SHA256SUMS" -o "$work/SHA256SUMS"; then
@@ -180,6 +181,21 @@ if (( !apply && !apply_override ));then
   exit 0
 fi
 
+# Fetch the exact checked source before applying either mode. Host scripts
+# must be refreshed along with binaries, not left at the first install.
+if ! command -v git >/dev/null; then
+  status failed 'Для обновления управляющих скриптов требуется git. Повторите установщик.'
+  exit 1
+fi
+if ! git clone --depth 1 --single-branch --branch dev "https://github.com/$REPO.git" "$work/source" ||
+   [[ "$(git -C "$work/source" rev-parse HEAD)" != "$build_sha" ]]; then
+  status failed 'Не удалось получить точный коммит dev; повторите проверку.'
+  exit 1
+fi
+for script in boosty-downloader-manager boosty-auto-update boosty-downloader-cert-renew; do
+  [[ -s "$work/source/deploy/$script" ]] && bash -n "$work/source/deploy/$script" ||
+    { status failed "Некорректный управляющий скрипт $script."; exit 1; }
+done
 # The updater runs on the host. Never mount the Docker socket into the web container.
 if [[ "$mode" == native ]];then
   case "$(uname -m)" in
@@ -217,11 +233,7 @@ if [[ "$mode" == native ]];then
     exit 1
   fi
 else
-  command -v git >/dev/null && command -v docker >/dev/null || { status failed 'Для обновления Docker нужны git и docker compose.';exit 1; }
-  if ! git clone --depth 1 --single-branch --branch dev     "https://github.com/$REPO.git" "$work/source"; then
-    status failed 'Не удалось получить исходники выбранного публичного релиза.';exit 1
-  fi
-  [[ "$(git -C "$work/source" rev-parse HEAD)" == "$build_sha" ]] || { status failed "Тег dev изменился во время обновления; повторите проверку.";exit 1; }
+  command -v docker >/dev/null || { status failed 'Для обновления Docker нужен docker compose.';exit 1; }
   [[ -d "$PROJECT" && ! -L "$PROJECT" && -f "$PROJECT/.env" ]] || { status failed 'Каталог Docker не распознан.';exit 1; }
   [[ -f "$work/source/go.mod" && -f "$work/source/deploy/docker/compose.yaml" ]] || { status failed 'В релизе отсутствуют исходники сервиса.';exit 1; }
   docker image inspect boosty-downloader:local >/dev/null || { status failed 'Предыдущий образ Docker не найден.';exit 1; }
@@ -242,6 +254,16 @@ else
     exit 1
   fi
 fi
+# Atomic replacement keeps a running updater on its old inode.
+for pair in 'boosty-downloader-manager:bdy' 'boosty-auto-update:bdy-auto-update' 'boosty-downloader-cert-renew:bdy-cert-renew'; do
+  src="${pair%%:*}"; target="${pair#*:}"
+  if [[ "$target" == bdy-cert-renew && ! -x "/usr/local/bin/$target" ]]; then continue; fi
+  if ! install -m 0755 "$work/source/deploy/$src" "/usr/local/bin/$target.new" ||
+     ! mv -f "/usr/local/bin/$target.new" "/usr/local/bin/$target"; then
+    status failed 'Сервер обновлён, но управляющие скрипты не заменены; повторите установщик.'
+    exit 1
+  fi
+done
 current="$latest"
 printf '%s\n' "$current" > "$ETC/installed-release"
 chmod 0640 "$ETC/installed-release"

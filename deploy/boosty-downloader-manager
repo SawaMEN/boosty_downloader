@@ -1,33 +1,76 @@
 #!/usr/bin/env bash
-set -euo pipefail
+# Host-side console. No root or Docker privileges are granted to the web app.
+set -Eeuo pipefail
+umask 077
 ETC=/etc/boosty-downloader
-MODE_FILE="$ETC/mode"
+DATA=/var/lib/boosty-downloader
 PROJECT=/opt/boosty-downloader
+MODE_FILE="$ETC/mode"
+UNIT=boosty-downloader.service
+REPO=https://raw.githubusercontent.com/SawaMEN/boosty_downloader/main/install.sh
+COLOR=0
+if [[ -t 1 && "${TERM:-dumb}" != dumb && -z "${NO_COLOR:-}" ]]; then COLOR=1; fi
+line() { printf '%s\n' '────────────────────────────────────────────────────────'; }
+heading() { if ((COLOR)); then printf '\033[1;36m%s\033[0m\n' "$*"; else printf '%s\n' "$*"; fi; }
+ok() { printf '[ OK ] %s\n' "$*"; }
+warn() { printf '[ !! ] %s\n' "$*" >&2; }
+die() { warn "$*"; exit 1; }
+tty_available() { ( : </dev/tty ) 2>/dev/null; }
 mode() { if [[ -r "$MODE_FILE" ]]; then cat "$MODE_FILE"; else echo none; fi; }
-need_root() { if [[ ${EUID:-$(id -u)} -ne 0 ]]; then echo 'Запустите через sudo.' >&2; exit 1; fi; }
+need_root() { [[ $EUID -eq 0 ]] || die 'Запустите через sudo: sudo bdy'; }
 maintenance_lock() {
- mkdir -p /run/lock
- exec 9>/run/lock/boosty-downloader-maintenance.lock
- flock -n 9 || { echo 'Обслуживание уже выполняется другим процессом.' >&2; exit 1; }
+  mkdir -p /run/lock
+  exec 9>/run/lock/boosty-downloader-maintenance.lock
+  flock -n 9 || die 'Обслуживание уже выполняется. Повторите после завершения.'
 }
 docker_cmd() {
- local -a files=(-f "$PROJECT/compose.yaml")
- local mode="$(cat "$ETC/video-mode" 2>/dev/null || echo none)"
- case "$mode" in
- amd|intel) [[ -f "$PROJECT/compose.gpu-amd.yaml" ]] && files+=(-f "$PROJECT/compose.gpu-amd.yaml");;
- nvidia) [[ -f "$PROJECT/compose.gpu-nvidia.yaml" ]] && files+=(-f "$PROJECT/compose.gpu-nvidia.yaml");;
- esac
- docker compose --project-directory "$PROJECT" "${files[@]}" "$@"
+  local -a files=(-f "$PROJECT/compose.yaml")
+  local gpu
+  gpu="$(cat "$ETC/video-mode" 2>/dev/null || echo none)"
+  case "$gpu" in
+    amd|intel) [[ ! -f "$PROJECT/compose.gpu-amd.yaml" ]] || files+=(-f "$PROJECT/compose.gpu-amd.yaml");;
+    nvidia) [[ ! -f "$PROJECT/compose.gpu-nvidia.yaml" ]] || files+=(-f "$PROJECT/compose.gpu-nvidia.yaml");;
+  esac
+  docker compose --project-name boosty-downloader --project-directory "$PROJECT" "${files[@]}" "$@"
 }
 operate() {
- local cmd="$1" kind; kind="$(mode)"
- case "$kind" in
- native)
-   case "$cmd" in status) systemctl --no-pager status boosty-downloader.service || true;;logs) journalctl -u boosty-downloader.service -n 100 -f;;start|stop|restart) systemctl "$cmd" boosty-downloader.service;;esac;;
- docker)
-   case "$cmd" in status) docker_cmd ps;;logs) docker_cmd logs --tail 100 -f;;start) docker_cmd up -d;;stop) docker_cmd stop;;restart) docker_cmd restart;;esac;;
- *) echo 'Boosty Downloader ещё не установлен.';return 1;;
- esac
+  local cmd="$1" kind
+  kind="$(mode)"
+  case "$kind" in
+    native)
+      case "$cmd" in
+        status) systemctl --no-pager status "$UNIT" || true;;
+        logs) journalctl -u "$UNIT" -n 100 --no-pager;;
+        follow) journalctl -u "$UNIT" -n 30 -f;;
+        start|stop|restart) systemctl "$cmd" "$UNIT";;
+      esac;;
+    docker)
+      case "$cmd" in
+        status) docker_cmd ps -a;;
+        logs) docker_cmd logs --tail 100;;
+        follow) docker_cmd logs --tail 30 -f;;
+        start) docker_cmd up -d;;
+        stop|restart) docker_cmd "$cmd";;
+      esac;;
+    *) warn 'Boosty Downloader не установлен.'; return 1;;
+  esac
+}
+summary() {
+  local kind host port display health=неизвестно installed
+  kind="$(mode)"
+  host="$(cat "$ETC/public-host" 2>/dev/null || true)"
+  port="$(sed -nE 's/^BD_PORT="?([0-9]+)"?$/\1/p' "$ETC/environment" 2>/dev/null | head -n1 || true)"
+  installed="$(cat "$ETC/installed-release" 2>/dev/null || echo 'локальная сборка / неизвестно')"
+  display="$host"
+  [[ "$host" != *:* ]] || display="[$host]"
+  case "$kind" in
+    native) health="$(systemctl is-active "$UNIT" 2>/dev/null || true)";;
+    docker) health="$(docker_cmd ps --status running --services 2>/dev/null || true)"; [[ -n "$health" ]] && health=active || health=inactive;;
+    *) health=не\ установлен;;
+  esac
+  printf 'Режим: %-10s  Служба: %s\n' "$kind" "$health"
+  if [[ -n "$host" && -n "$port" ]]; then printf 'Панель: https://%s:%s/\n' "$display" "$port"; fi
+  printf 'Версия: %s\n' "$installed"
 }
 doctor() {
  local kind host port probe display status
@@ -79,67 +122,248 @@ PY
  echo 'Если страница открывается, но пароль не подходит: sudo bdy reset-password'
  echo 'Эта проверка не подтверждает доступность из интернета и не меняет настройки.'
 }
-reset_password() {
- maintenance_lock
- command -v openssl >/dev/null || { echo 'Требуется openssl.' >&2;return 1; }
- [[ -r "$ETC/environment" ]] || { echo 'Панель не установлена.' >&2;return 1; }
- local password tmp previous
- password="$(openssl rand -hex 18)"
- previous="$(mode)"
- case "$previous" in
- native)
-   systemctl stop boosty-downloader.service
-   if ! (set -a; source "$ETC/environment"; set +a; printf '%s' "$password" | runuser -u boosty-downloader -- /usr/local/boosty-downloader/boosty-downloader reset-admin-password);then
-     systemctl start boosty-downloader.service || true
-     echo 'Ошибка смены пароля' >&2;return 1
-   fi
-   systemctl start boosty-downloader.service;;
- docker)
-   docker_cmd stop
-   if ! (printf '%s' "$password" | docker_cmd run --rm -T --no-deps boosty-downloader reset-admin-password);then
-     docker_cmd up -d || true
-     echo 'Ошибка смены пароля' >&2;return 1
-   fi
-   docker_cmd up -d;;
- *) echo 'Установка не найдена.' >&2;return 1;;
- esac
- tmp="$(mktemp "$ETC/.environment-XXXXXXXX")"
- sed "s/^BD_ADMIN_PASSWORD=.*/BD_ADMIN_PASSWORD=\"$password\"/" "$ETC/environment" > "$tmp"
- chown root:boosty-downloader "$tmp";chmod 0640 "$tmp";mv -f "$tmp" "$ETC/environment"
- echo "Новый пароль администратора: $password"
- echo 'Все прежние сессии администратора завершены.'
-}
 
+reset_password() {
+  maintenance_lock
+  command -v openssl >/dev/null || die 'Требуется openssl.'
+  [[ -r "$ETC/environment" ]] || die 'Панель не установлена.'
+  local password tmp previous
+  password="$(openssl rand -hex 18)"
+  previous="$(mode)"
+  tmp="$(mktemp "$ETC/.environment-XXXXXXXX")"
+  # Prepare the host config before changing the real account.
+  if ! sed "s/^BD_ADMIN_PASSWORD=.*/BD_ADMIN_PASSWORD=\"$password\"/" "$ETC/environment" > "$tmp" ||
+     ! grep -q '^BD_ADMIN_PASSWORD=' "$tmp" ||
+     ! chown root:boosty-downloader "$tmp" || ! chmod 0640 "$tmp"; then
+    rm -f -- "$tmp"; die 'Не удалось подготовить конфигурацию.'
+  fi
+  if ! operate stop; then rm -f -- "$tmp"; die 'Не удалось остановить службу.'; fi
+  case "$previous" in
+    native)
+      if ! (set -a; source "$ETC/environment"; set +a; printf '%s' "$password" | runuser -u boosty-downloader -- /usr/local/boosty-downloader/boosty-downloader reset-admin-password); then
+        rm -f -- "$tmp"; operate start || true; die 'Ошибка смены пароля.'
+      fi;;
+    docker)
+      if ! (printf '%s' "$password" | docker_cmd run --rm -T --no-deps boosty-downloader reset-admin-password); then
+        rm -f -- "$tmp"; operate start || true; die 'Ошибка смены пароля.'
+      fi;;
+    *) rm -f -- "$tmp"; die 'Установка не найдена.';;
+  esac
+  # The account is already updated: show the new password even if restart fails.
+  printf 'Новый пароль администратора: %s\n' "$password"
+  ok 'Старые сессии администратора отозваны.'
+  if ! mv -f -- "$tmp" "$ETC/environment"; then
+    warn "Пароль уже изменён; конфигурация подготовлена в $tmp. Исправьте файл перед перезапуском."
+    return 1
+  fi
+  # Docker restart does not reread env_file; recreate instead.
+  if [[ "$previous" == docker ]]; then docker_cmd up -d --force-recreate; else operate start; fi
+}
+update() {
+  local arg="${1:---force}"
+  [[ "$arg" == --force || "$arg" == --apply || "$arg" == --rollback ]] || die 'update: --force или --apply'
+  [[ -x /usr/local/bin/bdy-auto-update ]] || die 'Служба обновлений не установлена. Запустите установщик.'
+  /usr/local/bin/bdy-auto-update "$arg"
+  if [[ -r "$DATA/update-status.json" ]]; then
+    python3 - "$DATA/update-status.json" <<'PY'
+import json,sys
+try:
+    with open(sys.argv[1], encoding='utf-8') as f: d=json.load(f)
+    print('Результат: '+str(d.get('detail','нет данных')))
+    print('Установлено: '+str(d.get('installed','неизвестно')))
+    print('Доступно: '+str(d.get('latest','неизвестно')))
+except (OSError,ValueError): pass
+PY
+  fi
+}
+# Fixed project paths only. Refuse to recursively remove mounted filesystems
+# (including bind mounts) or symlinked project roots.
+check_delete_roots() {
+  python3 - "$@" <<'PY'
+import os,re,sys
+roots=[os.path.abspath(p) for p in sys.argv[1:]]
+for root in roots:
+    if os.path.islink(root) or os.path.realpath(root)!=root:
+        sys.exit('Отказ: путь удаления содержит симлинк: '+root)
+with open('/proc/self/mountinfo',encoding='utf-8') as f:
+    for line in f:
+        p=re.sub(r'\\([0-7]{3})',lambda m:chr(int(m[1],8)),line.split()[4])
+        for root in roots:
+            if p==root or p.startswith(root+'/'):
+                sys.exit('Отказ: обнаружена точка монтирования '+p)
+PY
+}
+stop_unit() {
+  local unit="$1" state
+  if ! state="$(systemctl show -p LoadState --value "$unit" 2>/dev/null)"; then
+    [[ "$state" == not-found ]] && return 0
+    return 1
+  fi
+  if [[ "$state" != not-found ]]; then
+    systemctl stop "$unit" || return 1
+    systemctl disable "$unit" >/dev/null 2>&1 || true
+    if systemctl is-active --quiet "$unit"; then return 1; fi
+  fi
+}
+uninstall() {
+  local purge=0 yes=0 answer='' arg kind ids image
+  for arg in "$@"; do
+    case "$arg" in --purge|--full) purge=1;; --yes|-y) yes=1;; *) die "Неизвестный параметр удаления: $arg";; esac
+  done
+  heading 'Удаление Boosty Downloader'
+  if ((purge)); then
+    warn 'ПОЛНОЕ УДАЛЕНИЕ: архивы, аккаунты, токены, сертификаты и настройки будут уничтожены.'
+    warn "Каталоги: $DATA и $ETC. Восстановление невозможно без отдельной копии."
+    if ((!yes)); then
+      tty_available || die 'Для автоматического полного удаления требуется --purge --yes.'
+      read -r -p 'Для подтверждения введите DELETE: ' answer </dev/tty || return 1
+      [[ "$answer" == DELETE ]] || { echo 'Удаление отменено.'; return 0; }
+    fi
+  else
+    echo 'Обычное удаление: архивы, аккаунты, токены и сертификаты сохраняются.'
+    if ((!yes)) && tty_available; then
+      read -r -p 'Удалить приложение? [y/N]: ' answer </dev/tty || return 1
+      [[ "$answer" == y || "$answer" == Y ]] || { echo 'Удаление отменено.'; return 0; }
+    fi
+  fi
+  maintenance_lock
+  kind="$(mode)"
+  local -a roots=(/usr/local/boosty-downloader "$PROJECT" "$PROJECT.prev" /opt/boosty-downloader-go)
+  # These root-owned installer staging/rollback directories are project-specific.
+  local candidate
+  for candidate in /opt/.boosty-install-* /opt/.boosty-previous-*; do
+    if [[ -d "$candidate" && ! -L "$candidate" && "$(stat -c %u "$candidate")" == 0 ]]; then roots+=("$candidate"); fi
+  done
+  local -a app_roots=("${roots[@]}")
+  if ((purge)); then roots+=("$DATA" "$ETC"); fi
+  check_delete_roots "${roots[@]}" || die 'Удаление не начато.'
+  heading '[1/4] Остановка служб и таймеров'
+  local unit
+  for unit in boosty-downloader-update.timer boosty-downloader-cert-renew.timer boosty-downloader-update.service boosty-downloader-cert-renew.service "$UNIT"; do
+    stop_unit "$unit" || die "Не удалось безопасно остановить $unit."
+  done
+  heading '[2/4] Очистка Docker (только ресурсы проекта)'
+  if [[ "$kind" == docker || -f "$PROJECT/compose.yaml" ]]; then
+    command -v docker >/dev/null && docker info >/dev/null 2>&1 || die 'Docker недоступен; сначала остановите контейнеры проекта.'
+    if [[ -f "$PROJECT/compose.yaml" ]]; then docker_cmd down --remove-orphans || die 'Не удалось удалить контейнеры.'; fi
+  fi
+  if command -v docker >/dev/null && docker info >/dev/null 2>&1; then
+    ids="$(docker ps -aq --filter label=com.docker.compose.project=boosty-downloader)" || die 'Не удалось проверить контейнеры.'
+    if [[ -n "$ids" ]]; then
+      while IFS= read -r id; do docker rm -f "$id" || die 'Не удалось удалить контейнер проекта.'; done <<< "$ids"
+    fi
+    for image in local rollback install-candidate install-rollback; do
+      if docker image inspect "boosty-downloader:$image" >/dev/null 2>&1; then
+        docker image rm "boosty-downloader:$image" || die "Не удалось удалить образ boosty-downloader:$image."
+      fi
+    done
+  fi
+  # Refuse an active offline writer before deleting the installed tools.
+  if ((purge)) && [[ -d "$DATA" ]]; then
+    exec 8<"$DATA"
+    flock -n 8 || die 'Каталог данных занят. Службы остановлены, данные и инструменты сохранены.'
+  fi
+  heading '[3/4] Удаление компонентов и резервных версий приложения'
+  rm -f -- /etc/systemd/system/boosty-downloader.service \
+    /etc/systemd/system/boosty-downloader-update.{service,timer} \
+    /etc/systemd/system/boosty-downloader-cert-renew.{service,timer}
+  systemctl daemon-reload
+  check_delete_roots "${app_roots[@]}" || die 'Пути компонентов изменились.'
+  rm -rf -- "${app_roots[@]}"
+  rm -f -- /usr/local/bin/bdy-auto-update{,.new} /usr/local/bin/bdy-cert-renew{,.new} \
+    /usr/local/bin/boosty-dbcheck{,.prev,.new,.rollback}
+  heading '[4/4] Данные и настройки'
+  if ((purge)); then
+    check_delete_roots "$DATA" "$ETC" || die 'Данные не удалены.'
+    rm -rf -- "$DATA" "$ETC"
+    if id boosty-downloader >/dev/null 2>&1; then
+      local home shell
+      IFS=: read -r _ _ _ _ _ home shell < <(getent passwd boosty-downloader)
+      if [[ "$home" == "$DATA" && ( "$shell" == */nologin || "$shell" == */false ) ]]; then
+        userdel boosty-downloader || die 'Данные удалены, но служебный пользователь не удалён.'
+      else
+        warn 'Служебный пользователь имеет нестандартные параметры; оставлен для ручной проверки.'
+      fi
+    fi
+    if ! id boosty-downloader >/dev/null 2>&1 && getent group boosty-downloader >/dev/null; then
+      # Only an unused dedicated group, never remove other users' primary group.
+      local gid members
+      IFS=: read -r _ _ gid members < <(getent group boosty-downloader)
+      if [[ -z "$members" ]] && getent passwd | awk -F: -v gid="$gid" '$4==gid { used=1 } END { exit used ? 1 : 0 }'; then
+        groupdel boosty-downloader || die 'Не удалось удалить служебную группу.'
+      else warn 'Группа используется другими пользователями; оставлена.'; fi
+    fi
+    ok 'Архивы, настройки, аккаунты, токены и TLS удалены.'
+  else
+    rm -f -- "$MODE_FILE" "$ETC/installed-release" "$ETC/installed-release.prev" "$ETC/update-last-check"
+    ok "Данные сохранены: $DATA и $ETC"
+  fi
+  rm -f -- /usr/local/bin/bdy{,.new}
+  ok 'Удаление завершено. Общие системные пакеты и Docker Engine сохранены.'
+}
+usage() {
+  cat <<'HELP'
+Boosty Downloader | управление
+  sudo bdy                         Интерактивное меню
+  sudo bdy status | doctor         Состояние / диагностика
+  sudo bdy start | stop | restart  Управление службой
+  sudo bdy logs [--follow]         Журнал / поток журнала
+  sudo bdy reset-password          Новый пароль
+  sudo bdy update [--apply]        Проверить / применить обновление
+  sudo bdy rollback                Откат
+  sudo bdy reinstall               Повторная установка с сохранением данных
+  sudo bdy uninstall [--yes]       Удаление приложения с сохранением архива
+  sudo bdy uninstall --purge       Полное удаление (подтверждение DELETE)
+  sudo bdy uninstall --purge --yes Полное удаление без вопросов
+HELP
+}
+menu() {
+  tty_available || { usage; return 0; }
+  local answer cmd
+  while true; do
+    if ((COLOR)); then printf '\033[2J\033[H'; fi
+    line; heading 'BOOSTY DOWNLOADER  |  Центр управления'; line
+    summary
+    line
+    cat <<'MENU'
+  Служба                         Обслуживание
+   1  Состояние                   7  Проверить обновления
+   2  Запустить                   8  Установить обновление
+   3  Остановить                  9  Откатить версию
+   4  Перезапустить              10  Переустановить
+   5  Журнал                     11  Сбросить пароль
+   6  Диагностика
+  Удаление
+  12  Обычное (сохранить данные)
+  13  Полное (удалить всё)
+   0  Выход
+MENU
+    line
+    read -r -p 'Выбор: ' answer </dev/tty || return 0
+    case "$answer" in
+      1) "$0" status;; 2) "$0" start;; 3) "$0" stop;; 4) "$0" restart;;
+      5) "$0" logs;; 6) "$0" doctor;; 7) "$0" update;; 8) "$0" update --apply;;
+      9) "$0" rollback;; 10) "$0" reinstall;; 11) "$0" reset-password;;
+      12) "$0" uninstall; [[ -x "$0" ]] || return 0;;
+      13) "$0" uninstall --purge; [[ -x "$0" ]] || return 0;;
+      0) return 0;; *) warn 'Выберите номер из меню.';;
+    esac || warn 'Операция завершилась с ошибкой. Проверьте вывод.'
+    read -r -p 'Enter — вернуться в меню...' cmd </dev/tty || return 0
+  done
+}
+case "${1:-menu}" in --help|-h|help) usage; exit 0;; esac
 need_root
 case "${1:-menu}" in
- status|logs|start|stop|restart) operate "$1";;
- doctor) doctor;;
- reset-password|credentials) reset_password;;
- uninstall)
-   maintenance_lock
-   echo 'Остановка и удаление Boosty Downloader (без удаления архива по умолчанию)...'
-   systemctl disable --now boosty-downloader.service boosty-downloader-cert-renew.timer boosty-downloader-update.timer >/dev/null 2>&1 || true
-   if command -v docker >/dev/null && [[ -f "$PROJECT/compose.yaml" ]]; then docker_cmd down || true; fi
-   rm -f /etc/systemd/system/boosty-downloader.service /etc/systemd/system/boosty-downloader-cert-renew.service /etc/systemd/system/boosty-downloader-cert-renew.timer /usr/local/bin/bdy-cert-renew /usr/local/bin/bdy-auto-update /etc/systemd/system/boosty-downloader-update.service /etc/systemd/system/boosty-downloader-update.timer
-   systemctl daemon-reload >/dev/null 2>&1 || true
-   rm -rf -- /usr/local/boosty-downloader "$PROJECT"
-   rm -f -- "$MODE_FILE" /usr/local/bin/bdy /usr/local/bin/boosty-dbcheck /usr/local/bin/boosty-dbcheck.prev /usr/local/bin/boosty-dbcheck.new
-   if [[ "${2:-}" == --purge ]]; then
-      read -r -p 'Безвозвратно удалить токены, архивы и настройки? Напишите DELETE: ' confirmation </dev/tty
-      if [[ "$confirmation" == DELETE ]]; then rm -rf -- /var/lib/boosty-downloader /etc/boosty-downloader; echo 'Данные удалены.';else echo 'Данные сохранены.';fi
-   fi
-   echo 'Удалено. Данные и сертификаты сохранены, если не указан --purge.';;
- update)
-   if [[ -x /usr/local/bin/bdy-auto-update ]]; then /usr/local/bin/bdy-auto-update "${2:---force}";
-   else echo "Служба обновлений не установлена. Повторите sudo bash install.sh." >&2; exit 1; fi;;
- rollback)
-   if [[ -x /usr/local/bin/bdy-auto-update ]]; then /usr/local/bin/bdy-auto-update --rollback;
-   else echo "Резервная версия отсутствует." >&2; exit 1; fi;;
- menu)
-    echo 'Boosty Downloader — управление'
-    echo '1) Статус  2) Запуск  3) Остановка  4) Перезапуск'
-    echo '5) Логи    6) Удалить   7) Сбросить пароль  8) Обновления  9) Откат  10) Диагностика  0) Выход'
-    read -r -p 'Выбор: ' answer </dev/tty
-    case "$answer" in 1) operate status;;2) operate start;;3) operate stop;;4) operate restart;;5) operate logs;;6) "$0" uninstall;;7) reset_password;;8) "$0" update;;9) "$0" rollback;;10) doctor;;0) exit 0;;*) echo 'Неизвестная команда';exit 1;;esac;;
- *) echo 'Команды: status, doctor, start, stop, restart, logs, reset-password, update [--apply], rollback, uninstall [--purge]';exit 2;;
+  status) summary; operate status;;
+  doctor) doctor;;
+  start|stop|restart) maintenance_lock; operate "$1"; ok 'Команда выполнена.';;
+  logs) case "${2:-}" in '') operate logs;; --follow|-f) operate follow;; *) die 'logs [--follow]';; esac;;
+  reset-password|credentials) reset_password;;
+  update) update "${2:---force}";;
+  rollback) update --rollback;;
+  reinstall) curl -fsSL --retry 2 "$REPO" | bash;;
+  uninstall|remove) shift; uninstall "$@";;
+  purge) shift; uninstall --purge "$@";;
+  menu) menu;;
+  *) usage; exit 2;;
 esac

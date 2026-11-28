@@ -16,9 +16,19 @@ STAGE=''
 BACKUP_PROJECT=''
 RESTORE_IMAGE=0
 RELEASE_ID=''
+NEW_ADMIN=0
 
+COLOR=0
+if [[ -t 1 && "${TERM:-dumb}" != dumb && -z "${NO_COLOR:-}" ]]; then COLOR=1; fi
 say() { printf '%s\n' "$*"; }
-die() { printf 'Ошибка: %s\n' "$*" >&2; exit 1; }
+heading() {
+  if ((COLOR)); then printf '\033[1;36m%s\033[0m\n' "$*"; else say "$*"; fi
+}
+step() { heading "[$1/7] $2"; }
+die() { printf '[ !! ] %s\n' "$*" >&2; exit 1; }
+tty_available() { ( : </dev/tty ) 2>/dev/null; }
+confirm_tty() { tty_available && [[ "${BD_NONINTERACTIVE:-0}" != 1 ]]; }
+
 cleanup() {
   if [[ -n "$WORK" && -d "$WORK" ]]; then rm -rf -- "$WORK"; fi
   if [[ -n "$STAGE" && -d "$STAGE" ]]; then rm -rf -- "$STAGE"; fi
@@ -37,6 +47,8 @@ BD_BUILD_FROM_SOURCE=1  — собрать native локально (без ск�
 BD_NATIVE_BINARY + BD_NATIVE_SHA256 — собственный проверяемый бинарник
 BD_SOURCE_REF=main       — ветка или тег для скачивания исходников
 BD_VIDEO_ACCEL=none|amd|intel|nvidia — аппаратное ускорение (опционально)
+BD_NONINTERACTIVE=1 — не задавать вопросов, требуется BD_PUBLIC_HOST для новой установки.
+Без терминала: native, HTTPS 8443, самоподписанный сертификат по умолчанию.
 Режим установки сохраняет прежние архивы, ключи и настройки.
 HELP
 }
@@ -61,6 +73,10 @@ command -v flock >/dev/null || die 'Требуется flock (util-linux)'
 mkdir -p /run/lock
 exec 9>/run/lock/boosty-downloader-maintenance.lock
 flock -n 9 || die 'Другой процесс установки или обновления уже выполняется'
+heading '────────────────────────────────────────────────────────'
+heading 'BOOSTY DOWNLOADER  |  Установка и восстановление'
+heading '────────────────────────────────────────────────────────'
+step 1 'Проверка системы и зависимостей'
 WORK="$(mktemp -d)"
 # When invoked via curl | sudo bash, BASH_SOURCE[0] is unset under set -u.
 # In that case there is no adjacent checkout; clone public sources below.
@@ -95,6 +111,8 @@ require_command curl curl
 require_command openssl openssl
 require_command python3 python3
 require_command sha256sum coreutils
+require_command git git
+step 2 'Получение исходников и выбор режима'
 
 # Never accidentally install a stale checkout when the installer came via stdin.
 if ((STREAMED == 0)) && [[ -f "$ORIGIN/go.mod" && -f "$ORIGIN/deploy/docker/compose.yaml" ]]; then
@@ -105,8 +123,17 @@ else
   [[ "$ref" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ && "$ref" != *..* ]] ||
     die 'Недопустимый BD_SOURCE_REF'
   say "Загрузка исходников публичного репозитория ($ref)..."
-  git clone --depth 1 --single-branch --branch "$ref" "$REPO" "$WORK/source" ||
-    die 'Не удалось скачать исходники из GitHub'
+  if [[ -n "${BD_SOURCE_SHA:-}" ]]; then
+    [[ "$BD_SOURCE_SHA" =~ ^[a-f0-9]{40}$ ]] || die 'Некорректный BD_SOURCE_SHA'
+    git init -q "$WORK/source"
+    git -C "$WORK/source" fetch -q --depth 1 "$REPO" "$BD_SOURCE_SHA" ||
+      die 'Не удалось скачать заданный коммит'
+    git -C "$WORK/source" checkout -q --detach FETCH_HEAD
+    [[ "$(git -C "$WORK/source" rev-parse HEAD)" == "$BD_SOURCE_SHA" ]] || die 'Не совпал коммит исходников'
+  else
+    git clone --depth 1 --single-branch --branch "$ref" "$REPO" "$WORK/source" ||
+      die 'Не удалось скачать исходники из GitHub'
+  fi
   ROOT="$WORK/source"
 fi
 [[ -f "$ROOT/go.mod" && -f "$ROOT/deploy/systemd/boosty-downloader.service" ]] ||
@@ -118,13 +145,18 @@ if [[ -z "$MODE" ]]; then
     MODE="$oldmode"
     say "Обновление существующего режима: $MODE"
   else
-    say 'Boosty Downloader — выбор установки'
-    say '1) Native (systemd, без Docker)'
-    say '2) Docker Compose'
-    say '0) Выход'
-    [[ -r /dev/tty ]] || die 'Без терминала укажите --mode native или --mode docker'
-    read -r -p 'Выбор: ' choice </dev/tty
-    case "$choice" in 1) MODE=native ;; 2) MODE=docker ;; 0) exit 0 ;; *) die 'Неверный выбор' ;; esac
+    if confirm_tty; then
+      say '  1  Native / systemd (рекомендуется)'
+      say '  2  Docker Compose'
+      say '  0  Выход'
+      while true; do
+        read -r -p 'Режим [1]: ' choice </dev/tty || exit 1
+        case "${choice:-1}" in 1) MODE=native; break;; 2) MODE=docker; break;; 0) exit 0;; *) say 'Выберите 1, 2 или 0.';; esac
+      done
+    else
+      MODE=native
+      say 'Неинтерактивная установка: native.'
+    fi
   fi
 fi
 [[ "$MODE" == native || "$MODE" == docker ]] || die 'Режим: native или docker'
@@ -161,8 +193,8 @@ install -d -m 0750 -o root -g boosty-downloader "$ETC/tls"
 
 ask() {
   local label="$1" default="$2" answer=''
-  if [[ -r /dev/tty ]]; then
-    read -r -p "$label [$default]: " answer </dev/tty
+  if confirm_tty; then
+    read -r -p "$label [$default]: " answer </dev/tty || return 1
   fi
   printf '%s' "${answer:-$default}"
 }
@@ -184,24 +216,31 @@ PY
 valid_port() {
   [[ "$1" =~ ^[0-9]{1,5}$ ]] && ((10#$1 >= 1024 && 10#$1 <= 65535))
 }
+step 3 'Адрес панели и учётная запись'
 if [[ ! -f "$ETC/environment" ]]; then
   if [[ -n "${BD_PUBLIC_HOST:-}" ]]; then
     PUBLIC_HOST="$BD_PUBLIC_HOST"
   else
-    say 'Адрес панели: 1) IP; 2) домен; 3) localhost/SSH-туннель'
-    [[ -r /dev/tty ]] || die 'Для установки без терминала укажите BD_PUBLIC_HOST'
-    read -r -p 'Выбор [3]: ' choice </dev/tty
-    case "${choice:-3}" in
-      1) read -r -p 'IP: ' PUBLIC_HOST </dev/tty ;;
-      2) read -r -p 'Домен: ' PUBLIC_HOST </dev/tty ;;
-      3) PUBLIC_HOST=127.0.0.1 ;;
-      *) die 'Неверный выбор адреса' ;;
-    esac
+    confirm_tty || die 'Для установки без терминала укажите BD_PUBLIC_HOST'
+    say 'Введите IP или домен, по которому будете открывать панель.'
+    say 'Для локального режима явно укажите 127.0.0.1 или ::1.'
+    while true; do
+      read -r -p 'IP / домен: ' PUBLIC_HOST </dev/tty || exit 1
+      if valid_host "$PUBLIC_HOST"; then break; fi
+      say 'Некорректный адрес. Введите IP или доменное имя без https://.'
+    done
   fi
   valid_host "$PUBLIC_HOST" || die 'Недопустимый IP-адрес или домен'
   PORT="${BD_PORT:-}"
-  if [[ -z "$PORT" ]]; then PORT="$(ask 'Порт HTTPS' 8443)"; fi
+  if [[ -z "$PORT" ]]; then
+    while true; do
+      PORT="$(ask 'Порт HTTPS' 8443)"
+      if valid_port "$PORT"; then break; fi
+      say 'Допустимый диапазон: 1024–65535.'
+    done
+  fi
   valid_port "$PORT" || die 'Порт должен быть от 1024 до 65535'
+  PORT=$((10#$PORT))
   USERNAME="${BD_ADMIN_USER:-admin}"
   [[ "$USERNAME" =~ ^[A-Za-z0-9_.-]{3,32}$ ]] || die 'Логин администратора: 3–32 латинских символа, цифры, точка, дефис или подчёркивание'
   PASSWORD="${BD_ADMIN_PASSWORD:-$(openssl rand -hex 18)}"
@@ -228,9 +267,8 @@ ENV
   printf '%s\n' "$PUBLIC_HOST" > "$ETC/public-host"
   chown root:boosty-downloader "$ETC/public-host"
   chmod 0640 "$ETC/public-host"
-  say "Администратор: $USERNAME"
-  say "Первичный пароль: $PASSWORD"
-  say 'Сохраните пароль. В дальнейшем он не будет выведен.'
+  NEW_ADMIN=1
+  say "Администратор: $USERNAME (пароль будет показан после проверки запуска)."
 else
   # Only root can modify this file (0640); preserve existing secrets.
   [[ -f "$ETC/environment" ]] || die 'Конфигурация должна быть обычным файлом'
@@ -254,6 +292,7 @@ if [[ "$MODE" == native && "$VIDEO_ACCEL" != none ]]; then
   bash "$ROOT/deploy/boosty-video-deps" "$VIDEO_ACCEL"
 fi
 
+step 4 'HTTPS и проверка сертификатов'
 # Do not rotate an existing certificate/key pair on ordinary updates.
 cert="$ETC/tls/fullchain.pem"
 key="$ETC/tls/privkey.pem"
@@ -264,10 +303,18 @@ elif [[ -e "$cert" || -e "$key" ]]; then
 else
   TLS_MODE="${BD_TLS_MODE:-}"
   if [[ -z "$TLS_MODE" ]]; then
-    say 'HTTPS: 1) самоподписанный; 2) существующие PEM; 3) Let’s Encrypt (домен, TCP 80)'
-    [[ -r /dev/tty ]] || die 'Укажите BD_TLS_MODE=selfsigned|existing|letsencrypt'
-    read -r -p 'Выбор [1]: ' choice </dev/tty
-    case "${choice:-1}" in 1) TLS_MODE=selfsigned ;; 2) TLS_MODE=existing ;; 3) TLS_MODE=letsencrypt ;; *) die 'Неверный HTTPS-режим' ;; esac
+    if confirm_tty; then
+      say '  1  Самоподписанный сертификат (без домена, предупреждение браузера)'
+      say '  2  Собственные PEM-файлы'
+      say '  3  Let’s Encrypt (домен, доступный TCP 80)'
+      while true; do
+        read -r -p 'HTTPS [1]: ' choice </dev/tty || exit 1
+        case "${choice:-1}" in 1) TLS_MODE=selfsigned; break;; 2) TLS_MODE=existing; break;; 3) TLS_MODE=letsencrypt; break;; *) say 'Выберите 1, 2 или 3.';; esac
+      done
+    else
+      TLS_MODE=selfsigned
+      say 'Неинтерактивная установка: самоподписанный HTTPS.'
+    fi
   fi
   case "$TLS_MODE" in
     selfsigned)
@@ -469,7 +516,9 @@ native_install() {
   if ! systemctl enable boosty-downloader.service ||
      ! systemctl restart boosty-downloader.service ||
      ! health; then
-    say 'Новая версия не прошла проверку. Восстанавливаем прежнюю...' >&2
+    say 'Новая версия не прошла проверку. Журнал запуска:' >&2
+    journalctl -u boosty-downloader.service -n 35 --no-pager >&2 || true
+    say 'Восстанавливаем прежнюю версию...' >&2
     systemctl stop boosty-downloader.service >/dev/null 2>&1 || true
     if [[ -n "$previous" ]]; then
       install -m 0755 "$previous" "$BIN.new"
@@ -545,7 +594,9 @@ docker_install() {
     die 'Не удалось включить новый Docker-образ'
   if [[ "$oldmode" == native ]]; then systemctl stop boosty-downloader.service; fi
   if ! compose up -d --force-recreate || ! health; then
-    say 'Docker не прошёл проверку. Восстанавливаем прежнюю версию...' >&2
+    say 'Docker не прошёл проверку. Журнал запуска:' >&2
+    compose logs --tail 35 >&2 || true
+    say 'Восстанавливаем прежнюю версию...' >&2
     compose down >/dev/null 2>&1 || true
     if ((RESTORE_IMAGE)); then
       docker tag boosty-downloader:install-rollback boosty-downloader:local
@@ -567,8 +618,11 @@ docker_install() {
   if ((had_project)); then rm -rf -- "$BACKUP_PROJECT"; fi
 }
 
-install -m 0755 "$ROOT/deploy/boosty-downloader-manager" /usr/local/bin/bdy
+step 5 'Сборка / скачивание и запуск'
 if [[ "$MODE" == native ]]; then native_install; else docker_install; fi
+step 6 'Настройка управления и автоматических обновлений'
+install -m 0755 "$ROOT/deploy/boosty-downloader-manager" /usr/local/bin/bdy.new
+mv -f /usr/local/bin/bdy.new /usr/local/bin/bdy
 printf '%s\n' "$VIDEO_ACCEL" > "$ETC/video-mode"
 printf '%s\n' "$MODE" > "$ETC/mode"
 if [[ -s "$ETC/installed-release" ]]; then
@@ -584,8 +638,14 @@ if [[ "$MODE" == native && -n "$RELEASE_ID" ]]; then
   printf '%s\n' "$RELEASE_ID" > "$ETC/installed-release"
   chmod 0640 "$ETC/installed-release"
 else
-  # A local source build is not necessarily an immutable published release.
-  rm -f -- "$ETC/installed-release"
+  # Distinguish a clean source build from a published dev binary.
+  source_sha="$(git -C "$ROOT" rev-parse --verify HEAD 2>/dev/null || true)"
+  if [[ "$source_sha" =~ ^[a-f0-9]{40}$ ]] && [[ -z "$(git -C "$ROOT" status --porcelain 2>/dev/null)" ]]; then
+    printf 'edge-%s\n' "${source_sha:0:12}" > "$ETC/installed-release"
+    chmod 0640 "$ETC/installed-release"
+  else
+    rm -f -- "$ETC/installed-release"
+  fi
 fi
 chown root:boosty-downloader "$ETC/video-mode" "$ETC/mode"
 chmod 0640 "$ETC/video-mode" "$ETC/mode"
@@ -606,8 +666,14 @@ systemctl enable --now boosty-downloader-update.timer ||
 
 display="$PUBLIC_HOST"
 [[ "$display" == *:* ]] && display="[$display]"
-say ''
-say "Установлен режим: $MODE"
+step 7 'Готовность панели'
+say '────────────────────────────────────────────────────────'
+say "[ OK ] Установлен режим: $MODE"
+if [[ "${NEW_ADMIN:-0}" == 1 ]]; then
+  say "Логин: $USERNAME"
+  say "Пароль: $PASSWORD"
+  say 'Сохраните пароль. В дальнейшем его можно сбросить командой sudo bdy reset-password.'
+fi
 say "Панель: https://$display:$PORT/"
 if [[ "$PUBLIC_HOST" == 127.0.0.1 || "$PUBLIC_HOST" == ::1 ]]; then
   say 'ВНИМАНИЕ: панель доступна только локально; с другого устройства используйте SSH-туннель.'
@@ -618,3 +684,5 @@ say 'Если страница не открывается: sudo bdy doctor'
 say 'Если пароль утрачен: sudo bdy reset-password'
 say 'Управление: sudo bdy'
 say 'Данные и настройки обновление не удаляет.'
+say '────────────────────────────────────────────────────────'
+say 'Выполнено: 7/7. Осталось: проверить доступ к панели из браузера.'

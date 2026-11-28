@@ -204,7 +204,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/standalone-install"
           (
             cd "$RUNNER_TEMP/standalone-install"
-            sudo env PATH="$PATH" BD_PUBLIC_HOST=127.0.0.1 BD_PORT=18443 \
+            sudo env PATH="$PATH" BD_SOURCE_SHA="$GITHUB_SHA" BD_NONINTERACTIVE=1 BD_PUBLIC_HOST=127.0.0.1 BD_PORT=18443 \
               BD_TLS_MODE=selfsigned BD_BUILD_FROM_SOURCE=1 \
               BD_ADMIN_USER=admin BD_ADMIN_PASSWORD='test-admin-password-123' \
               bash -s -- --mode "$MODE" < "$GITHUB_WORKSPACE/install.sh"
@@ -231,4 +231,31 @@ jobs:
           # and verify that user bytes, service secrets and TLS did not change.
           sudo env GITHUB_ACTIONS=true BD_ROLLBACK_SMOKE=yes \
             bash "$GITHUB_WORKSPACE/tests/rollback_smoke.sh" "$MODE"
-          sudo bdy uninstall
+          sudo bdy --help
+          sudo bdy logs
+          # Reset must work in both modes and persist the replacement password.
+          reset_output="$(sudo bdy reset-password)"
+          new_password="$(printf '%s\n' "$reset_output" | sed -n 's/^Новый пароль администратора: //p')"
+          test "${#new_password}" -eq 36
+          for attempt in $(seq 1 30); do
+            if curl -kfsS https://127.0.0.1:18443/healthz >/dev/null; then break; fi
+            sleep 2
+          done
+          test "$(curl -ksS -b "$RUNNER_TEMP/boosty-cookies.txt" -o /dev/null -w '%{http_code}' https://127.0.0.1:18443/api/account)" = 401
+          curl -kfsS -H 'X-BD-Request: 1' -H 'Content-Type: application/json' \
+            -d "{\"username\":\"admin\",\"password\":\"$new_password\"}" https://127.0.0.1:18443/api/account/login >/dev/null
+          sudo sha256sum /etc/boosty-downloader/environment /var/lib/boosty-downloader/accounts.json > "$RUNNER_TEMP/bdy-preserved"
+          sudo bdy uninstall --yes
+          sudo sha256sum -c "$RUNNER_TEMP/bdy-preserved"
+          test ! -e /usr/local/bin/bdy
+          sudo test -s /etc/boosty-downloader/environment
+          sudo test -s /var/lib/boosty-downloader/accounts.json
+          # Full deletion must also work AFTER ordinary uninstall.
+          sudo bash "$GITHUB_WORKSPACE/deploy/boosty-downloader-manager" uninstall --purge --yes
+          sudo test ! -e /etc/boosty-downloader
+          sudo test ! -e /var/lib/boosty-downloader
+          sudo test ! -e /usr/local/boosty-downloader
+          sudo test ! -e /opt/boosty-downloader
+          sudo test ! -e /opt/boosty-downloader.prev
+          ! id boosty-downloader
+          ! systemctl is-active --quiet boosty-downloader.service
