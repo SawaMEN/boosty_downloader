@@ -403,6 +403,29 @@ class BrowserE2E(unittest.TestCase):
         expect(page.locator("#sidebar")).not_to_have_class(re.compile(r"(^| )open( |$)"))
 
 
+    def test_overview_queue_and_settings_on_mobile(self):
+        self.page.set_viewport_size({"width": 390, "height": 844})
+        self.login()
+        page = self.page
+        page.get_by_role("button", name=re.compile(r"^Очередь")).click()
+        expect(page.locator("#archiveStateFilter")).to_have_value("active")
+        expect(page.locator("#archiveSearchStatus")).to_have_text("Найдено: 0")
+
+        page.locator("#mobileMenu").click()
+        page.locator('#navigation [data-page="settings"]').click()
+        expect(page.locator("#adminSavePolicy")).to_be_enabled()
+        expect(page.locator("#settingsAutomation")).to_be_visible()
+        page.locator("#adminSyncHours").fill("36")
+        page.locator('[data-settings="storage"]').click()
+        expect(page.locator("#settingsStorage")).to_be_visible()
+        expect(page.locator("#settingsAutomation")).to_be_hidden()
+        page.locator('[data-settings="automation"]').click()
+        expect(page.locator("#adminSyncHours")).to_have_value("36")
+        self.assertTrue(page.evaluate(
+            "() => document.documentElement.scrollWidth === innerWidth"
+        ))
+
+
     def test_z_archive_download_sharing_revision_and_trash(self):
         """Real browser + HTTPS server, using only local filesystem fixtures."""
         archive = "/api/jobs/" + ARCHIVE_JOB_ID
@@ -455,6 +478,7 @@ class BrowserE2E(unittest.TestCase):
                 self.url + "/library/" + ARCHIVE_JOB_ID + "/index.html"
             ).status, 404)
 
+            owner_card.locator("summary").click()
             owner_card.get_by_role("button", name="Поделиться").click()
             expect(page.locator("#shareDialog")).to_be_visible()
             page.locator("#shareUsername").fill(ARCHIVE_MEMBER)
@@ -505,7 +529,8 @@ class BrowserE2E(unittest.TestCase):
                 self.assertEqual(member_context.request.get(self.url + archive + suffix).status, 404)
 
             # Restoring a historical version updates real bytes and catalog data.
-            page.locator("#closeShare").click()
+            page.keyboard.press("Escape")
+            expect(page.locator("#shareDialog")).to_be_hidden()
             owner_card.get_by_role("button", name="История версий").click()
             old_revision = page.locator("#revisionsList .participant-row").filter(
                 has_text="Older browser fixture"
@@ -528,6 +553,7 @@ class BrowserE2E(unittest.TestCase):
 
             # Trash/restore does not recreate previously revoked grants.
             page.once("dialog", lambda dialog: dialog.accept())
+            expect(restored_card.locator(".job-controls")).to_have_attribute("open", "")
             restored_card.get_by_role("button", name="Удалить", exact=True).click()
             expect(page.locator("#trashJobs")).to_contain_text("Older browser fixture")
             self.assertEqual(self.context.request.get(self.url + archive + "/zip").status, 404)

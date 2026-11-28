@@ -29,6 +29,7 @@ function updatePermissionUI(){
     const navButton=document.querySelector(`[data-page="${page}"]`);
     if(navButton)navButton.hidden=!can(key);
   }
+  $('quickPost').hidden=!can('browsePosts');
   const pick=can('importAuthors');
   $('pickSubscriptions').hidden=!pick;
   $('pickSubscriptionsFromBoosty').hidden=!pick;
@@ -45,6 +46,7 @@ function updatePermissionUI(){
     }
   }
   $('adminControlPanel').hidden=!state.user.admin;
+  if(!state.user.admin)$('archivePreferences').open=true;
   $('myRights').replaceChildren();
   if(!state.user.admin){
     for(const [key,entry] of Object.entries(capabilityLabels)){
@@ -110,6 +112,7 @@ async function loadAdminPanel(){
     for(const u of users){if(u.admin)continue;const opt=el('option');opt.value=u.id;opt.textContent=u.username;$('adminUserPicker').append(opt)}
     if(users.some(u=>u.id===selected&&!u.admin))$('adminUserPicker').value=selected;
     selectPolicyUser();
+    $('adminSavePolicy').disabled=false;
   }catch(error){toast(error.message,true)}
 }
 function selectPolicyUser(){

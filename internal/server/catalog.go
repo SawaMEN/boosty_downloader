@@ -67,7 +67,7 @@ func (a *App) catalog(w http.ResponseWriter, r *http.Request) {
 	}
 	status := args.Get("status")
 	switch status {
-	case "", "done", "partial", "failed", "queued", "running":
+	case "", "done", "partial", "failed", "queued", "running", "active":
 	default:
 		fail(w, 400, "неизвестный статус")
 		return
