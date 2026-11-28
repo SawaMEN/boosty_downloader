@@ -9,10 +9,13 @@ import (
 )
 
 // PrepareSQLiteRecoveryBundle prepares two verified recovery points without
-// selecting SQL-primary. Stop all writers for the entire operation; each
-// existing backup helper acquires its own OS lock, and the final locked
-// preflight rejects any inconsistency between their captured generations.
+// selecting SQL-primary. Hold one OS lock through both snapshots and the
+// final preflight so cooperating writers cannot restart between phases.
 func PrepareSQLiteRecoveryBundle(root, output string) error {
+	return prepareSQLiteRecoveryBundle(root, output, nil)
+}
+
+func prepareSQLiteRecoveryBundle(root, output string, checkpoint func(string) error) error {
 	if root == "" || output == "" {
 		return errors.New("stopped data directory and new bundle directory required")
 	}
@@ -65,9 +68,8 @@ func PrepareSQLiteRecoveryBundle(root, output string) error {
 	if err != nil {
 		return err
 	}
-	err = check()
-	lock.Close()
-	if err != nil {
+	defer lock.Close()
+	if err := check(); err != nil {
 		return err
 	}
 	if err := os.Mkdir(dest, 0700); err != nil {
@@ -75,17 +77,22 @@ func PrepareSQLiteRecoveryBundle(root, output string) error {
 	}
 	// Preserve completed recovery points even if a later step fails.
 	backup, full := filepath.Join(dest, "metadata"), filepath.Join(dest, "full")
-	if err := PrepareSQLiteBackup(root, backup); err != nil {
+	if err := prepareSQLiteBackupLocked(root, backup); err != nil {
 		return fmt.Errorf("metadata backup: %w", err)
 	}
-	if err := PrepareFullDataSnapshot(root, full); err != nil {
+	if checkpoint != nil {
+		if err := checkpoint("metadata"); err != nil {
+			return err
+		}
+	}
+	if err := prepareFullDataSnapshotLocked(root, full); err != nil {
 		return fmt.Errorf("full snapshot: %w", err)
 	}
-	lock, err = lockDataDirectory(root)
-	if err != nil {
-		return err
+	if checkpoint != nil {
+		if err := checkpoint("full"); err != nil {
+			return err
+		}
 	}
-	defer lock.Close()
 	if err := check(); err != nil {
 		return err
 	}

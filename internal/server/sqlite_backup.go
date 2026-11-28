@@ -87,7 +87,21 @@ func metadataBackupSource(root, name, dest string) (metadataBackupFile, error) {
 // recovery directory for a stopped server. SQLite must first match the JSON
 // source. Any existing destination, pending journal, or non-empty WAL is a
 // hard error; the operation never edits source archives or changes backends.
-func PrepareSQLiteBackup(root, output string) (err error) {
+func PrepareSQLiteBackup(root, output string) error {
+	root, err := filepath.Abs(root)
+	if err != nil {
+		return err
+	}
+	lock, err := lockDataDirectory(root)
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
+	return prepareSQLiteBackupLocked(root, output)
+}
+
+// Caller holds the data-directory lock for the whole backup.
+func prepareSQLiteBackupLocked(root, output string) (err error) {
 	root, err = filepath.Abs(root)
 	if err != nil {
 		return err
@@ -100,11 +114,6 @@ func PrepareSQLiteBackup(root, output string) (err error) {
 	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
 		return errors.New("metadata source root must be an existing real directory")
 	}
-	lock, err := lockDataDirectory(root)
-	if err != nil {
-		return err
-	}
-	defer lock.Close()
 	if output == "" {
 		return errors.New("backup destination must be supplied")
 	}

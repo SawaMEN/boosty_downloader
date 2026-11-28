@@ -52,7 +52,11 @@ func PrepareFullDataSnapshot(root, output string) (err error) {
 		return err
 	}
 	defer lock.Close()
+	return prepareFullDataSnapshotLocked(root, output)
+}
 
+// Caller holds the data-directory lock for the whole snapshot.
+func prepareFullDataSnapshotLocked(root, output string) (err error) {
 	physicalRoot, err := filepath.EvalSymlinks(root)
 	if err != nil {
 		return err
