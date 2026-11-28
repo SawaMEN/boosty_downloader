@@ -11,6 +11,15 @@ let sharedCatalogPage = 1;
 let libraryCatalogPages = 0;
 let sharedCatalogPages = 0;
 const CATALOG_PAGE_SIZE = 20;
+
+function openLibrary(status) {
+  $('archiveStateFilter').value = status;
+  $('archiveTextSearch').value = '';
+  $('archiveAuthorFilter').value = '';
+  archiveFilter = '';
+  libraryCatalogPage = 1;
+  nav('library');
+}
 function catalogSort(id) {
   const sort=$(id)?.value||'updated';
   return {sort,order:sort==='author'||sort==='title'?'asc':'desc'};
@@ -36,9 +45,16 @@ async function refreshLibraryCatalog(reset=false) {
     const page=await api('/api/catalog?'+qs.toString());
     if(serial!==libraryQuerySerial)return;
     libraryCatalogPages=page.pages;
-    const node=$('libraryJobs');node.replaceChildren();
+    const node=$('libraryJobs');
+    const expanded = new Set([...node.querySelectorAll('.job-controls[open]')].map(control=>control.dataset.jobId));
+    node.replaceChildren();
     if(!page.items.length)node.append(empty('Архивы не найдены','Измените фильтр или сохраните публикацию.'));
-    else page.items.forEach(j=>node.append(buildJob(j)));
+    else for(const job of page.items){
+      const row=buildJob(job);
+      const actions=row.querySelector('.job-controls');
+      if(actions && expanded.has(job.id))actions.open=true;
+      node.append(row);
+    }
     $('archiveSearchStatus').textContent='Найдено: '+page.total;
     catalogPageControls('archive',page.page,page.pages);
     $('deleteAuthorArchives').disabled=!author;
@@ -162,7 +178,7 @@ async function openShareDialog(job) {
   activeShareId=job.id;
   $('shareDialogTitle').textContent = 'Доступ: ' + (job.title||job.postId);
   $('shareUsername').value = '';
-  $('shareDialog').hidden=false;
+  openDialog('shareDialog');
   await refreshShares();
 }
 async function refreshShares() {
@@ -205,7 +221,7 @@ async function refreshTrash() {
     node.replaceChildren();
     if(!jobs.length){node.append(empty('Корзина пуста','Удалённые архивы появятся здесь.'));return;}
     for(const job of jobs){
-      const row=el('article','job-item');
+      const row=el('article','job-item trash-item');
       const body=el('div','job-main');
       body.append(text('div',job.title||job.postId,'job-title'));
       body.append(text('div',job.author+' · удалён '+new Date(job.deletedAt).toLocaleString('ru-RU'),'job-sub'));
@@ -228,7 +244,7 @@ let activeRevisionJobID='';
 async function openRevisionsDialog(job){
   activeRevisionJobID=job.id;
   $('revisionsDialogTitle').textContent='Версии: '+(job.title||job.postId);
-  $('revisionsDialog').hidden=false;
+  openDialog('revisionsDialog');
   await refreshRevisions();
 }
 
@@ -273,8 +289,8 @@ function libraryEvents() {
   $('archiveNext').addEventListener('click',()=>{if(libraryCatalogPage<libraryCatalogPages){libraryCatalogPage++;refreshLibraryCatalog()}});
   $('deleteAuthorArchives').addEventListener('click',deleteAuthorArchives);
   $('refreshTrash').addEventListener('click',refreshTrash);
-  $('closeRevisions').addEventListener('click',()=>{$('revisionsDialog').hidden=true;activeRevisionJobID='';});
-  $('revisionsDialog').addEventListener('click',event=>{if(event.target===$('revisionsDialog')){$('revisionsDialog').hidden=true;activeRevisionJobID='';}});
+  $('revisionsDialog').addEventListener('close',()=>{if(!$('revisionsDialog').open)activeRevisionJobID=''});
+  $('closeRevisions').addEventListener('click',()=>$('revisionsDialog').close());
   $('saveAuthorForm').addEventListener('submit',e=>{e.preventDefault();pinAuthor($('saveAuthorInput').value);$('saveAuthorInput').value=''});
   $('pinFeedAuthor').addEventListener('click',()=>pinAuthor(state.feedAuthor));
   $('refreshShared').addEventListener('click',refreshShared);
@@ -292,6 +308,6 @@ function libraryEvents() {
     catch(err){e.target.checked=!enabled;toast(err.message,true)}finally{e.target.disabled=false}
   });
   $('shareForm').addEventListener('submit',addShare);
-  $('closeShare').addEventListener('click',()=>{$('shareDialog').hidden=true;activeShareId=''});
-  $('shareDialog').addEventListener('click',e=>{if(e.target===$('shareDialog')){$('shareDialog').hidden=true;activeShareId=''}});
+  $('shareDialog').addEventListener('close',()=>{if(!$('shareDialog').open)activeShareId=''});
+  $('closeShare').addEventListener('click',()=>$('shareDialog').close());
 }

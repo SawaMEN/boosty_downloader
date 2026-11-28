@@ -6,7 +6,7 @@ let importRefreshTimer=0;
 async function openSubscriptionWizard(){
   if (!permissionValue('importAuthors')){toast('Импорт запрещён администратором',true);return;}
   if (!state.boosty){toast('Сначала подключите аккаунт Boosty',true);nav('boosty');return;}
-  $('subscriptionDialog').hidden=false;
+  openDialog('subscriptionDialog');
   $('subscriptionError').textContent='';
   $('subscriptionStatus').textContent='Получаем список авторов из Boosty…';
   try{const settings=await api('/api/settings');for(const option of $('subscriptionMaxPosts').options){if(option.value!=='0')option.disabled=Number(option.value)>settings.maxImportPosts;else option.textContent=`Все разрешённые (до ${settings.maxImportPosts})`;}if($('subscriptionMaxPosts').selectedOptions[0]?.disabled)$('subscriptionMaxPosts').value='0';}catch(e){}
@@ -45,7 +45,7 @@ async function submitSubscriptionImport(){
   try{
     const body={authors,maxPosts:Number($('subscriptionMaxPosts').value),includeComments:$('optionComments').checked,includeFiles:$('optionFiles').checked,includeVideos:$('optionVideo').checked,includeAudio:$('optionAudio').checked,autoSync:$('optionSync').checked};
     const r=await api('/api/subscriptions/import',{method:'POST',body});
-    $('subscriptionDialog').hidden=true;
+    $('subscriptionDialog').close();
     nav('authors');await refreshImports();
     const count=r.imports?.length||0;
     toast(count?`Начат поиск публикаций у ${count} авторов. Архивы появятся в медиатеке.`:'Выбранные авторы уже обрабатываются.');
@@ -91,8 +91,7 @@ async function refreshImports(){
 function subscriptionEvents(){
   $('pickSubscriptions').addEventListener('click',openSubscriptionWizard);
   $('pickSubscriptionsFromBoosty').addEventListener('click',openSubscriptionWizard);
-  $('closeSubscriptions').addEventListener('click',()=>{$('subscriptionDialog').hidden=true;});
-  $('subscriptionDialog').addEventListener('click',e=>{if(e.target===$('subscriptionDialog'))$('subscriptionDialog').hidden=true;});
+  $('closeSubscriptions').addEventListener('click',()=>{$('subscriptionDialog').close();});
   $('subscriptionSearch').addEventListener('input',()=>{
     // Preserve checked items even when temporarily filtered out.
     const query=$('subscriptionSearch').value.trim().toLowerCase(),list=$('subscriptionList');list.replaceChildren();

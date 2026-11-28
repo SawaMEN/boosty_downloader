@@ -27,7 +27,11 @@ func (f catalogFilter) item(job Job) (catalogItem, bool) {
 	if f.author != "" && !strings.Contains(author, f.author) {
 		return catalogItem{}, false
 	}
-	if f.status != "" && job.State != f.status {
+	if f.status == "active" {
+		if job.State != "queued" && job.State != "running" {
+			return catalogItem{}, false
+		}
+	} else if f.status != "" && job.State != f.status {
 		return catalogItem{}, false
 	}
 	owner := ""
