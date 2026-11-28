@@ -497,3 +497,23 @@ boosty-dbcheck --data-dir "$DATA" --prepare-sqlite-bundle-dir "$BUNDLE"
 при обновлении. Команда требует существующий согласованный экспорт;
 отсутствующую базу сначала создайте штатным sqlite_migrate.py. Внешние
 TLS-ключи и конфигурация хоста требуют отдельного резервирования.
+
+## Сквозная изолированная репетиция CLI
+
+На Linux из корня checkout:
+
+```bash
+scratch="$(mktemp -d)"
+trap 'rm -rf -- "$scratch"' EXIT
+go build -trimpath -o "$scratch/boosty-dbcheck" ./cmd/boosty-dbcheck
+BD_TEST_DBCHECK_BIN="$scratch/boosty-dbcheck" go test -race ./internal/server \\
+  -run '^TestSQLiteCLIRecoveryRehearsal$' -count=1 -v -timeout=5m
+```
+
+Тест сам создаёт синтетическое дерево данных и отдельную восстановленную
+копию; он не принимает каталог рабочей установки. Выполняются реальные
+CLI-команды и HTTP-обработчики, SIGKILL после SQL COMMIT и при публикации
+JSON-селектора rollback. Проверяются отказ от перезаписи и занятых/устаревших
+снимков, актуальные персональные ACL, исходные медиа, повторное восстановление,
+двойной запуск JSON и неизменность исходного дерева. Это не проверка живого
+Boosty, systemd, Docker или реального VPS и не разрешение production cutover.
