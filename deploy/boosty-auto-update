@@ -34,8 +34,7 @@ try:
     with open(sys.argv[1],encoding='utf-8') as f: account=json.load(f)
     policy=account.get('autoUpdatePolicy') or {}
 except (OSError,ValueError): policy={}
-channel=policy.get('channel','stable')
-if channel not in ('stable','dev'): channel='stable'
+channel='dev'
 hours=policy.get('checkHours',24)
 if not isinstance(hours,int) or isinstance(hours,bool) or not 1<=hours<=168: hours=24
 apply=policy.get('autoApply',False) is True
@@ -124,7 +123,7 @@ restore_docker() {
 # metadata never grants access to media and remains private to the host.
 remember_previous_release() {
   local before="$current"
-  if [[ ! "$before" =~ ^(v[0-9]+\.[0-9]+\.[0-9]+([-+][A-Za-z0-9.-]+)?|edge-[a-f0-9]{12})$ ]]; then
+  if [[ ! "$before" =~ ^(v[0-9]+\.[0-9]+\.[0-9]+([-+][A-Za-z0-9.-]+)?|edge-[a-f0-9]{12}|dev-[a-f0-9]{40})$ ]]; then
     before='unknown'
   fi
   printf '%s\n' "$before" > "$ETC/installed-release.prev.tmp"
@@ -137,7 +136,7 @@ if ((rollback)); then
   else restore_docker || { status failed 'Откат Docker не прошёл проверку.'; exit 1; }
   fi
   current="$(cat "$ETC/installed-release.prev" 2>/dev/null || true)"
-  if [[ ! "$current" =~ ^(v[0-9]+\.[0-9]+\.[0-9]+([-+][A-Za-z0-9.-]+)?|edge-[a-f0-9]{12})$ ]]; then
+  if [[ ! "$current" =~ ^(v[0-9]+\.[0-9]+\.[0-9]+([-+][A-Za-z0-9.-]+)?|edge-[a-f0-9]{12}|dev-[a-f0-9]{40})$ ]]; then
     current='unknown'
   fi
   printf '%s\n' "$current" > "$ETC/installed-release"
@@ -152,40 +151,24 @@ last="$(cat "$ETC/update-last-check" 2>/dev/null || echo 0)"
 if (( !force && now-last < hours*3600 ));then exit 0;fi
 printf '%s\n' "$now" > "$ETC/update-last-check"
 
-# Both stable and preview releases are public. No GitHub credentials required.
+# The public rolling release is identified by its checked commit, not its tag.
 if ! command -v curl >/dev/null; then
-  status unavailable 'Для проверок и скачивания релизов требуется curl.'
+  status unavailable "Для проверок и скачивания релизов требуется curl."
   exit 0
 fi
-
-if [[ "$channel" == stable ]]; then
-  latest="$(curl -fLsS --retry 2 --connect-timeout 10     "https://api.github.com/repos/$REPO/releases/latest" 2>/dev/null |
-    python3 -c 'import json,sys;print(json.load(sys.stdin).get("tag_name",""))' 2>/dev/null || true)"
-  if [[ ! "$latest" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]]; then
-    latest=''
-    status unavailable 'Стабильный релиз не опубликован или недоступен.'
-    exit 0
-  fi
-else
-  latest="$(curl -fLsS --retry 2 --connect-timeout 10     "https://api.github.com/repos/$REPO/releases?per_page=25" 2>/dev/null |
-    python3 -c '
-import json,re,sys
-releases=json.load(sys.stdin)
-if not isinstance(releases,list): sys.exit(1)
-for item in releases:
-    tag=item.get("tag_name","")
-    assets={x.get("name") for x in item.get("assets",[])}
-    if (item.get("prerelease") and not item.get("draft")
-        and re.fullmatch(r"edge-[0-9a-f]{12}",tag)
-        and {"SHA256SUMS","boosty-downloader-linux-amd64","boosty-downloader-linux-arm64"}<=assets):
-        print(tag);break
-' 2>/dev/null || true)"
-  if [[ ! "$latest" =~ ^edge-[0-9a-f]{12}$ ]]; then
-    latest=''
-    status unavailable 'Пока нет опубликованных CI preview-релизов.'
-    exit 0
-  fi
+work="$(mktemp -d "$DATA/.auto-update-XXXXXXXX")"
+trap 'rm -rf -- "$work"' EXIT
+release_url="https://github.com/$REPO/releases/download/dev"
+if ! curl -fLsS --retry 2 --connect-timeout 10 --max-time 70 "$release_url/SHA256SUMS" -o "$work/SHA256SUMS"; then
+  status unavailable "Релиз dev недоступен."
+  exit 0
 fi
+build_sha="$(awk '$1=="#" && $2=="commit" {print $3}' "$work/SHA256SUMS")"
+if [[ ! "$build_sha" =~ ^[a-f0-9]{40}$ ]]; then
+  status unavailable "Некорректный идентификатор dev-сборки."
+  exit 0
+fi
+latest="dev-$build_sha"
 if [[ "$latest" == "$current" ]];then
   status up_to_date 'Установлена последняя выбранная версия.'
   exit 0
@@ -196,8 +179,6 @@ if (( !apply && !apply_override ));then
 fi
 
 # The updater runs on the host. Never mount the Docker socket into the web container.
-work="$(mktemp -d "$DATA/.auto-update-XXXXXXXX")"
-trap 'rm -rf -- "$work"' EXIT
 if [[ "$mode" == native ]];then
   case "$(uname -m)" in
     x86_64|amd64) arch=amd64;;
@@ -206,10 +187,8 @@ if [[ "$mode" == native ]];then
   esac
   name="boosty-downloader-linux-$arch"
   checker="boosty-dbcheck-linux-$arch"
-  release_url="https://github.com/$REPO/releases/download/$latest"
   if ! curl -fLsS --retry 3 --connect-timeout 12 "$release_url/$name" -o "$work/$name" ||
-     ! curl -fLsS --retry 3 --connect-timeout 12 "$release_url/$checker" -o "$work/$checker" ||
-     ! curl -fLsS --retry 3 --connect-timeout 12 "$release_url/SHA256SUMS" -o "$work/SHA256SUMS"; then
+     ! curl -fLsS --retry 3 --connect-timeout 12 "$release_url/$checker" -o "$work/$checker"; then
     status failed 'Не удалось скачать оба бинарника релиза и SHA256SUMS.';exit 1
   fi
   for asset in "$name" "$checker"; do
@@ -237,9 +216,10 @@ if [[ "$mode" == native ]];then
   fi
 else
   command -v git >/dev/null && command -v docker >/dev/null || { status failed 'Для обновления Docker нужны git и docker compose.';exit 1; }
-  if ! git clone --depth 1 --single-branch --branch "$latest"     "https://github.com/$REPO.git" "$work/source"; then
+  if ! git clone --depth 1 --single-branch --branch dev     "https://github.com/$REPO.git" "$work/source"; then
     status failed 'Не удалось получить исходники выбранного публичного релиза.';exit 1
   fi
+  [[ "$(git -C "$work/source" rev-parse HEAD)" == "$build_sha" ]] || { status failed "Тег dev изменился во время обновления; повторите проверку.";exit 1; }
   [[ -d "$PROJECT" && ! -L "$PROJECT" && -f "$PROJECT/.env" ]] || { status failed 'Каталог Docker не распознан.';exit 1; }
   [[ -f "$work/source/go.mod" && -f "$work/source/deploy/docker/compose.yaml" ]] || { status failed 'В релизе отсутствуют исходники сервиса.';exit 1; }
   docker image inspect boosty-downloader:local >/dev/null || { status failed 'Предыдущий образ Docker не найден.';exit 1; }

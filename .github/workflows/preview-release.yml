@@ -1,4 +1,4 @@
-name: Publish preview binaries
+name: Publish dev binaries
 on:
   workflow_run:
     workflows: ["CI"]
@@ -45,28 +45,42 @@ jobs:
             CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -trimpath -ldflags='-s -w' \
               -o "dist/boosty-dbcheck-linux-$arch" ./cmd/boosty-dbcheck
           done
-          (cd dist && sha256sum boosty-downloader-linux-* boosty-dbcheck-linux-* > SHA256SUMS)
-      - name: Compute immutable preview tag
-        id: version
+          (cd dist && { printf '# commit %s\n' "$CHECKED_SHA"; sha256sum boosty-downloader-linux-* boosty-dbcheck-linux-*; } > SHA256SUMS)
+      - name: Publish only the current checked main commit
         env:
+          GH_TOKEN: ${{ github.token }}
           CHECKED_SHA: ${{ github.event.workflow_run.head_sha }}
-        run: echo "tag=edge-${CHECKED_SHA:0:12}" >> "$GITHUB_OUTPUT"
-      - name: Publish verified preview assets
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ steps.version.outputs.tag }}
-          target_commitish: ${{ github.event.workflow_run.head_sha }}
-          name: "Preview ${{ steps.version.outputs.tag }}"
-          body: |
-            Automated preview from a successful CI run of main.
-            This is NOT a stable release. Back up your data before upgrading.
-            Linux amd64/arm64 binaries and SHA256SUMS are attached.
-          prerelease: true
-          make_latest: false
-          fail_on_unmatched_files: true
-          files: |
-            dist/boosty-downloader-linux-amd64
-            dist/boosty-downloader-linux-arm64
-            dist/boosty-dbcheck-linux-amd64
-            dist/boosty-dbcheck-linux-arm64
-            dist/SHA256SUMS
+        run: |
+          set -euo pipefail
+          current=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+          if [[ "$current" != "$CHECKED_SHA" ]]; then
+            echo 'Skipping superseded CI run.'; exit 0
+          fi
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/dev" >/dev/null 2>&1; then
+            gh api --method PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/dev" -f sha="$CHECKED_SHA" -F force=true >/dev/null
+          else
+            gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" -f ref=refs/tags/dev -f sha="$CHECKED_SHA" >/dev/null
+          fi
+          notes="Development build from successful CI: $CHECKED_SHA. Back up your data before upgrading."
+          if gh release view dev --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload dev dist/* --clobber --repo "$GITHUB_REPOSITORY"
+            gh release edit dev --title dev --notes "$notes" --prerelease --latest=false --draft=false --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create dev dist/* --verify-tag --title dev --notes "$notes" --prerelease --latest=false --repo "$GITHUB_REPOSITORY"
+          fi
+          # Keep the requested single release and tag, but only after dev has all assets.
+          gh release view dev --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' | sort > "$RUNNER_TEMP/dev-assets"
+          printf '%s\n' SHA256SUMS boosty-dbcheck-linux-amd64 boosty-dbcheck-linux-arm64 boosty-downloader-linux-amd64 boosty-downloader-linux-arm64 | sort > "$RUNNER_TEMP/expected-assets"
+          diff -u "$RUNNER_TEMP/expected-assets" "$RUNNER_TEMP/dev-assets"
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select(.tag_name != "dev") | .id' > "$RUNNER_TEMP/old-releases"
+          while IFS= read -r id; do
+            gh api --method DELETE "repos/$GITHUB_REPOSITORY/releases/$id"
+          done < "$RUNNER_TEMP/old-releases"
+          gh api --paginate "repos/$GITHUB_REPOSITORY/tags?per_page=100" --jq '.[] | select(.name != "dev") | .name | @uri' > "$RUNNER_TEMP/old-tags"
+          while IFS= read -r tag; do
+            gh api --method DELETE "repos/$GITHUB_REPOSITORY/git/refs/tags/$tag"
+          done < "$RUNNER_TEMP/old-tags"
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name' > "$RUNNER_TEMP/releases"
+          gh api --paginate "repos/$GITHUB_REPOSITORY/tags?per_page=100" --jq '.[].name' > "$RUNNER_TEMP/tags"
+          test "$(cat "$RUNNER_TEMP/releases")" = dev
+          test "$(cat "$RUNNER_TEMP/tags")" = dev

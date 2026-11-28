@@ -309,7 +309,7 @@ else
 fi
 
 release_binary() {
-  local arch name url tag expected actual edge_api
+  local arch name url tag expected actual
   case "$(uname -m)" in
     x86_64|amd64) arch=amd64 ;; aarch64|arm64) arch=arm64 ;;
     *) die 'Native поддерживает x86_64 и aarch64' ;;
@@ -323,55 +323,17 @@ release_binary() {
     [[ "$actual" == "${BD_NATIVE_SHA256,,}" ]] || die 'SHA-256 собственного бинарника не совпадает'
     return 0
   fi
-  if [[ -n "${BD_RELEASE_TAG:-}" ]]; then
-    tag="$BD_RELEASE_TAG"
-    [[ "$tag" =~ ^(v[0-9]+\.[0-9]+\.[0-9]+([-+][A-Za-z0-9.-]+)?|edge-[a-f0-9]{12})$ ]] ||
-      die 'BD_RELEASE_TAG: ожидается vX.Y.Z либо edge-<12-hex>'
-    url="https://github.com/SawaMEN/boosty_downloader/releases/download/$tag"
-    curl -fLsS --retry 2 --connect-timeout 12 --max-time 70 \
-      "$url/SHA256SUMS" -o "$WORK/SHA256SUMS" || die "Нет манифеста контрольных сумм у релиза $tag"
-  else
-    # Pin both manifest and binary to one immutable release tag.
-    tag="$(curl -fLsS --retry 2 --connect-timeout 12 --max-time 25 \
-      'https://api.github.com/repos/SawaMEN/boosty_downloader/releases/latest' 2>/dev/null |
-      python3 -c 'import json,sys;print(json.load(sys.stdin).get("tag_name",""))' 2>/dev/null || true)"
-    if [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([-+][A-Za-z0-9.-]+)?$ ]]; then
-      url="https://github.com/SawaMEN/boosty_downloader/releases/download/$tag"
-      curl -fLsS --retry 2 --connect-timeout 12 --max-time 70 \
-        "$url/SHA256SUMS" -o "$WORK/SHA256SUMS" ||
-        die "Не удалось скачать SHA256SUMS стабильного релиза $tag"
-      say "Выбран стабильный релиз $tag."
-    else
-      # Stable not published yet. Preview follows successful main CI.
-      edge_api="$WORK/releases.json"
-      if ! curl -fLsS --retry 2 --connect-timeout 12 --max-time 30 \
-        'https://api.github.com/repos/SawaMEN/boosty_downloader/releases?per_page=25' \
-        -o "$edge_api"; then return 1; fi
-      tag="$(python3 - "$edge_api" <<'PY'
-import json,re,sys
-with open(sys.argv[1],encoding='utf-8') as file:
-    releases=json.load(file)
-if not isinstance(releases,list):
-    sys.exit(1)
-for item in releases:
-    tag=item.get('tag_name','')
-    assets={asset.get('name') for asset in item.get('assets',[])}
-    if (item.get('prerelease') and not item.get('draft')
-        and re.fullmatch(r'edge-[0-9a-f]{12}',tag)
-        and {'SHA256SUMS','boosty-downloader-linux-amd64',
-             'boosty-downloader-linux-arm64'} <= assets):
-        print(tag)
-        break
-PY
-      )"
-      [[ "$tag" =~ ^edge-[a-f0-9]{12}$ ]] || return 1
-      url="https://github.com/SawaMEN/boosty_downloader/releases/download/$tag"
-      curl -fLsS --retry 2 --connect-timeout 12 --max-time 70 \
-        "$url/SHA256SUMS" -o "$WORK/SHA256SUMS" ||
-        die 'Не удалось скачать контрольные суммы preview-релиза'
-      say "Стабильный релиз отсутствует; используется проверенная CI-сборка $tag (preview)."
-    fi
+  tag="${BD_RELEASE_TAG:-dev}"
+  [[ "$tag" == dev ]] || die "BD_RELEASE_TAG: поддерживается только dev"
+  url="https://github.com/SawaMEN/boosty_downloader/releases/download/dev"
+  if ! curl -fLsS --retry 2 --connect-timeout 12 --max-time 70 \
+    "$url/SHA256SUMS" -o "$WORK/SHA256SUMS"; then
+    [[ -z "${BD_RELEASE_TAG:-}" ]] || die "Релиз dev недоступен"
+    return 1
   fi
+  local build_sha
+  build_sha="$(awk '$1=="#" && $2=="commit" {print $3}' "$WORK/SHA256SUMS")"
+  [[ "$build_sha" =~ ^[a-f0-9]{40}$ ]] || die "Некорректный идентификатор dev-сборки"
   curl -fLsS --retry 2 --connect-timeout 12 --max-time 90 \
     "$url/$name" -o "$WORK/$name" || die 'Не удалось скачать бинарник релиза'
   expected="$(awk -v f="$name" '$2==f {print $1}' "$WORK/SHA256SUMS")"
@@ -388,7 +350,7 @@ PY
   [[ "$helper_expected" =~ ^[a-f0-9]{64}$ && "$helper_actual" == "$helper_expected" ]] ||
     die 'SHA-256 boosty-dbcheck не совпала'
   install -m 0755 "$WORK/$helper" "$WORK/boosty-dbcheck"
-  RELEASE_ID="$tag"
+  RELEASE_ID="dev-$build_sha"
 }
 
 go_binary() {
@@ -599,7 +561,7 @@ if [[ -s "$ETC/installed-release" ]]; then
   # The previous version has already been saved as a rollback binary/image.
   # Record its identity before overwriting the current release marker.
   old_release="$(cat "$ETC/installed-release")"
-  if [[ "$old_release" =~ ^(v[0-9]+\.[0-9]+\.[0-9]+([-+][A-Za-z0-9.-]+)?|edge-[a-f0-9]{12})$ ]]; then
+  if [[ "$old_release" =~ ^(v[0-9]+\.[0-9]+\.[0-9]+([-+][A-Za-z0-9.-]+)?|edge-[a-f0-9]{12}|dev-[a-f0-9]{40})$ ]]; then
     printf '%s\n' "$old_release" > "$ETC/installed-release.prev"
     chmod 0640 "$ETC/installed-release.prev"
   fi

@@ -19,12 +19,12 @@ type AutoUpdatePolicy struct {
 }
 
 func defaultAutoUpdatePolicy() AutoUpdatePolicy {
-	return AutoUpdatePolicy{Channel: "stable", CheckHours: 24, AutoApply: false}
+	return AutoUpdatePolicy{Channel: "dev", CheckHours: 24, AutoApply: false}
 }
 
 func validateAutoUpdatePolicy(p AutoUpdatePolicy) error {
 	if p.Channel != "stable" && p.Channel != "dev" {
-		return errors.New("канал обновлений: stable или dev")
+		return errors.New("канал обновлений: dev (stable поддерживается для старых настроек)")
 	}
 	if p.CheckHours < 1 || p.CheckHours > 168 {
 		return errors.New("интервал проверки обновлений: от 1 до 168 часов")

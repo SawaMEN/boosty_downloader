@@ -86,7 +86,7 @@ async function loadAdminPanel(){
     $('adminTrashRetentionDays').value=String(trash.retentionDays??30);
     loadAdminTrash();
     const updates=p.updates||{};
-    $('adminUpdateChannel').value=updates.channel||'stable';
+    $('adminUpdateChannel').value='dev';
     $('adminUpdateHours').value=String(updates.checkHours??24);
     $('adminAutoApplyUpdates').checked=Boolean(updates.autoApply);
     loadAdminUpdates();

@@ -19,11 +19,10 @@ curl -fsSL https://raw.githubusercontent.com/SawaMEN/boosty_downloader/main/inst
 
 ## Откуда берутся бинарники
 
-1. **Stable:** GitHub Releases с тегом `vX.Y.Z`.
-2. **Preview:** при отсутствии стабильного релиза берётся последняя предварительная сборка `edge-<12-hex>`, опубликованная **после успешного CI main**.
-3. **Fallback:** если подходящего релиза нет, выполняется сборка из текущих исходников. При отсутствии Go установщик скачивает официальный архив Go и проверяет SHA-256.
+1. **Dev:** единственный обновляемый релиз `dev` после успешного CI main. Манифест содержит SHA проверенного коммита.
+2. **Fallback:** если подходящего релиза нет, выполняется сборка из текущих исходников. При отсутствии Go установщик скачивает официальный архив Go и проверяет SHA-256.
 
-Готовые бинарники `boosty-downloader-linux-amd64`, `boosty-downloader-linux-arm64`, `boosty-dbcheck-linux-*` публикуются вместе с `SHA256SUMS` в [GitHub Releases](https://github.com/SawaMEN/boosty_downloader/releases). В Native устанавливаются сервер и `boosty-dbcheck`; Docker собирает сервер в образе. Preview не является стабильным выпуском.
+Готовые бинарники `boosty-downloader-linux-amd64`, `boosty-downloader-linux-arm64`, `boosty-dbcheck-linux-*` публикуются вместе с `SHA256SUMS` в [GitHub Releases](https://github.com/SawaMEN/boosty_downloader/releases/tag/dev). В Native устанавливаются сервер и `boosty-dbcheck`; Docker собирает сервер в образе. Dev не является стабильным выпуском.
 
 ## Управление
 
@@ -37,7 +36,7 @@ sudo bdy update --apply  # установить вручную
 sudo bdy rollback        # вернуть сохранённую предыдущую версию
 ```
 
-В панели администратора задаются канал **stable** или **dev** (preview), интервал проверки от 1 до 168 часов и автоматическое применение. **Автоприменение выключено по умолчанию.** Таймер обновлений запускается на хосте от root, не из веб-процесса. Публичные релизы доступны **без gh и без GitHub-токена**.
+В панели администратора задаются единственный канал **dev**, интервал проверки от 1 до 168 часов и автоматическое применение. **Автоприменение выключено по умолчанию.** Таймер обновлений запускается на хосте от root, не из веб-процесса. Публичные релизы доступны **без gh и без GitHub-токена**.
 
 ## Обновление и восстановление
 
@@ -59,4 +58,4 @@ sudo systemctl status boosty-downloader-update.timer
 sudo journalctl -u boosty-downloader-update.service -n 100
 ```
 
-Для принудительной сборки Native из исходников: `BD_BUILD_FROM_SOURCE=1`. Для установки заданного тега: `BD_RELEASE_TAG=vX.Y.Z` либо `BD_RELEASE_TAG=edge-xxxxxxxxxxxx`. Не используйте публичные ссылки на непроверенные сторонние скрипты с `sudo`.
+Для принудительной сборки Native из исходников: `BD_BUILD_FROM_SOURCE=1`. Для установки заданного тега: `BD_RELEASE_TAG=dev`. Не используйте публичные ссылки на непроверенные сторонние скрипты с `sudo`.

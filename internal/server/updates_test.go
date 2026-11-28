@@ -12,7 +12,7 @@ import (
 
 func TestUpdatePolicyValidation(t *testing.T) {
 	p := defaultAutoUpdatePolicy()
-	if p.AutoApply || p.Channel != "stable" || p.CheckHours != 24 {
+	if p.AutoApply || p.Channel != "dev" || p.CheckHours != 24 {
 		t.Fatalf("unsafe update defaults: %+v", p)
 	}
 	if err := validateAutoUpdatePolicy(p); err != nil {
@@ -73,7 +73,7 @@ func TestAutoUpdatePolicyPersistsAfterRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := acc.policy()
-	if p.Updates.AutoApply || p.Updates.Channel != "stable" || p.Updates.CheckHours != 24 {
+	if p.Updates.AutoApply || p.Updates.Channel != "dev" || p.Updates.CheckHours != 24 {
 		t.Fatalf("unsafe default policy: %+v", p.Updates)
 	}
 	p.Updates = AutoUpdatePolicy{Channel: "dev", CheckHours: 6, AutoApply: true}
