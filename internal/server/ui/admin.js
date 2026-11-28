@@ -36,7 +36,7 @@ function updatePermissionUI(){
   $('startArchive').hidden=!can('createArchives');
   $('connectCookie').disabled=!can('connectBoosty');
   $('connectTokens').disabled=!can('connectBoosty');
-  $('deleteAuthorArchives').hidden=!can('deleteArchives');
+  $('deleteAuthorArchives').hidden=!can('deleteArchives')||!$('archiveAuthorFilter').value;
   const keys={Comments:'saveComments',Files:'saveFiles',Video:'saveVideos',Audio:'saveAudio',Sync:'autoArchive'};
   for(const [suffix,key] of Object.entries(keys)){
     for(const prefix of ['option','archive']){

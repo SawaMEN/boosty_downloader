@@ -352,8 +352,12 @@ class BrowserE2E(unittest.TestCase):
         page.route(re.compile(r"/api/post[?]"), mock_post)
         page.route(re.compile(r"/api/comments[?]"), mock_comments)
         self.login()
+        page.locator("#quickPost").click()
+        expect(page.locator("#postEntryDialog")).to_be_visible()
+        expect(page.locator("#postUrl")).to_be_focused()
         page.locator("#postUrl").fill(source)
         page.locator("#openForm button[type=submit]").click()
+        expect(page.locator("#postEntryDialog")).to_be_hidden()
         expect(page.locator("#postViewer")).to_be_visible()
         expect(page.locator("#postTitle")).to_have_text(payload)
         expect(page.locator("#postBlocks")).to_contain_text("Text after")
@@ -426,6 +430,27 @@ class BrowserE2E(unittest.TestCase):
         ))
 
 
+    def test_author_and_boosty_drawers(self):
+        self.login()
+        page = self.page
+        page.locator('#navigation [data-page="authors"]').click()
+        page.locator("#openAuthorEntry").click()
+        expect(page.locator("#saveAuthorInput")).to_be_focused()
+        page.locator("#saveAuthorInput").fill("browserdrawer")
+        page.locator("#saveAuthorForm button[type=submit]").click()
+        expect(page.locator("#authorEntryDialog")).to_be_hidden()
+        expect(page.locator("#savedAuthors")).to_contain_text("browserdrawer")
+
+        page.locator('#navigation [data-page="boosty"]').click()
+        page.locator("#openBoostyEntry").click()
+        page.locator('[data-connect="tokens"]').click()
+        expect(page.locator("#tokenFields")).to_be_visible()
+        page.locator("#accessToken").fill("fixture-value")
+        page.keyboard.press("Escape")
+        expect(page.locator("#boostyEntryDialog")).to_be_hidden()
+        expect(page.locator("#accessToken")).to_have_value("")
+
+
     def test_z_archive_download_sharing_revision_and_trash(self):
         """Real browser + HTTPS server, using only local filesystem fixtures."""
         archive = "/api/jobs/" + ARCHIVE_JOB_ID
@@ -436,6 +461,7 @@ class BrowserE2E(unittest.TestCase):
         owner_card = page.locator("#libraryJobs .job-item").filter(has_text="Latest browser fixture")
         expect(owner_card).to_have_count(1)
 
+        owner_card.locator("summary").click()
         with page.expect_download() as owner_download:
             owner_card.get_by_role("link", name="Скачать ZIP").click()
         owner_zip = Path(self.tmp.name) / "owner-archive.zip"
@@ -478,7 +504,8 @@ class BrowserE2E(unittest.TestCase):
                 self.url + "/library/" + ARCHIVE_JOB_ID + "/index.html"
             ).status, 404)
 
-            owner_card.locator("summary").click()
+            if not owner_card.locator(".job-controls").evaluate("node => node.open"):
+                owner_card.locator("summary").click()
             owner_card.get_by_role("button", name="Поделиться").click()
             expect(page.locator("#shareDialog")).to_be_visible()
             page.locator("#shareUsername").fill(ARCHIVE_MEMBER)
@@ -502,6 +529,7 @@ class BrowserE2E(unittest.TestCase):
                 self.url + archive + "/revisions"
             ).status, 404)
 
+            shared_card.locator("summary").click()
             with member_page.expect_download() as member_download:
                 shared_card.get_by_role("link", name="Скачать ZIP").click()
             shared_zip = Path(self.tmp.name) / "shared-archive.zip"
@@ -553,7 +581,8 @@ class BrowserE2E(unittest.TestCase):
 
             # Trash/restore does not recreate previously revoked grants.
             page.once("dialog", lambda dialog: dialog.accept())
-            expect(restored_card.locator(".job-controls")).to_have_attribute("open", "")
+            if not restored_card.locator(".job-controls").evaluate("node => node.open"):
+                restored_card.locator("summary").click()
             restored_card.get_by_role("button", name="Удалить", exact=True).click()
             expect(page.locator("#trashJobs")).to_contain_text("Older browser fixture")
             self.assertEqual(self.context.request.get(self.url + archive + "/zip").status, 404)

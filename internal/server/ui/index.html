@@ -2,10 +2,11 @@
 <html lang="ru">
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer">
-  <meta name="theme-color" content="#0b1020"><title>Boosty Downloader</title>
+  <meta name="theme-color" content="#090e1c"><title>Boosty Downloader</title>
   <link rel="stylesheet" href="/ui/style.css">
 </head>
 <body>
+  <div class="night-sky" aria-hidden="true"><span class="moon"></span></div>
   <section id="loginScreen" class="auth-layout">
     <div class="auth-card card">
       <div class="auth-brand"><span class="logo" aria-hidden="true"></span><strong>Boosty Downloader</strong></div>
@@ -21,59 +22,75 @@
   </section>
 
   <div id="appScreen" class="app-layout" hidden>
-    <button id="sidebarBackdrop" class="sidebar-backdrop" type="button" tabindex="-1" aria-label="Закрыть меню" hidden></button>
-    <aside class="sidebar" id="sidebar">
-      <div class="brand"><span class="logo" aria-hidden="true"></span><strong>Boosty Downloader</strong></div>
-      <nav id="navigation" aria-label="Основная навигация">
-        <button class="nav-item active" data-page="home" aria-current="page"><span aria-hidden="true">▥</span> Обзор</button>
-        <button class="nav-item" data-page="browse"><span aria-hidden="true">▤</span> Публикации</button>
-        <button class="nav-item" data-page="authors"><span aria-hidden="true">☆</span> Авторы</button>
-        <button class="nav-item" data-page="library"><span aria-hidden="true">▦</span> Медиатека</button>
-        <button class="nav-item" data-page="shared"><span aria-hidden="true">♧</span> Общие архивы</button>
-        <button class="nav-item nav-divider" data-page="boosty"><span aria-hidden="true">◉</span> Аккаунт Boosty</button>
-        <button class="nav-item" data-page="settings"><span aria-hidden="true">⚙︎</span> Настройки</button>
-      </nav>
-      <div class="sidebar-bottom">
-        <div class="account-line"><div id="userInitial" class="avatar"></div><div class="account-name"><b id="userName"></b><small id="userRole"></small></div><button class="icon-btn" id="logout" aria-label="Выйти" title="Выйти">↪︎</button></div>
+    <header class="topbar">
+      <div class="masthead">
+        <button id="mobileMenu" type="button" class="icon-btn mobile-only" aria-controls="sidebar" aria-expanded="false" aria-label="Меню"><span class="glyph menu" aria-hidden="true"></span></button>
+        <button class="brand" data-go="home" type="button"><span class="logo" aria-hidden="true"></span>Boosty Downloader</button>
+        <div class="account-line">
+          <div id="userInitial" class="avatar" aria-hidden="true"></div>
+          <div class="account-name"><b id="userName"></b><small id="userRole"></small></div>
+          <button class="icon-btn" id="logout" aria-label="Выйти" title="Выйти"><span class="glyph logout" aria-hidden="true"></span></button>
+        </div>
       </div>
-    </aside>
+    </header>
     <div class="workspace">
-      <header class="topbar">
-        <div class="topbar-title"><button id="mobileMenu" type="button" class="icon-btn mobile-only" aria-controls="sidebar" aria-expanded="false" aria-label="Меню">☰</button><span id="pageCrumb">Обзор</span></div>
-        <button class="connection-pill" data-go="boosty" type="button"><span class="dot" id="boostyDot"></span><span id="topBoosty">Проверка Boosty…</span></button>
+      <header class="workspace-header">
+        <div class="workspace-identity">
+          <span class="workspace-symbol" aria-hidden="true"><span class="glyph archive"></span></span>
+          <div>
+            <h1>Архив Boosty</h1>
+            <button class="connection-pill" data-go="boosty" type="button"><span class="dot" id="boostyDot"></span><span id="topBoosty">Проверка Boosty…</span></button>
+          </div>
+        </div>
+        <button class="btn primary" type="button" id="quickPost"><span class="glyph plus" aria-hidden="true"></span> Открыть публикацию</button>
       </header>
-      <main class="content" id="mainContent">
-        <section id="page-home" class="page active">
-          <div class="page-heading dashboard-heading"><div><h1>Обзор</h1><p id="overviewHint" class="muted">Архивы, очередь загрузок и подключение Boosty</p></div><span class="moon" aria-hidden="true"></span></div>
-          <div class="stats-grid">
-            <button class="card stat" type="button" data-go="library" data-library-filter=""><span class="stat-icon" aria-hidden="true">▦</span><span>Мои архивы</span><strong id="statArchives">—</strong><span class="stat-arrow" aria-hidden="true">↗︎</span></button>
-            <button class="card stat" type="button" data-go="library" data-library-filter="active"><span class="stat-icon queue-icon" aria-hidden="true">↓</span><span>Очередь</span><strong id="statQueued">—</strong><span class="stat-arrow" aria-hidden="true">↗︎</span></button>
-            <button class="card stat" type="button" data-go="boosty"><span class="stat-icon boosty-icon" aria-hidden="true">◉</span><span>Аккаунт Boosty</span><strong id="statAccount">Проверяем…</strong><span class="stat-arrow" aria-hidden="true">↗︎</span></button>
-          </div>
-          <div class="card quick-card" id="quickPost">
-            <h2>Открыть публикацию</h2>
-            <form id="openForm" class="search-inline">
-              <label class="input-icon"><span aria-hidden="true">↗︎</span><input id="postUrl" type="url" aria-label="Ссылка на публикацию Boosty" placeholder="https://boosty.to/author/posts/…" required autocomplete="off"></label>
-              <button class="btn primary" type="submit">Открыть</button>
-            </form>
-          </div>
-          <div class="card list-card">
-            <div class="panel-head"><h2>Недавние загрузки</h2><button class="btn subtle" data-go="library" data-library-filter="">Медиатека ↗︎</button></div>
-            <div id="recentJobs" class="job-list"><p class="muted small">Загрузка списка…</p></div>
-          </div>
-        </section>
-        <section id="page-browse" class="page"><div class="page-heading"><div><h1>Просмотр Boosty</h1><p class="muted">Читайте посты и смотрите видео без скачивания всего архива.</p></div></div>
+      <section class="stats-grid" aria-label="Сводка">
+        <button class="stat" type="button" data-go="library" data-library-filter="">
+          <span class="stat-label"><span class="glyph archive" aria-hidden="true"></span> Медиатека <span class="tile-arrow" aria-hidden="true">→</span></span>
+          <strong id="statArchives">—</strong><small>Сохранённые публикации</small>
+        </button>
+        <button class="stat" type="button" data-go="library" data-library-filter="active">
+          <span class="stat-label"><span class="glyph download" aria-hidden="true"></span> Очередь <span class="tile-arrow" aria-hidden="true">→</span></span>
+          <strong id="statQueued">—</strong><small>Ожидают или загружаются</small>
+        </button>
+        <button class="stat" type="button" data-go="boosty">
+          <span class="stat-label"><span class="glyph link" aria-hidden="true"></span> Аккаунт Boosty <span class="tile-arrow" aria-hidden="true">→</span></span>
+          <strong id="statAccount">Проверяем…</strong><small>Доступ к подпискам</small>
+        </button>
+      </section>
+      <div class="workspace-body">
+        <button id="sidebarBackdrop" class="sidebar-backdrop" type="button" tabindex="-1" aria-label="Закрыть меню" hidden></button>
+        <aside class="sidebar" id="sidebar">
+          <nav id="navigation" aria-label="Разделы архива">
+            <button class="nav-item active" data-page="home" aria-current="page"><span class="glyph clock" aria-hidden="true"></span> Недавнее</button>
+            <button class="nav-item" data-page="library"><span class="glyph archive" aria-hidden="true"></span> Медиатека</button>
+            <button class="nav-item" data-page="browse"><span class="glyph post" aria-hidden="true"></span> Публикации</button>
+            <button class="nav-item" data-page="authors"><span class="glyph person" aria-hidden="true"></span> Авторы</button>
+            <button class="nav-item" data-page="shared"><span class="glyph share" aria-hidden="true"></span> Общий доступ</button>
+            <button class="nav-item nav-divider" data-page="boosty"><span class="glyph link" aria-hidden="true"></span> Аккаунт Boosty</button>
+            <button class="nav-item" data-page="settings"><span class="glyph sliders" aria-hidden="true"></span> Настройки</button>
+          </nav>
+        </aside>
+        <main class="content" id="mainContent">
+          <section id="page-home" class="page active">
+            <header class="page-heading">
+              <h2>Недавние загрузки</h2>
+              <button class="btn subtle" data-go="library" data-library-filter="">Все архивы <span aria-hidden="true">→</span></button>
+            </header>
+            <div id="recentJobs" class="job-list inventory"><p class="empty-state">Загрузка списка…</p></div>
+          </section>
+        <section id="page-browse" class="page"><div class="page-heading"><div><h2>Просмотр Boosty</h2><p class="muted">Публикации и комментарии на Boosty.</p></div></div>
           <div class="card"><div class="panel-head"><div><h2>Найти публикации автора</h2><p class="muted">Выберите автора Boosty или введите его имя</p></div><button class="btn subtle" id="pinFeedAuthor" hidden>☆ Сохранить автора</button></div><form id="feedForm" class="search-inline"><div class="input-icon"><span aria-hidden="true">⌕</span><input id="feedAuthor" aria-label="Имя автора Boosty" placeholder="Имя автора" required></div><button class="btn primary" type="submit">Показать посты</button></form><div id="feedResults" class="feed-grid"></div><button id="feedMore" class="btn subtle" hidden>Загрузить ещё</button></div>
           <section id="postViewer" class="card post-viewer" hidden><div class="post-top"><div><div class="eyebrow" id="postAuthor"></div><h2 id="postTitle"></h2><p class="muted" id="postMeta"></p></div><button class="btn subtle" id="openOriginal">Оригинал ↗︎</button></div><div id="postBlocks" class="post-blocks"></div><div class="post-actions"><button id="startArchive" class="btn primary">↓ Сохранить копию</button><button id="loadComments" class="btn subtle">Комментарии и ответы</button></div><div id="commentsArea" class="comments-area"></div></section>
         </section>
-        <section id="page-authors" class="page"><div class="page-heading"><div><h1>Авторы Boosty</h1><p class="muted">Быстрый доступ к публикациям и каталогам авторов.</p></div><button id="pickSubscriptions" class="btn primary">Выбрать из подписок Boosty</button></div><div class="card"><h2>Добавить автора</h2><form id="saveAuthorForm" class="search-inline"><div class="input-icon"><span aria-hidden="true">☆</span><input id="saveAuthorInput" aria-label="Имя автора для избранного" placeholder="Имя автора Boosty" required minlength="1" maxlength="128"></div><button class="btn primary" type="submit">Сохранить автора</button></form><div id="savedAuthors" class="author-grid"></div></div><div class="card settings-card"><div class="panel-head"><div><h2>Импорт авторов</h2><p class="muted small">Поиск постов и добавление заданий в очередь. Загрузка медиа отслеживается в медиатеке.</p></div><button id="refreshImports" class="btn subtle">Обновить</button></div><div id="authorImports" class="job-list"></div></div></section>
-        <section id="page-library" class="page"><div class="page-heading"><div><h1>Мои архивы</h1><p class="muted">Полные локальные копии публикаций с видео, вложениями и комментариями.</p></div><button id="refreshJobs" class="btn subtle">⟳ Обновить</button></div><div class="card"><div class="library-toolbar"><label>Автор <select id="archiveAuthorFilter"><option value="">Все авторы</option></select></label><button id="deleteAuthorArchives" class="btn danger-outline">Удалить все посты автора</button></div><div class="catalog-toolbar"><label>Поиск по названию или автору<input id="archiveTextSearch" type="search" placeholder="Поиск по моим архивам…" maxlength="128" autocomplete="off"></label><label>Статус<select id="archiveStateFilter"><option value="">Все статусы</option><option value="active">Активные задачи</option><option value="done">Готово</option><option value="partial">Частично</option><option value="queued">В очереди</option><option value="running">Загружается</option><option value="failed">Ошибка</option></select></label><label>Сортировать<select id="archiveSort"><option value="updated">Дата обновления</option><option value="created">Дата добавления</option><option value="author">Автор</option><option value="title">Название</option></select></label></div><p id="archiveSearchStatus" class="muted small" role="status"></p><div id="libraryJobs" class="job-list"></div><div class="catalog-pagination"><button id="archivePrev" class="btn subtle" type="button">← Назад</button><span id="archivePageInfo" class="muted small">Страница 1</span><button id="archiveNext" class="btn subtle" type="button">Вперёд →</button></div></div><div class="card" id="trashPanel" hidden><div class="panel-head"><div><h2>Корзина архивов</h2><p class="muted small">Удалённые копии недоступны другим пользователям. Восстановление не возвращает прежний общий доступ. Файлы занимают место до окончательной очистки.</p></div><button class="btn subtle" type="button" id="refreshTrash">Обновить корзину</button></div><div id="trashJobs" class="job-list"></div></div></section>
-        <section id="page-shared" class="page"><div class="page-heading"><div><h1>Общие архивы</h1><p class="muted">Публикации, открытые всем участникам, и копии, которыми поделились лично с вами.</p></div><button id="refreshShared" class="btn subtle">⟳ Обновить</button></div><div class="card"><form id="sharedSearchForm" class="shared-search" role="search"><label>Поиск по автору<input id="sharedAuthorSearch" type="search" placeholder="Например, имя автора Boosty" maxlength="128" autocomplete="off"></label><label>Название поста или владелец<input id="sharedTextSearch" type="search" placeholder="Название, логин…" maxlength="128" autocomplete="off"></label><button class="btn primary" type="submit">Найти</button><button class="btn subtle" id="resetSharedSearch" type="button">Сбросить</button></form><div class="catalog-toolbar shared-options"><label>Сортировать<select id="sharedSort"><option value="updated">Дата обновления</option><option value="created">Дата добавления</option><option value="author">Автор</option><option value="title">Название</option></select></label></div><p id="sharedSearchStatus" class="muted small" role="status"></p><div id="sharedJobs" class="job-list"></div><div class="catalog-pagination"><button id="sharedPrev" class="btn subtle" type="button">← Назад</button><span id="sharedPageInfo" class="muted small">Страница 1</span><button id="sharedNext" class="btn subtle" type="button">Вперёд →</button></div></div></section>
-        <section id="page-boosty" class="page"><div class="page-heading"><div><h1>Аккаунт Boosty</h1><p class="muted">Для закрытых публикаций нужна действующая подписка в вашем аккаунте.</p></div><button id="pickSubscriptionsFromBoosty" class="btn subtle">Создать архивы подписок</button></div>
-          <div class="card connection-card"><div class="connection-top"><div class="connection-mark">◉</div><div><h2 id="connectionText">Подключение к Boosty</h2><p class="muted" id="connectionDetail">Токены хранятся отдельно для каждого пользователя и шифруются.</p></div><button id="disconnectBoosty" class="btn danger-outline" hidden>Отключить</button></div></div>
-          <div class="card"><div class="panel-head"><div><h2>Выберите способ подключения</h2><p class="muted">Пароль от Boosty в это приложение вводить не нужно.</p></div></div><div class="tab-bar"><button class="tab active" data-connect="cookie">Cookie из браузера</button><button class="tab" data-connect="tokens">Токены вручную</button></div><div id="cookieFields" class="form-grid"><div class="instruction">1. Откройте <a href="https://boosty.to" target="_blank" rel="noopener noreferrer">Boosty.to ↗︎</a> и войдите в свой аккаунт.<br>2. В инструментах разработчика браузера найдите cookie <code>auth</code> домена boosty.to.<br>3. Скопируйте её JSON-значение (можно в URL-кодировке) сюда.</div><label>Cookie auth (JSON)<input id="cookieValue" type="password" autocomplete="off" placeholder="%7B%22accessToken%22%3A..." spellcheck="false"></label><button id="connectCookie" class="btn primary">Подключить</button></div><div id="tokenFields" class="form-grid" hidden><label>Access token<input id="accessToken" type="password" autocomplete="off" spellcheck="false"></label><label>Refresh token <span class="muted small">(для продления сессии)</span><input id="refreshToken" type="password" autocomplete="off" spellcheck="false"></label><label>Device ID <span class="muted small">(если есть refresh token)</span><input id="deviceId" autocomplete="off"></label><button id="connectTokens" class="btn primary">Подключить</button></div><div id="boostyFeedback" role="status"></div></div>
+        <section id="page-authors" class="page"><div class="page-heading"><div><h2>Авторы Boosty</h2><p class="muted">Быстрый доступ к публикациям и каталогам авторов.</p></div><button id="pickSubscriptions" class="btn primary">Выбрать из подписок Boosty</button></div><section class="card"><div class="panel-head"><h3>Избранное</h3><button class="btn subtle" type="button" id="openAuthorEntry">Добавить автора</button></div><div id="savedAuthors" class="author-list"></div></section><div class="card settings-card"><div class="panel-head"><div><h2>Импорт авторов</h2><p class="muted small">Поиск постов и добавление заданий в очередь. Загрузка медиа отслеживается в медиатеке.</p></div><button id="refreshImports" class="btn subtle">Обновить</button></div><div id="authorImports" class="job-list"></div></div></section>
+        <section id="page-library" class="page"><div class="page-heading"><div><h2>Мои архивы</h2><p class="muted">Поиск и управление сохранёнными публикациями.</p></div><button id="refreshJobs" class="btn subtle">⟳ Обновить</button></div><div class="catalog-surface"><div class="catalog-toolbar"><label>Поиск по названию или автору<input id="archiveTextSearch" type="search" placeholder="Поиск по моим архивам…" maxlength="128" autocomplete="off"></label><label>Автор <select id="archiveAuthorFilter"><option value="">Все авторы</option></select></label><label>Статус<select id="archiveStateFilter"><option value="">Все статусы</option><option value="active">Активные задачи</option><option value="done">Готово</option><option value="partial">Частично</option><option value="queued">В очереди</option><option value="running">Загружается</option><option value="failed">Ошибка</option></select></label><label>Сортировать<select id="archiveSort"><option value="updated">Дата обновления</option><option value="created">Дата добавления</option><option value="author">Автор</option><option value="title">Название</option></select></label></div><div class="catalog-meta"><button id="deleteAuthorArchives" class="btn danger-outline" hidden disabled>Удалить архивы автора</button><p id="archiveSearchStatus" class="muted small" role="status"></p></div><div id="libraryJobs" class="job-list inventory"></div><div class="catalog-pagination" hidden><button id="archivePrev" class="btn subtle" type="button">← Назад</button><span id="archivePageInfo" class="muted small">Страница 1</span><button id="archiveNext" class="btn subtle" type="button">Вперёд →</button></div></div><div class="card" id="trashPanel" hidden><div class="panel-head"><div><h2>Корзина архивов</h2><p class="muted small">Восстановленные публикации остаются закрытыми для других пользователей.</p></div><button class="btn subtle" type="button" id="refreshTrash">Обновить корзину</button></div><div id="trashJobs" class="job-list"></div></div></section>
+        <section id="page-shared" class="page"><div class="page-heading"><div><h2>Общие архивы</h2><p class="muted">Публикации, открытые всем участникам, и копии, которыми поделились лично с вами.</p></div><button id="refreshShared" class="btn subtle">⟳ Обновить</button></div><div class="catalog-surface"><form id="sharedSearchForm" class="shared-search" role="search"><label>Поиск по автору<input id="sharedAuthorSearch" type="search" placeholder="Например, имя автора Boosty" maxlength="128" autocomplete="off"></label><label>Название поста или владелец<input id="sharedTextSearch" type="search" placeholder="Название, логин…" maxlength="128" autocomplete="off"></label><button class="btn primary" type="submit">Найти</button><button class="btn subtle" id="resetSharedSearch" type="button">Сбросить</button></form><div class="catalog-toolbar shared-options"><label>Сортировать<select id="sharedSort"><option value="updated">Дата обновления</option><option value="created">Дата добавления</option><option value="author">Автор</option><option value="title">Название</option></select></label></div><p id="sharedSearchStatus" class="muted small" role="status"></p><div id="sharedJobs" class="job-list inventory"></div><div class="catalog-pagination" hidden><button id="sharedPrev" class="btn subtle" type="button">← Назад</button><span id="sharedPageInfo" class="muted small">Страница 1</span><button id="sharedNext" class="btn subtle" type="button">Вперёд →</button></div></div></section>
+        <section id="page-boosty" class="page"><div class="page-heading"><div><h2>Аккаунт Boosty</h2><p class="muted">Для закрытых публикаций нужна действующая подписка в вашем аккаунте.</p></div><button id="pickSubscriptionsFromBoosty" class="btn subtle">Создать архивы подписок</button></div>
+          <div class="card connection-card"><div class="connection-top"><div class="connection-mark">◉</div><div><h2 id="connectionText">Подключение к Boosty</h2><p class="muted" id="connectionDetail">Токены хранятся отдельно для каждого пользователя и шифруются.</p></div><button class="btn primary" type="button" id="openBoostyEntry">Подключить</button><button id="disconnectBoosty" class="btn danger-outline" hidden>Отключить</button></div></div>
+
         </section>
-        <section id="page-settings" class="page"><div class="page-heading"><div><h1>Настройки</h1><p class="muted">Управление загрузками, доступом к сервису и сохранением постов.</p></div></div>
+        <section id="page-settings" class="page"><div class="page-heading"><div><h2>Настройки</h2><p class="muted">Управление загрузками, доступом к сервису и сохранением постов.</p></div></div>
           <details class="card settings-card" id="archivePreferences"><summary>Архивация по умолчанию</summary><p class="muted">Вы сможете изменить эти параметры перед каждой загрузкой.</p><div class="check-grid"><label class="check"><input id="optionComments" type="checkbox" checked><span><strong>Комментарии и ответы</strong><small>Сохранить всю доступную историю обсуждений</small></span></label><label class="check"><input id="optionFiles" type="checkbox" checked><span><strong>Прикреплённые файлы</strong><small>Документы, архивы и другие вложения</small></span></label><label class="check"><input id="optionVideo" type="checkbox" checked><span><strong>Видео</strong><small>Скачать доступные видеофайлы</small></span></label><label class="check"><input id="optionAudio" type="checkbox" checked><span><strong>Аудио</strong><small>Сохранить аудиозаписи</small></span></label><label class="check"><input id="optionSync" type="checkbox"><span><strong>Автосинхронизация</strong><small>Обновлять копии и находить новые посты по расписанию сервера</small></span></label></div></details>
           <div class="card" id="adminControlPanel" hidden>
             <div class="panel-head"><h2>Настройки сервера</h2><button class="btn subtle" id="adminReloadPolicy">Загрузить с сервера</button></div>
@@ -180,17 +197,32 @@
             </div>
           </div>
           <div class="card" id="myRightsCard" hidden><h2>Доступные функции</h2><p class="muted small">Доступом и ограничениями управляет администратор сервера.</p><div id="myRights" class="user-permission-grid"></div></div>
-          <div class="card"><h2>Безопасность данных</h2><p class="muted">Каждый пользователь видит только свои посты, задания и токены Boosty. Сохранённые копии доступны только после входа.</p><p class="muted small">Выход завершает текущую сессию. Удаление сервера и сброс паролей осуществляются владельцем VPS.</p></div>
-        </section>
-      </main>
 
+        </section>
+        </main>
+      </div>
     </div>
   </div>
-  <dialog id="archiveDialog" class="modal card" aria-labelledby="archiveDialogTitle"><div class="panel-head"><div><h2 id="archiveDialogTitle">Сохранить публикацию</h2></div><button id="closeArchive" class="icon-btn" aria-label="Закрыть">✕</button></div><p class="muted">Будет сохранён исходный текст и изображения. Опции включаются в настройках.</p><label class="check compact"><input type="checkbox" id="archiveComments" checked> Комментарии и ответы</label><label class="check compact"><input type="checkbox" id="archiveFiles" checked> Прикреплённые файлы</label><label class="check compact"><input type="checkbox" id="archiveVideo" checked> Видео</label><label class="check compact"><input type="checkbox" id="archiveAudio" checked> Аудио</label><label class="check compact"><input type="checkbox" id="archiveSync"> Автоматически проверять обновления</label><button id="confirmArchive" class="btn primary full">Добавить в очередь →</button></dialog>
+  <dialog id="postEntryDialog" class="modal card drawer" aria-labelledby="postEntryTitle">
+    <div class="panel-head"><h2 id="postEntryTitle">Открыть публикацию</h2><button class="icon-btn" id="closePostEntry" type="button" aria-label="Закрыть">×</button></div>
+    <form id="openForm" class="form-grid">
+      <label>Ссылка на публикацию Boosty<input id="postUrl" type="url" placeholder="https://boosty.to/author/posts/…" required autocomplete="off" autofocus></label>
+      <button class="btn primary" type="submit">Открыть публикацию</button>
+    </form>
+  </dialog>
+  <dialog id="authorEntryDialog" class="modal card drawer" aria-labelledby="authorEntryTitle">
+    <div class="panel-head"><h2 id="authorEntryTitle">Добавить автора</h2><button class="icon-btn" id="closeAuthorEntry" type="button" aria-label="Закрыть">×</button></div>
+    <form id="saveAuthorForm" class="form-grid"><label>Имя автора Boosty<input id="saveAuthorInput" autocomplete="off" required minlength="1" maxlength="128" autofocus></label><button class="btn primary" type="submit">Добавить в избранное</button></form>
+  </dialog>
+  <dialog id="boostyEntryDialog" class="modal card drawer" aria-labelledby="boostyEntryTitle">
+    <div class="panel-head"><h2 id="boostyEntryTitle">Подключение Boosty</h2><button class="icon-btn" id="closeBoostyEntry" type="button" aria-label="Закрыть">×</button></div>
+    <div class="tab-bar"><button type="button" class="tab active" data-connect="cookie" aria-pressed="true">Cookie из браузера</button><button type="button" class="tab" data-connect="tokens" aria-pressed="false">Токены вручную</button></div><div id="cookieFields" class="form-grid"><div class="instruction">1. Откройте <a href="https://boosty.to" target="_blank" rel="noopener noreferrer">Boosty.to ↗︎</a> и войдите в свой аккаунт.<br>2. В инструментах разработчика браузера найдите cookie <code>auth</code> домена boosty.to.<br>3. Скопируйте её JSON-значение (можно в URL-кодировке) сюда.</div><label>Cookie auth (JSON)<input id="cookieValue" type="password" autocomplete="off" placeholder="%7B%22accessToken%22%3A..." spellcheck="false"></label><button id="connectCookie" class="btn primary">Подключить</button></div><div id="tokenFields" class="form-grid" hidden><label>Access token<input id="accessToken" type="password" autocomplete="off" spellcheck="false"></label><label>Refresh token <span class="muted small">(для продления сессии)</span><input id="refreshToken" type="password" autocomplete="off" spellcheck="false"></label><label>Device ID <span class="muted small">(если есть refresh token)</span><input id="deviceId" autocomplete="off"></label><button id="connectTokens" class="btn primary">Подключить</button></div><div id="boostyFeedback" class="error" role="alert"></div>
+  </dialog>
+  <dialog id="archiveDialog" class="modal card drawer" aria-labelledby="archiveDialogTitle"><div class="panel-head"><div><h2 id="archiveDialogTitle">Сохранить публикацию</h2></div><button id="closeArchive" class="icon-btn" aria-label="Закрыть">✕</button></div><p class="muted">Будет сохранён исходный текст и изображения. Опции включаются в настройках.</p><label class="check compact"><input type="checkbox" id="archiveComments" checked> Комментарии и ответы</label><label class="check compact"><input type="checkbox" id="archiveFiles" checked> Прикреплённые файлы</label><label class="check compact"><input type="checkbox" id="archiveVideo" checked> Видео</label><label class="check compact"><input type="checkbox" id="archiveAudio" checked> Аудио</label><label class="check compact"><input type="checkbox" id="archiveSync"> Автоматически проверять обновления</label><button id="confirmArchive" class="btn primary full">Добавить в очередь →</button></dialog>
   <dialog id="revisionsDialog" class="modal card" aria-labelledby="revisionsDialogTitle"><div class="panel-head"><div><h2 id="revisionsDialogTitle">История версий</h2></div><button id="closeRevisions" class="icon-btn" type="button" aria-label="Закрыть">✕</button></div><p class="muted small">История доступна только владельцу. Медиафайлы повторно не копируются, используются жёсткие ссылки. Лимит истории задаётся в настройках сервера.</p><div id="revisionsList" class="participant-list"></div></dialog>
   <dialog id="shareDialog" class="modal card" aria-labelledby="shareDialogTitle"><div class="panel-head"><div><h2 id="shareDialogTitle">Поделиться архивом</h2></div><button id="closeShare" class="icon-btn" aria-label="Закрыть">✕</button></div><label class="check share-public"><input type="checkbox" id="shareEveryone"><span><strong>Доступно всем зарегистрированным пользователям</strong><small>Пост появится в поиске общих архивов. Чтение, воспроизведение видео и скачивание ZIP разрешены после входа. Изменять или удалять копию могут только владельцы.</small></span></label><p class="muted">Дополнительно можно выдать персональный доступ участникам — он сохраняется даже после отключения общего доступа.</p><form id="shareForm" class="form-grid"><label>Логин участника<input id="shareUsername" required placeholder="username" autocomplete="off" maxlength="32"></label><button class="btn primary" type="submit">Предоставить доступ</button></form><h3>Участники с доступом</h3><div id="shareParticipants" class="participant-list"></div></dialog>
   <dialog id="subscriptionDialog" class="modal card subscriptions-modal" aria-labelledby="subscriptionDialogTitle">
-    <div class="panel-head"><div><h2 id="subscriptionDialogTitle">Создать копии авторов Boosty</h2><p class="muted small">Выберите авторов, на которых подписан ваш аккаунт. Загрузка начнётся только после подтверждения.</p></div><button id="closeSubscriptions" class="icon-btn" aria-label="Закрыть">✕</button></div>
+    <div class="panel-head"><div><h2 id="subscriptionDialogTitle">Создать копии авторов Boosty</h2><p class="muted small">Выберите авторов для импорта.</p></div><button id="closeSubscriptions" class="icon-btn" aria-label="Закрыть">✕</button></div>
     <div class="subscription-toolbar"><input id="subscriptionSearch" type="search" placeholder="Найти автора по имени или ссылке" aria-label="Поиск автора"><button class="btn subtle" id="subscriptionSelectAll">Выбрать всех</button><button class="btn subtle" id="subscriptionSelectNone">Снять выбор</button></div>
     <div id="subscriptionStatus" class="muted small" role="status"></div><div id="subscriptionList" class="subscription-list"></div>
     <div class="subscription-footer"><label>Постов на автора<select id="subscriptionMaxPosts"><option value="20">Последние 20 (рекомендуется)</option><option value="100">Последние 100</option><option value="0">Все доступные (до 2000)</option></select></label><p class="muted small">Будут использованы настройки архивации из раздела «Настройки». Закрытые или недоступные вам публикации пропускаются. Дополнительный трафик и место на VPS зависят от количества файлов.</p><p id="subscriptionSelected" class="muted small" role="status">Выбрано: 0</p><p id="subscriptionError" class="error" role="alert"></p><button id="subscriptionSubmit" class="btn primary full" disabled>Создать выбранные архивы</button></div>

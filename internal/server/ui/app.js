@@ -3,7 +3,6 @@ const $ = id => document.getElementById(id);
 const state = {user:null, post:null, jobs:[], boosty:false, feedAuthor:'', nextOffset:'', canMore:false, register:false, authMode:'login', toastTimer:0};
 let jobsRequest;
 let postRequest = 0;
-const titles = {home:'Обзор',browse:'Публикации',authors:'Авторы',library:'Медиатека',shared:'Общие архивы',boosty:'Аккаунт Boosty',settings:'Настройки'};
 const optionNames=['Comments','Files','Video','Audio','Sync'];
 const text = (tag,value,cls) => {const node=document.createElement(tag);node.textContent=String(value??'');if(cls)node.className=cls;return node};
 function el(tag,cls,attrs={}){const node=document.createElement(tag);if(cls)node.className=cls;for(const [key,value] of Object.entries(attrs))node.setAttribute(key,value);return node}
@@ -73,8 +72,7 @@ function toggleSidebar(open) {
   $('mobileMenu').setAttribute('aria-expanded', String(open));
 }
 function nav(page) {
-  if (!Object.hasOwn(titles, page)) return;
-  const button = document.querySelector(`#navigation [data-page="${page}"]`);
+  const button = [...$('navigation').querySelectorAll('[data-page]')].find(node => node.dataset.page === page);
   if (!button || button.hidden) return;
   const previous = state.page;
   state.page = page;
@@ -84,14 +82,14 @@ function nav(page) {
     if (node === button) node.setAttribute('aria-current', 'page');
     else node.removeAttribute('aria-current');
   });
-  $('pageCrumb').textContent = titles[page];
   const menuWasOpen = $('sidebar').classList.contains('open');
   toggleSidebar(false);
-  if (page !== previous) window.scrollTo(0, 0);
+
   if (page !== previous || menuWasOpen) {
-    const title = $(`page-${page}`).querySelector('h1');
+    const title = $(`page-${page}`).querySelector('.page-heading h2');
     title.tabIndex = -1;
     title.focus({preventScroll:true});
+    if (title.getBoundingClientRect().top < 0) title.scrollIntoView({block:'start'});
   }
   if (page === 'library') { refreshLibraryCatalog(); loadAuthors(); refreshTrash(); }
   if (page === 'authors') { loadAuthors(); refreshImports(); }
@@ -109,37 +107,103 @@ function showSettings(section) {
   }
 }
 function jobState(j){const states={done:'Готово',partial:'Частично',queued:'В очереди',running:'Загружается',failed:'Ошибка'};return states[j.state]||j.state}
-function buildJob(j, shared=false, compact=false){const item=el('article','job-item');item.append(text('div','▧','job-icon'));const body=el('div','job-main');body.append(text('div',j.title||j.url,'job-title'));body.append(text('div',`${j.author}${shared?' · от '+j.ownerName:''} · ${j.doneFiles}/${j.totalFiles} файлов`,'job-sub'));
- if(j.archiveUpdatedAt){const when=new Date(j.archiveUpdatedAt);body.append(text('div',`Архив обновлён: ${when.toLocaleString('ru-RU')}`,'job-sub archive-date'));}
- else body.append(text('div',`Добавлено: ${new Date(j.createdAt).toLocaleString('ru-RU')}`,'job-sub archive-date'));
- if(!compact&&j.requiredTier)body.append(text('div','Доступ к посту: '+(j.requiredTier.tierName?'уровень «'+j.requiredTier.tierName+'»':'без указанного уровня')+(j.requiredTier.singlePurchase?' · доступна отдельная покупка':''),'job-sub'));
- if(!compact&&j.subscription&&!shared)body.append(text('div','Подписка при выгрузке: '+(j.subscription.level|| (j.subscription.paid?'Платная · уровень не указан':'Бесплатная подписка'))+(j.subscription.levelId?' · ID '+j.subscription.levelId:'')+(j.subscription.paused?' · приостановлена':''),'job-sub'));
- if(!compact&&!j.subscription&&!shared&&['done','partial'].includes(j.state))body.append(text('div','Уровень подписки: не установлен (доступ мог быть открытым или разовым)','job-sub'));
- if(j.sharedForAll)body.append(text('div','◉ Доступен всем участникам','job-sub public-archive'));
- if(j.error)body.append(text('div',j.error,'job-sub'));
- if(j.state==='running' || j.state==='queued'){const track=el('progress','progress',{'aria-label':'Ход загрузки'});if(j.totalFiles>0){track.max=j.totalFiles;track.value=j.doneFiles}body.append(track)}
- const actions=el('div','job-buttons');
- const controls=el('div','job-buttons');
- if(['done','partial'].includes(j.state)){
-   actions.append(safeLink('Открыть копию ↗︎',`/library/${encodeURIComponent(j.id)}/index.html`));
-   if(!compact)actions.append(safeLink('Скачать ZIP',`/api/jobs/${encodeURIComponent(j.id)}/zip`,true));
- }
- if(!compact && !shared && permissionValue('createArchives') && ['done','partial','failed'].includes(j.state)){
-  const b=text('button','⟳ Обновить','tiny-btn');b.onclick=async()=>{try{await api(`/api/jobs/${j.id}/retry`,{method:'POST'});toast('Задача добавлена в очередь');refreshJobs()}catch(e){toast(e.message,true)}};controls.append(b)
- }
- if(!compact && !shared && ['done','partial'].includes(j.state)) {
-  controls.append(libraryAction('Проверить файлы',()=>verifyArchiveUI(j)));
-  controls.append(libraryAction('История версий',()=>openRevisionsDialog(j)));
-  if(permissionValue('shareDirect')||permissionValue('sharePublic')) controls.append(libraryAction('Поделиться',()=>openShareDialog(j)));
- }
- if(!compact && !shared && permissionValue('deleteArchives') && !['queued','running'].includes(j.state)) controls.append(libraryAction('Удалить',()=>deleteArchivedPost(j),'delete'));
- if(controls.children.length){
-   const more=el('details','job-controls',{'data-job-id':j.id});
-   more.append(text('summary','Действия','tiny-btn'), controls);
-   actions.append(more);
-   body.append(actions);
- } else if(actions.children.length)body.append(actions);
- item.append(body);const badge=text('span',jobState(j),`status-badge ${j.state}`);item.append(badge);return item;
+function renderInventory(node, jobs, emptyTitle, emptyHint, {shared = false, compact = false} = {}) {
+  const openRows = new Set([...node.querySelectorAll('.job-controls[open]')].map(row => row.dataset.jobId));
+  node.replaceChildren();
+  if (!jobs.length) {
+    node.append(empty(emptyTitle, emptyHint));
+    return;
+  }
+  const head = el('div', 'inventory-head', {'aria-hidden':'true'});
+  for (const label of ['Публикация', 'Файлы', 'Состояние', 'Обновлено', 'Действия']) head.append(text('span', label));
+  node.append(head);
+  for (const job of jobs) {
+    const row = buildJob(job, shared, compact);
+    const details = row.querySelector('.job-controls');
+    if (details && openRows.has(job.id)) details.open = true;
+    node.append(row);
+  }
+}
+function buildJob(job, shared, compact) {
+  const row = el('article', 'job-item inventory-row');
+  const identity = el('div', 'job-identity');
+  identity.append(el('span', 'glyph post', {'aria-hidden':'true'}));
+  const name = el('div', 'job-main');
+  name.append(text('div', job.title || job.url, 'job-title'));
+  name.append(text('div', shared ? `${job.author} · от ${job.ownerName}` : job.author, 'job-sub'));
+  if (job.sharedForAll) name.append(text('div', 'Открыт всем участникам', 'job-sub public-archive'));
+  if (job.error) name.append(text('div', job.error, 'job-sub error'));
+  identity.append(name);
+
+  const fileCount = el('div', 'job-files');
+  fileCount.append(text('span', 'Файлы', 'mobile-label'), text('span', `${job.doneFiles} / ${job.totalFiles}`));
+  if (['running', 'queued'].includes(job.state)) {
+    const progress = el('progress', 'progress', {'aria-label':'Ход загрузки'});
+    if (job.totalFiles > 0) {
+      progress.max = job.totalFiles;
+      progress.value = job.doneFiles;
+    }
+    fileCount.append(progress);
+  }
+  const stamp = new Date(job.archiveUpdatedAt || job.createdAt);
+  const date = el('div', 'job-date');
+  date.append(text('span', job.archiveUpdatedAt ? 'Обновлено' : 'Добавлено', 'mobile-label'));
+  date.append(text('span', stamp.toLocaleDateString('ru-RU'), 'small'));
+  const actions = el('div', 'inventory-actions');
+  const archived = ['done', 'partial'].includes(job.state);
+  const path = encodeURIComponent(job.id);
+  if (archived) {
+    const link = safeLink('Открыть', `/library/${path}/index.html`);
+    link.title = 'Открыть копию';
+    actions.append(link);
+  }
+
+  if (!compact) {
+    const controls = el('div', 'row-menu');
+    if (archived) controls.append(safeLink('Скачать ZIP', `/api/jobs/${path}/zip`, true));
+    if (!shared && permissionValue('createArchives') && (archived || job.state === 'failed')) {
+      controls.append(libraryAction('Обновить копию', async () => {
+        try {
+          await api(`/api/jobs/${path}/retry`, {method:'POST'});
+          toast('Задача добавлена в очередь');
+          refreshJobs();
+        } catch (error) { toast(error.message, true); }
+      }));
+    }
+    if (!shared && archived) {
+      controls.append(libraryAction('Проверить файлы', () => verifyArchiveUI(job)));
+      controls.append(libraryAction('История версий', () => openRevisionsDialog(job)));
+      if (permissionValue('shareDirect') || permissionValue('sharePublic')) {
+        controls.append(libraryAction('Поделиться', () => openShareDialog(job)));
+      }
+    }
+    if (!shared && permissionValue('deleteArchives') && !['queued', 'running'].includes(job.state)) {
+      controls.append(libraryAction('Удалить', () => deleteArchivedPost(job), 'delete'));
+    }
+    if (job.requiredTier || (job.subscription && !shared)) {
+      const access = el('div', 'row-access');
+      if (job.requiredTier) {
+        const tier = job.requiredTier.tierName || 'уровень не указан';
+        const purchase = job.requiredTier.singlePurchase ? ' · доступна отдельная покупка' : '';
+        access.append(text('p', 'Доступ к посту: ' + tier + purchase));
+      }
+      if (job.subscription && !shared) {
+        const sub = job.subscription;
+        const level = sub.level || (sub.paid ? 'Платная · уровень не указан' : 'Бесплатная');
+        const id = sub.levelId ? ' · ID ' + sub.levelId : '';
+        access.append(text('p', 'Подписка при выгрузке: ' + level + id + (sub.paused ? ' · приостановлена' : '')));
+      }
+      controls.append(access);
+    }
+    if (controls.children.length) {
+      const details = el('details', 'job-controls', {'data-job-id':job.id});
+      details.append(text('summary', '⋯', 'icon-btn'), controls);
+      details.firstChild.setAttribute('aria-label', 'Действия для публикации');
+      actions.append(details);
+    }
+  }
+  row.append(identity, fileCount, text('span', jobState(job), `status-badge ${job.state}`), date, actions);
+  return row;
 }
 function refreshJobs({poll = false} = {}) {
   if (!state.user || jobsRequest) return jobsRequest;
@@ -152,8 +216,8 @@ function refreshJobs({poll = false} = {}) {
       state.jobs = jobs;
       const recent = $('recentJobs');
       if (changed || !poll) {
-        if (!jobs.length) recent.replaceChildren(empty('Загрузок пока нет', 'Откройте публикацию и сохраните её в медиатеку.'));
-        else recent.replaceChildren(...jobs.slice(0, 4).map(job => buildJob(job, false, true)));
+        renderInventory(recent, jobs.slice(0, 8), 'Загрузок пока нет',
+          'Откройте публикацию по ссылке и сохраните её в медиатеку.', {compact:true});
       }
       $('statArchives').textContent = jobs.filter(job => ['done', 'partial'].includes(job.state)).length;
       $('statQueued').textContent = jobs.filter(job => ['queued', 'running'].includes(job.state)).length;
@@ -178,7 +242,9 @@ async function refreshBoosty() {
     $('topBoosty').textContent = connected ? 'Boosty подключён' : 'Boosty не подключён';
     $('connectionText').textContent = connected ? 'Аккаунт Boosty подключён' : 'Подключите аккаунт Boosty';
     $('connectionDetail').textContent = connected ? 'Доступны публикации, открытые вашей подпиской.' : 'Для закрытых публикаций нужен аккаунт с подпиской.';
-    $('disconnectBoosty').hidden = !connected;
+    $('disconnectBoosty').hidden = !connected || !permissionValue('connectBoosty');
+    $('openBoostyEntry').hidden = !permissionValue('connectBoosty');
+    $('openBoostyEntry').textContent = connected ? 'Обновить подключение' : 'Подключить';
     $('statAccount').textContent = connected ? 'Подключён' : 'Гость';
   } catch (error) { toast(error.message, true); }
 }
@@ -232,7 +298,27 @@ async function loadFeed(reset=false){const author=$('feedAuthor').value.trim();i
 }
 function showArchiveDialog() {if(!permissionValue('createArchives')){toast('Архивация отключена администратором',true);return}if(!state.post||!state.post.hasAccess){toast('Сначала откройте доступную публикацию',true);return}for(const key of optionNames){const source=$('option'+key),target=$('archive'+key);target.checked=source.checked}$('archiveDialogTitle').textContent='Сохранить «'+(state.post.title||'публикацию')+'»';openDialog('archiveDialog')}
 async function submitArchive(){const url=state.post?.source;if(!url)return;const button=$('confirmArchive');button.disabled=true;try{const body={url,includeComments:$('archiveComments').checked,includeFiles:$('archiveFiles').checked,includeVideos:$('archiveVideo').checked,includeAudio:$('archiveAudio').checked,autoSync:$('archiveSync').checked};await api('/api/jobs',{method:'POST',body});$('archiveDialog').close();toast('Публикация добавлена в очередь');openLibrary('');refreshJobs()}catch(e){toast(e.message,true)}finally{button.disabled=false}}
-async function connectBoosty(){if(!permissionValue('connectBoosty'))return toast('Подключение отключено администратором',true);try{let body;const tab=document.querySelector('.tab.active')?.dataset.connect;if(tab==='cookie')body={method:'cookie',value:$('cookieValue').value.trim()};else body={method:'tokens',accessToken:$('accessToken').value.trim(),refreshToken:$('refreshToken').value.trim(),deviceId:$('deviceId').value.trim()};await api('/api/auth',{method:'POST',body});for(const id of ['cookieValue','accessToken','refreshToken','deviceId'])$(id).value='';$('boostyFeedback').textContent='Аккаунт подключён';toast('Токены Boosty сохранены');await refreshBoosty();if(permissionValue('importAuthors'))await openSubscriptionWizard()}catch(e){$('boostyFeedback').textContent=e.message;toast(e.message,true)}}
+async function connectBoosty(method) {
+  if (!permissionValue('connectBoosty')) return;
+  const buttons = [$('connectCookie'), $('connectTokens')];
+  buttons.forEach(button => button.disabled = true);
+  const body = method === 'cookie'
+    ? {method, value:$('cookieValue').value.trim()}
+    : {method, accessToken:$('accessToken').value.trim(),
+       refreshToken:$('refreshToken').value.trim(), deviceId:$('deviceId').value.trim()};
+  try {
+    await api('/api/auth', {method:'POST', body});
+    $('boostyEntryDialog').close();
+    toast('Аккаунт Boosty подключён');
+    await refreshBoosty();
+    if (state.page === 'boosty' && permissionValue('importAuthors')) await openSubscriptionWizard();
+  } catch (error) {
+    if ($('boostyEntryDialog').open) $('boostyFeedback').textContent = error.message;
+    else toast(error.message, true);
+  } finally {
+    buttons.forEach(button => button.disabled = false);
+  }
+}
 
 function events(){
  $('loginForm').addEventListener('submit',onLogin);
@@ -249,9 +335,16 @@ function events(){
  document.addEventListener('keydown', event=>{
    if(event.key!=='Escape')return;
    if(document.querySelector('dialog[open]'))return;
+   for (const details of document.querySelectorAll('.job-controls[open]')) {
+     details.open = false;
+     if (details.contains(document.activeElement)) details.querySelector('summary').focus();
+   }
    if($('sidebar').classList.contains('open')){toggleSidebar(false);$('mobileMenu').focus()}
  });
  for(const dialog of document.querySelectorAll('dialog')){
+   dialog.addEventListener('close', ()=>{
+     if(!dialog.open && dialog.contains($('toast'))) document.body.append($('toast'));
+   });
    dialog.addEventListener('click', event=>{
      if(event.target!==dialog)return;
      const bounds=dialog.getBoundingClientRect();
@@ -264,7 +357,20 @@ function events(){
    else nav(b.dataset.go);
  };
  for(const b of document.querySelectorAll('[data-settings]'))b.onclick=()=>showSettings(b.dataset.settings);
- $('openForm').addEventListener('submit',async e=>{e.preventDefault();try{await openPost($('postUrl').value.trim())}catch(err){toast(err.message,true)}});
+ $('quickPost').onclick=()=>openDialog('postEntryDialog');
+ $('closePostEntry').onclick=()=>$('postEntryDialog').close();
+ $('openForm').addEventListener('submit', async event=>{
+   event.preventDefault();
+   $('postEntryDialog').close();
+   try { await openPost($('postUrl').value.trim()); }
+   catch(error) { toast(error.message, true); }
+ });
+ document.addEventListener('click', event=>{
+   for (const details of document.querySelectorAll('.job-controls[open]')) {
+     if (!details.contains(event.target) && !event.target.closest?.('dialog')) details.open = false;
+   }
+ });
+
  $('feedForm').addEventListener('submit',e=>{e.preventDefault();loadFeed(true).catch(err=>toast(err.message,true))});
  $('feedMore').onclick=()=>loadFeed(false).catch(e=>toast(e.message,true));
  $('loadComments').onclick=loadComments;
@@ -272,8 +378,23 @@ function events(){
  $('closeArchive').onclick=()=>$('archiveDialog').close();
  $('confirmArchive').onclick=submitArchive;
  $('refreshJobs').onclick=()=>refreshJobs();
- for(const b of document.querySelectorAll('[data-connect]'))b.onclick=()=>{for(const tab of document.querySelectorAll('[data-connect]'))tab.classList.toggle('active',tab===b);$('cookieFields').hidden=b.dataset.connect!=='cookie';$('tokenFields').hidden=b.dataset.connect!=='tokens'};
- $('connectCookie').onclick=connectBoosty;$('connectTokens').onclick=connectBoosty;
+ $('openBoostyEntry').onclick=()=>openDialog('boostyEntryDialog');
+ $('closeBoostyEntry').onclick=()=>$('boostyEntryDialog').close();
+ $('boostyEntryDialog').addEventListener('close', ()=>{
+   for(const id of ['cookieValue','accessToken','refreshToken','deviceId']) $(id).value='';
+   $('boostyFeedback').textContent='';
+ });
+ for(const button of document.querySelectorAll('[data-connect]'))button.onclick=()=>{
+   for(const tab of document.querySelectorAll('[data-connect]')){
+     const selected=tab===button;
+     tab.classList.toggle('active', selected);
+     tab.setAttribute('aria-pressed', String(selected));
+   }
+   $('cookieFields').hidden=button.dataset.connect!=='cookie';
+   $('tokenFields').hidden=button.dataset.connect!=='tokens';
+ };
+ $('connectCookie').onclick=()=>connectBoosty('cookie');
+ $('connectTokens').onclick=()=>connectBoosty('tokens');
  $('disconnectBoosty').onclick=async()=>{if(!confirm('Отключить аккаунт Boosty? Сохранённые архивы останутся.'))return;try{await api('/api/auth',{method:'DELETE'});refreshBoosty();toast('Boosty отключён')}catch(e){toast(e.message,true)}};
  
  for(const key of optionNames){const control=$('option'+key);const saved=preferenceGet('option'+key);control.checked=saved==='true'||(saved===null&&key!=='Sync');control.onchange=()=>preferenceSet('option'+key,String(control.checked))}

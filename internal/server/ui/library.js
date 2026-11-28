@@ -27,6 +27,7 @@ function catalogSort(id) {
 function catalogPageControls(prefix,page,pages) {
   $(prefix+'Prev').disabled=page<=1;
   $(prefix+'Next').disabled=pages===0||page>=pages;
+  $(prefix+'Prev').parentElement.hidden=pages<=1;
   $(prefix+'PageInfo').textContent=pages?'Страница '+page+' из '+pages:'Страниц нет';
 }
 async function refreshLibraryCatalog(reset=false) {
@@ -45,19 +46,11 @@ async function refreshLibraryCatalog(reset=false) {
     const page=await api('/api/catalog?'+qs.toString());
     if(serial!==libraryQuerySerial)return;
     libraryCatalogPages=page.pages;
-    const node=$('libraryJobs');
-    const expanded = new Set([...node.querySelectorAll('.job-controls[open]')].map(control=>control.dataset.jobId));
-    node.replaceChildren();
-    if(!page.items.length)node.append(empty('Архивы не найдены','Измените фильтр или сохраните публикацию.'));
-    else for(const job of page.items){
-      const row=buildJob(job);
-      const actions=row.querySelector('.job-controls');
-      if(actions && expanded.has(job.id))actions.open=true;
-      node.append(row);
-    }
+    renderInventory($('libraryJobs'), page.items, 'Архивы не найдены', 'Измените фильтры или сохраните публикацию.');
     $('archiveSearchStatus').textContent='Найдено: '+page.total;
     catalogPageControls('archive',page.page,page.pages);
     $('deleteAuthorArchives').disabled=!author;
+    $('deleteAuthorArchives').hidden=!author||!permissionValue('deleteArchives');
   }catch(e){if(serial===libraryQuerySerial){$('archiveSearchStatus').textContent='Ошибка поиска';toast(e.message,true)}}
 }
 
@@ -90,7 +83,7 @@ async function loadAuthors() {
       const bookmarked = authorsCache.filter(a => a.pinned);
       if (!bookmarked.length) pins.append(empty('Пока нет избранных авторов', 'Сохраните имя автора, чтобы быстро возвращаться к его постам.'));
       bookmarked.forEach(a => {
-        const card = el('article', 'author-tile');
+        const card = el('article', 'author-row');
         const name = el('div', 'author-name');
         name.append(text('strong', a.name));
         name.append(text('small', `${a.archives} архивных публикаций`, 'muted'));
@@ -110,7 +103,7 @@ async function loadAuthors() {
 async function pinAuthor(name) {
   name = String(name || '').trim();
   if (!name) return toast('Укажите автора', true);
-  try { await api('/api/authors', {method:'POST',body:{author:name}}); await loadAuthors(); toast('Автор добавлен в избранное'); }
+  try { await api('/api/authors', {method:'POST',body:{author:name}}); await loadAuthors(); toast('Автор добавлен в избранное'); return true; }
   catch(e) { toast(e.message,true); }
 }
 async function unpin(name) {
@@ -167,9 +160,8 @@ async function refreshShared(reset=false) {
     const page=await api('/api/catalog?'+qs.toString());
     if(serial!==sharedQuerySerial)return;
     sharedCatalogPages=page.pages;
-    const node=$('sharedJobs');node.replaceChildren();
-    if(!page.items.length)node.append(empty('Архивы не найдены','Уточните автора или название публикации.'));
-    else page.items.forEach(j=>node.append(buildJob(j,true)));
+    renderInventory($('sharedJobs'), page.items, 'Архивы не найдены',
+      'Уточните автора или название публикации.', {shared:true});
     $('sharedSearchStatus').textContent='Найдено: '+page.total;
     catalogPageControls('shared',page.page,page.pages);
   }catch(e){if(serial===sharedQuerySerial){$('sharedSearchStatus').textContent='Ошибка загрузки';toast(e.message,true)}}
@@ -281,7 +273,11 @@ async function refreshRevisions(){
   }catch(e){node.replaceChildren(text('p','Не удалось прочитать версии','error'));toast(e.message,true)}
 }
 function libraryEvents() {
-  $('archiveAuthorFilter').addEventListener('change',ev=>{archiveFilter=ev.target.value;refreshLibraryCatalog(true)});
+  $('archiveAuthorFilter').addEventListener('change',ev=>{
+    archiveFilter=ev.target.value;
+    $('deleteAuthorArchives').disabled=true;
+    refreshLibraryCatalog(true);
+  });
   let catalogTimer;
   $('archiveTextSearch').addEventListener('input',()=>{clearTimeout(catalogTimer);catalogTimer=setTimeout(()=>refreshLibraryCatalog(true),300)});
   for(const id of ['archiveStateFilter','archiveSort'])$(id).addEventListener('change',()=>refreshLibraryCatalog(true));
@@ -291,7 +287,19 @@ function libraryEvents() {
   $('refreshTrash').addEventListener('click',refreshTrash);
   $('revisionsDialog').addEventListener('close',()=>{if(!$('revisionsDialog').open)activeRevisionJobID=''});
   $('closeRevisions').addEventListener('click',()=>$('revisionsDialog').close());
-  $('saveAuthorForm').addEventListener('submit',e=>{e.preventDefault();pinAuthor($('saveAuthorInput').value);$('saveAuthorInput').value=''});
+  $('openAuthorEntry').onclick=()=>openDialog('authorEntryDialog');
+  $('closeAuthorEntry').onclick=()=>$('authorEntryDialog').close();
+  $('saveAuthorForm').addEventListener('submit',async event=>{
+    event.preventDefault();
+    const button=event.currentTarget.querySelector('button[type="submit"]');
+    button.disabled=true;
+    try {
+      if(await pinAuthor($('saveAuthorInput').value)){
+        $('saveAuthorInput').value='';
+        $('authorEntryDialog').close();
+      }
+    } finally { button.disabled=false; }
+  });
   $('pinFeedAuthor').addEventListener('click',()=>pinAuthor(state.feedAuthor));
   $('refreshShared').addEventListener('click',refreshShared);
   $('sharedSearchForm').addEventListener('submit',e=>{e.preventDefault();refreshShared(true)});
