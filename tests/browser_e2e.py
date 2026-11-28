@@ -214,6 +214,26 @@ class BrowserE2E(unittest.TestCase):
         expect(page.locator("#loginScreen")).to_be_hidden()
         expect(page.locator("#userName")).to_have_text(ADMIN_USER)
 
+    def test_login_with_blocked_local_storage(self):
+        self.context.add_init_script("""
+            Object.defineProperty(window, 'localStorage', {
+                get() { throw new DOMException('Storage disabled', 'SecurityError'); }
+            });
+        """)
+        self.login()
+
+    def test_login_explains_missing_session_cookie(self):
+        page = self.page
+        page.route("**/api/account", lambda route: route.fulfill(
+            status=401, content_type="application/json",
+            body='{"error":"not authenticated"}'))
+        page.goto(self.url, wait_until="domcontentloaded")
+        page.locator("#loginUser").fill(ADMIN_USER)
+        page.locator("#loginPass").fill(ADMIN_PASSWORD)
+        page.locator("#loginForm button[type=submit]").click()
+        expect(page.locator("#authError")).to_contain_text("браузер не сохранил сессию")
+        expect(page.locator("#loginScreen")).to_be_visible()
+
     def test_login_navigation_logout_revokes_session(self):
         page = self.page
         page.goto(self.url)

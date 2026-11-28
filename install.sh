@@ -203,13 +203,16 @@ if [[ ! -f "$ETC/environment" ]]; then
   if [[ -z "$PORT" ]]; then PORT="$(ask 'Порт HTTPS' 8443)"; fi
   valid_port "$PORT" || die 'Порт должен быть от 1024 до 65535'
   USERNAME="${BD_ADMIN_USER:-admin}"
-  [[ "$USERNAME" =~ ^[A-Za-z0-9_.-]{1,32}$ ]] || die 'Недопустимый логин администратора'
+  [[ "$USERNAME" =~ ^[A-Za-z0-9_.-]{3,32}$ ]] || die 'Логин администратора: 3–32 латинских символа, цифры, точка, дефис или подчёркивание'
   PASSWORD="${BD_ADMIN_PASSWORD:-$(openssl rand -hex 18)}"
-  [[ ${#PASSWORD} -ge 12 && "$PASSWORD" =~ ^[A-Za-z0-9_.-]+$ ]] ||
+  [[ ${#PASSWORD} -ge 12 && ${#PASSWORD} -le 1024 && "$PASSWORD" =~ ^[A-Za-z0-9_.-]+$ ]] ||
     die 'Пароль: не менее 12 латинских букв/цифр'
   SECRET="$(openssl rand -base64 32 | tr -d '\n')"
-  if [[ "$PUBLIC_HOST" == 127.0.0.1 || "$PUBLIC_HOST" == ::1 ]]; then LISTEN="127.0.0.1:$PORT"
-  else LISTEN=":$PORT"; fi
+  case "$PUBLIC_HOST" in
+    127.0.0.1) LISTEN="127.0.0.1:$PORT";;
+    ::1) LISTEN="[::1]:$PORT";;
+    *) LISTEN=":$PORT";;
+  esac
   tmp_env="$WORK/environment"
   cat >"$tmp_env" <<ENV
 BD_LISTEN="$LISTEN"
@@ -237,6 +240,12 @@ else
   PUBLIC_HOST="$(cat "$ETC/public-host" 2>/dev/null || echo 127.0.0.1)"
   valid_port "$PORT" && valid_host "$PUBLIC_HOST" ||
     die 'Существующая конфигурация содержит неправильный адрес или порт'
+  # Repair only the legacy IPv6 loopback mismatch; never widen a private bind.
+  if [[ "$PUBLIC_HOST" == ::1 && "${BD_LISTEN:-}" == "127.0.0.1:$PORT" ]]; then
+    sed "s/^BD_LISTEN=.*/BD_LISTEN=\"[::1]:$PORT\"/" "$ETC/environment" > "$WORK/environment"
+    install -m 0640 -o root -g boosty-downloader "$WORK/environment" "$ETC/environment"
+    say 'Исправлена привязка IPv6 localhost.'
+  fi
   say 'Существующая конфигурация и учётные данные сохранены.'
 fi
 VIDEO_ACCEL="${BD_VIDEO_ACCEL:-$(cat "$ETC/video-mode" 2>/dev/null || echo none)}"
@@ -406,10 +415,11 @@ PY
 }
 
 health() {
-  local n
+  local n probe=127.0.0.1
+  if [[ "$PUBLIC_HOST" == ::1 || ( "$MODE" == docker && "$PUBLIC_HOST" == *:* ) ]]; then probe='[::1]'; fi
   for n in $(seq 1 30); do
-    if curl -kfsS --connect-timeout 2 --max-time 3 \
-      "https://127.0.0.1:$PORT/healthz" >/dev/null 2>&1; then return 0; fi
+    if curl --noproxy '*' -kfsS --connect-timeout 2 --max-time 3 \
+      "https://$probe:$PORT/healthz" >/dev/null 2>&1; then return 0; fi
     sleep 2
   done
   return 1
@@ -495,7 +505,11 @@ docker_install() {
     render_gid="$(stat -c %g /dev/dri/renderD128)"
   fi
   local publish_ip='0.0.0.0'
-  [[ "$PUBLIC_HOST" == 127.0.0.1 || "$PUBLIC_HOST" == ::1 ]] && publish_ip='127.0.0.1'
+  case "$PUBLIC_HOST" in
+    127.0.0.1) publish_ip='127.0.0.1';;
+    ::1) publish_ip='[::1]';;
+    *:*) publish_ip='[::]';;
+  esac
   printf 'BD_UID=%s\nBD_GID=%s\nBD_PORT=%s\nBD_PUBLISH_IP=%s\nBD_RENDER_GID=%s\n' \
     "$(id -u boosty-downloader)" "$(id -g boosty-downloader)" "$PORT" "$publish_ip" "$render_gid" \
     > "$STAGE/.env"
@@ -595,5 +609,12 @@ display="$PUBLIC_HOST"
 say ''
 say "Установлен режим: $MODE"
 say "Панель: https://$display:$PORT/"
+if [[ "$PUBLIC_HOST" == 127.0.0.1 || "$PUBLIC_HOST" == ::1 ]]; then
+  say 'ВНИМАНИЕ: панель доступна только локально; с другого устройства используйте SSH-туннель.'
+else
+  say "Локальный HTTPS проверен. Для внешнего доступа разрешите TCP $PORT в файрволле VPS и у провайдера."
+fi
+say 'Если страница не открывается: sudo bdy doctor'
+say 'Если пароль утрачен: sudo bdy reset-password'
 say 'Управление: sudo bdy'
 say 'Данные и настройки обновление не удаляет.'

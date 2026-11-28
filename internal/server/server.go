@@ -389,7 +389,7 @@ func (a *App) Handler() http.Handler {
 			http.NotFound(w, r)
 			return
 		}
-		w.Header().Set("Cache-Control", "public, max-age=180")
+		w.Header().Set("Cache-Control", "no-store")
 		_, _ = w.Write(b)
 	})
 	private := http.NewServeMux()

@@ -29,6 +29,56 @@ operate() {
  *) echo 'Boosty Downloader ещё не установлен.';return 1;;
  esac
 }
+doctor() {
+ local kind host port probe display status
+ kind="$(mode)"
+ [[ "$kind" == native || "$kind" == docker ]] || { echo 'Установка не найдена.' >&2; return 1; }
+ host="$(cat "$ETC/public-host" 2>/dev/null || true)"
+ port="$(sed -nE 's/^BD_PORT="?([0-9]+)"?$/\1/p' "$ETC/environment" | head -n1)"
+ [[ "$port" =~ ^[0-9]{1,5}$ ]] || { echo 'Некорректный порт в конфигурации.' >&2; return 1; }
+ probe=127.0.0.1
+ if [[ "$host" == ::1 || ( "$kind" == docker && "$host" == *:* ) ]]; then probe='[::1]'; fi
+ display="$host"
+ [[ "$host" != *:* ]] || display="[$host]"
+ printf 'Режим: %s\nАдрес: https://%s:%s/\n' "$kind" "$display" "$port"
+ operate status
+ if command -v ss >/dev/null; then
+   echo 'Прослушиваемые TCP-адреса:'
+   ss -ltn "sport = :$port" || true
+ fi
+ if [[ "$host" == 127.0.0.1 || "$host" == ::1 ]]; then
+   echo 'Панель настроена только для localhost. Внешнее соединение без SSH-туннеля невозможно.'
+ fi
+ if ! command -v curl >/dev/null; then echo 'Нет curl для диагностики.' >&2; return 1; fi
+ if ! curl --noproxy '*' -kfSs --connect-timeout 3 --max-time 8 "https://$probe:$port/healthz" >/dev/null; then
+   echo 'Локальный HTTPS не отвечает; проверьте службу и журнал.' >&2
+   case "$kind" in
+     native) journalctl -u boosty-downloader.service -n 30 --no-pager || true;;
+     docker) docker_cmd logs --tail 30 || true;;
+   esac
+   return 1
+ fi
+ status="$(curl --noproxy '*' -ksS --max-time 8 -o /dev/null -w '%{http_code}' "https://$probe:$port/api/public-config")"
+ printf 'Локальный HTTPS работает. API public-config: HTTP %s\n' "$status"
+ [[ "$status" == 200 ]] || return 1
+ if command -v openssl >/dev/null; then
+   openssl x509 -in "$ETC/tls/fullchain.pem" -noout -dates -ext subjectAltName || true
+   openssl x509 -in "$ETC/tls/fullchain.pem" -noout -checkend 0 >/dev/null || echo 'ВНИМАНИЕ: TLS-сертификат истёк или повреждён.'
+ fi
+ # Read only the administrator name, never passwords, hashes or tokens.
+ python3 - /var/lib/boosty-downloader/accounts.json <<'PY'
+import json,sys
+try:
+    with open(sys.argv[1],encoding='utf-8') as f:
+        admin=json.load(f)['accounts']['admin']['username']
+    print('Логин администратора: '+admin)
+except (OSError,ValueError,KeyError,TypeError):
+    print('Не удалось прочитать логин администратора.')
+PY
+ echo 'Если с другого устройства страница недоступна: проверьте DNS, TCP-порт, файрволл и сертификат.'
+ echo 'Если страница открывается, но пароль не подходит: sudo bdy reset-password'
+ echo 'Эта проверка не подтверждает доступность из интернета и не меняет настройки.'
+}
 reset_password() {
  maintenance_lock
  command -v openssl >/dev/null || { echo 'Требуется openssl.' >&2;return 1; }
@@ -63,6 +113,7 @@ reset_password() {
 need_root
 case "${1:-menu}" in
  status|logs|start|stop|restart) operate "$1";;
+ doctor) doctor;;
  reset-password|credentials) reset_password;;
  uninstall)
    maintenance_lock
@@ -87,8 +138,8 @@ case "${1:-menu}" in
  menu)
     echo 'Boosty Downloader — управление'
     echo '1) Статус  2) Запуск  3) Остановка  4) Перезапуск'
-    echo '5) Логи    6) Удалить   7) Сбросить пароль  8) Обновления  9) Откат  0) Выход'
+    echo '5) Логи    6) Удалить   7) Сбросить пароль  8) Обновления  9) Откат  10) Диагностика  0) Выход'
     read -r -p 'Выбор: ' answer </dev/tty
-    case "$answer" in 1) operate status;;2) operate start;;3) operate stop;;4) operate restart;;5) operate logs;;6) "$0" uninstall;;7) reset_password;;8) "$0" update;;9) "$0" rollback;;0) exit 0;;*) echo 'Неизвестная команда';exit 1;;esac;;
- *) echo 'Команды: status, start, stop, restart, logs, reset-password, update [--apply], rollback, uninstall [--purge]';exit 2;;
+    case "$answer" in 1) operate status;;2) operate start;;3) operate stop;;4) operate restart;;5) operate logs;;6) "$0" uninstall;;7) reset_password;;8) "$0" update;;9) "$0" rollback;;10) doctor;;0) exit 0;;*) echo 'Неизвестная команда';exit 1;;esac;;
+ *) echo 'Команды: status, doctor, start, stop, restart, logs, reset-password, update [--apply], rollback, uninstall [--purge]';exit 2;;
 esac

@@ -8,6 +8,11 @@ function el(tag,cls,attrs={}){const node=document.createElement(tag);if(cls)node
 function safeLink(textValue,href,download=false){const a=text('a',textValue,'tiny-btn');a.href=href;if(download)a.download='';else if(href.startsWith('http')){a.target='_blank';a.rel='noopener noreferrer'}return a}
 function empty(title,detail=''){const root=el('div','empty-state');root.append(text('div','◇'));root.append(text('strong',title));if(detail)root.append(text('p',detail));return root}
 function toast(msg,isError=false){clearTimeout(state.toastTimer);const t=$('toast');t.textContent=msg;t.classList.toggle('fail',isError);t.hidden=false;state.toastTimer=setTimeout(()=>t.hidden=true,5500)}
+// Browser privacy settings may disable storage even on HTTPS. It is only
+// a preference store; authentication must not depend on it.
+function preferenceGet(key){try{return localStorage.getItem(key)}catch{return null}}
+function preferenceSet(key,value){try{localStorage.setItem(key,value)}catch{}}
+function preferenceRemove(key){try{localStorage.removeItem(key)}catch{}}
 async function api(path,opts={}){
   const options={credentials:'same-origin',cache:'no-store',...opts};
   options.headers={...opts.headers};
@@ -15,16 +20,19 @@ async function api(path,opts={}){
     options.body=JSON.stringify(opts.body);options.headers['Content-Type']='application/json';
   }
   if(options.method && !['GET','HEAD'].includes(options.method))options.headers['X-BD-Request']='1';
-  const resp=await fetch(path,options);
-  let result={};try{result=await resp.json()}catch{};
-  if(!resp.ok)throw new Error(result.error||`HTTP ${resp.status}`);
+  let resp;
+  try{resp=await fetch(path,options)}catch{throw new Error('Не удалось связаться с сервером. Проверьте HTTPS и соединение.')}
+  let result;try{result=await resp.json()}catch{throw new Error(`Сервер вернул не JSON (HTTP ${resp.status}). Проверьте адрес панели или прокси.`)}
+  if(!resp.ok){const error=new Error(result?.error||`HTTP ${resp.status}`);error.status=resp.status;throw error;}
   return result;
 }
 function switchAuth(mode){state.authMode=mode;$('authTitle').textContent=mode==='register'?'Создать аккаунт':'Вход в загрузчик';$('submitLogin').firstChild.textContent=mode==='register'?'Зарегистрироваться ':'Войти в медиатеку ';$('loginPass').autocomplete=mode==='register'?'new-password':'current-password';$('switchAuth').textContent=mode==='register'?'У меня есть аккаунт':'Создать аккаунт';$('authError').textContent=''}
 async function publicConfig(){try{const data=await api('/api/public-config');state.register=data.registrationOpen;$('switchAuth').hidden=!state.register;$('registrationMessage').textContent=state.register?'Нет аккаунта?':'Регистрация закрыта администратором';if(!state.register && state.authMode==='register')switchAuth('login')}catch{$('registrationMessage').textContent='Регистрация временно недоступна'}}
 async function init(){await publicConfig();try{state.user=await api('/api/account');enterApp()}catch{$('appScreen').hidden=true;$('loginScreen').hidden=false}}
 async function onLogin(event){event.preventDefault();$('authError').textContent='';$('submitLogin').disabled=true;
- try{const method=state.authMode==='register'?'register':'login';await api(`/api/account/${method}`,{method:'POST',body:{username:$('loginUser').value.trim(),password:$('loginPass').value}});state.user=await api('/api/account');$('loginPass').value='';enterApp()}
+ try{const method=state.authMode==='register'?'register':'login';await api(`/api/account/${method}`,{method:'POST',body:{username:$('loginUser').value.trim(),password:$('loginPass').value}});
+  try{state.user=await api('/api/account')}catch(e){if(e.status===401)throw new Error('Пароль принят, но браузер не сохранил сессию. Разрешите cookies для HTTPS-адреса панели и повторите вход.');throw e}
+  $('loginPass').value='';enterApp()}
  catch(e){$('authError').textContent=e.message}finally{$('submitLogin').disabled=false}}
 function enterApp(){$('loginScreen').hidden=true;$('appScreen').hidden=false;$('userName').textContent=state.user.username;$('userInitial').textContent=state.user.username.slice(0,1).toUpperCase();$('userRole').textContent=state.user.admin?'Администратор':'Участник';updatePermissionUI();nav('home');refreshAll();if(state.user.admin)loadAdminPanel()}
 function nav(page){if(!titles[page])return;for(const node of document.querySelectorAll('.page'))node.classList.toggle('active',node.id===`page-${page}`);for(const node of document.querySelectorAll('[data-page]'))node.classList.toggle('active',node.dataset.page===page);$('pageCrumb').textContent=titles[page];$('sidebar').classList.remove('open');if(page==='library'){refreshJobs();loadAuthors();refreshTrash()}if(page==='authors'){loadAuthors();refreshImports();}if(page==='shared'&&permissionValue('browseShared'))refreshShared();if(page==='boosty')refreshBoosty();if(page==='settings'&&state.user?.admin)loadAdminPanel()}
@@ -80,9 +88,9 @@ function renderMedia(p,m){const wrap=el('div','post-media');const title=text('st
    const qualityOptions=Array.isArray(m.qualities)?m.qualities:[];
    if(qualityOptions.length>1){const selector=el('select');selector.setAttribute('aria-label','Качество видео');for(const quality of qualityOptions){const option=el('option');option.value=quality;option.textContent=quality.replaceAll('_',' ').toUpperCase();selector.append(option)}selector.onchange=()=>{const wasPlaying=!mediaNode.paused,time=mediaNode.currentTime;mediaNode.src=streamUrl(p.source,m.index,true,selector.value);mediaNode.addEventListener('loadedmetadata',()=>{if(Number.isFinite(time)&&time>0)mediaNode.currentTime=time;if(wasPlaying)mediaNode.play().catch(()=>{})},{once:true})};actions.append(selector)}
    const storageKey=`boosty-watch:${state.user.id}:${p.author}:${p.postId}:${m.index}`;
-   mediaNode.addEventListener('loadedmetadata',()=>{const saved=Number(localStorage.getItem(storageKey));if(saved>0&&saved<mediaNode.duration-7)mediaNode.currentTime=saved});
-   mediaNode.addEventListener('timeupdate',()=>{if(Number.isFinite(mediaNode.currentTime))localStorage.setItem(storageKey,String(Math.floor(mediaNode.currentTime)))});
-   mediaNode.addEventListener('ended',()=>localStorage.removeItem(storageKey));
+   mediaNode.addEventListener('loadedmetadata',()=>{const saved=Number(preferenceGet(storageKey));if(saved>0&&saved<mediaNode.duration-7)mediaNode.currentTime=saved});
+   mediaNode.addEventListener('timeupdate',()=>{if(Number.isFinite(mediaNode.currentTime))preferenceSet(storageKey,String(Math.floor(mediaNode.currentTime)))});
+   mediaNode.addEventListener('ended',()=>preferenceRemove(storageKey));
    mediaNode.addEventListener('error',()=>{const warning=wrap.querySelector('.play-error');if(!warning){const msg=text('p','Поток не поддерживается браузером или CDN отклонил запрос. Попробуйте скачать файл либо сохранить пост. HLS/DASH пока поддерживаются не всеми браузерами.','muted small play-error');wrap.append(msg)}});
  } else if(m.type==='audio_file') {mediaNode=el('audio');mediaNode.controls=true;mediaNode.preload='none';mediaNode.src=streamUrl(p.source,m.index,true)}
  else if(m.type==='image'){mediaNode=el('img');mediaNode.loading='lazy';mediaNode.src=streamUrl(p.source,m.index,true);mediaNode.alt=m.title||'Изображение'}
@@ -128,7 +136,7 @@ function events(){
  $('connectCookie').onclick=connectBoosty;$('connectTokens').onclick=connectBoosty;
  $('disconnectBoosty').onclick=async()=>{if(!confirm('Отключить аккаунт Boosty? Сохранённые архивы останутся.'))return;try{await api('/api/auth',{method:'DELETE'});refreshBoosty();toast('Boosty отключён')}catch(e){toast(e.message,true)}};
  
- for(const key of optionNames){const control=$('option'+key);control.checked=localStorage.getItem('option'+key)==='true'||(localStorage.getItem('option'+key)===null&&key!=='Sync');control.onchange=()=>localStorage.setItem('option'+key,String(control.checked))}
+ for(const key of optionNames){const control=$('option'+key);const saved=preferenceGet('option'+key);control.checked=saved==='true'||(saved===null&&key!=='Sync');control.onchange=()=>preferenceSet('option'+key,String(control.checked))}
  libraryEvents();
  subscriptionEvents();
  adminEvents();

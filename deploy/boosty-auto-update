@@ -70,13 +70,15 @@ PY
 
 # Health is checked on loopback and does not contact any external service.
 health() {
-  local port
+  local port host probe=127.0.0.1
   port="$(sed -nE 's/^BD_PORT="?([0-9]+)"?$/\1/p' "$ETC/environment" | head -n1)"
+  host="$(cat "$ETC/public-host" 2>/dev/null || true)"
+  if [[ "$host" == ::1 || ( "$mode" == docker && "$host" == *:* ) ]]; then probe='[::1]'; fi
   [[ "$port" =~ ^[0-9]{1,5}$ ]] || return 1
   command -v curl >/dev/null || return 1
   local i
   for i in {1..25}; do
-    if curl --silent --show-error --insecure --fail --max-time 3 "https://127.0.0.1:$port/healthz" >/dev/null 2>&1; then
+    if curl --noproxy '*' --silent --show-error --insecure --fail --max-time 3 "https://$probe:$port/healthz" >/dev/null 2>&1; then
       return 0
     fi
     sleep 2
