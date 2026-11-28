@@ -377,6 +377,13 @@ release_binary() {
     install -m 0755 "$BD_NATIVE_BINARY" "$WORK/boosty-downloader"
     actual="$(sha256sum "$WORK/boosty-downloader" | cut -d' ' -f1)"
     [[ "$actual" == "${BD_NATIVE_SHA256,,}" ]] || die 'SHA-256 собственного бинарника не совпадает'
+    if [[ -n "${BD_NATIVE_DBCHECK_BINARY:-}" ]]; then
+      [[ -f "$BD_NATIVE_DBCHECK_BINARY" && "${BD_NATIVE_DBCHECK_SHA256:-}" =~ ^[a-fA-F0-9]{64}$ ]] ||
+        die 'Для BD_NATIVE_DBCHECK_BINARY требуется BD_NATIVE_DBCHECK_SHA256'
+      install -m 0755 "$BD_NATIVE_DBCHECK_BINARY" "$WORK/boosty-dbcheck"
+      actual="$(sha256sum "$WORK/boosty-dbcheck" | cut -d' ' -f1)"
+      [[ "$actual" == "${BD_NATIVE_DBCHECK_SHA256,,}" ]] || die 'SHA-256 собственного dbcheck не совпадает'
+    fi
     return 0
   fi
   tag="${BD_RELEASE_TAG:-dev}"
@@ -399,9 +406,14 @@ release_binary() {
   install -m 0755 "$WORK/$name" "$WORK/boosty-downloader"
   # Ship the matching database inspection utility, not a stale helper.
   local helper="boosty-dbcheck-linux-$arch" helper_expected helper_actual
-  curl -fLsS --retry 2 --connect-timeout 12 --max-time 90 \
-    "$url/$helper" -o "$WORK/$helper" || die 'Нет утилиты boosty-dbcheck в релизе'
   helper_expected="$(awk -v f="$helper" '$2==f {print $1}' "$WORK/SHA256SUMS")"
+  if [[ "$helper_expected" == "$expected" ]]; then
+    # Unified release: no duplicate network transfer.
+    cp -p "$WORK/$name" "$WORK/$helper"
+  else
+    curl -fLsS --retry 2 --connect-timeout 12 --max-time 90 \
+      "$url/$helper" -o "$WORK/$helper" || die 'Нет утилиты boosty-dbcheck в релизе'
+  fi
   helper_actual="$(sha256sum "$WORK/$helper" | cut -d ' ' -f1)"
   [[ "$helper_expected" =~ ^[a-f0-9]{64}$ && "$helper_actual" == "$helper_expected" ]] ||
     die 'SHA-256 boosty-dbcheck не совпала'
@@ -486,16 +498,14 @@ native_install() {
     say 'Сборка из исходников...'
     local go; go="$(go_binary)"
     (cd "$ROOT" && CGO_ENABLED=0 "$go" build -trimpath -ldflags='-s -w' \
-      -o "$WORK/boosty-downloader" ./cmd/boosty-downloader &&
-      CGO_ENABLED=0 "$go" build -trimpath -ldflags='-s -w' \
-      -o "$WORK/boosty-dbcheck" ./cmd/boosty-dbcheck)
+      -o "$WORK/boosty-downloader" ./cmd/boosty-downloader)
+    cp -p "$WORK/boosty-downloader" "$WORK/boosty-dbcheck"
   elif ! release_binary; then
     say 'Опубликованный релиз не найден; сборка из исходников...'
     local go; go="$(go_binary)"
     (cd "$ROOT" && CGO_ENABLED=0 "$go" build -trimpath -ldflags='-s -w' \
-      -o "$WORK/boosty-downloader" ./cmd/boosty-downloader &&
-      CGO_ENABLED=0 "$go" build -trimpath -ldflags='-s -w' \
-      -o "$WORK/boosty-dbcheck" ./cmd/boosty-dbcheck)
+      -o "$WORK/boosty-downloader" ./cmd/boosty-downloader)
+    cp -p "$WORK/boosty-downloader" "$WORK/boosty-dbcheck"
   else
     say 'Бинарник релиза загружен и проверен по SHA-256.'
   fi

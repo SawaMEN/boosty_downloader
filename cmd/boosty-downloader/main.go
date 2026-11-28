@@ -4,18 +4,30 @@ import (
 	"context"
 	"crypto/tls"
 	"errors"
+	"github.com/SawaMEN/boosty_downloader/internal/dbcheck"
 	"github.com/SawaMEN/boosty_downloader/internal/server"
 	"io"
 	"log"
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
 )
 
 func main() {
+	// The old executable name is a compatibility alias for the same binary.
+	name := filepath.Base(os.Args[0])
+	if name == "boosty-dbcheck" || strings.HasPrefix(name, "boosty-dbcheck-") {
+		dbcheck.Run(os.Args[1:])
+		return
+	}
+	if len(os.Args) > 1 && os.Args[1] == "dbcheck" {
+		dbcheck.Run(os.Args[2:])
+		return
+	}
 	cfg := server.FromEnv()
 	if len(os.Args) > 1 && os.Args[1] == "reset-admin-password" {
 		password, err := io.ReadAll(io.LimitReader(os.Stdin, 2049))

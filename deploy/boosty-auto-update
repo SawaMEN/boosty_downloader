@@ -205,9 +205,15 @@ if [[ "$mode" == native ]];then
   esac
   name="boosty-downloader-linux-$arch"
   checker="boosty-dbcheck-linux-$arch"
-  if ! curl -fLsS --retry 3 --connect-timeout 12 "$release_url/$name" -o "$work/$name" ||
-     ! curl -fLsS --retry 3 --connect-timeout 12 "$release_url/$checker" -o "$work/$checker"; then
-    status failed 'Не удалось скачать оба бинарника релиза и SHA256SUMS.';exit 1
+  if ! curl -fLsS --retry 3 --connect-timeout 12 --max-time 90 "$release_url/$name" -o "$work/$name"; then
+    status failed 'Не удалось скачать бинарник релиза.';exit 1
+  fi
+  expected="$(awk -v f="$name" '$2==f {print $1}' "$work/SHA256SUMS")"
+  helper_expected="$(awk -v f="$checker" '$2==f {print $1}' "$work/SHA256SUMS")"
+  if [[ "$expected" =~ ^[a-f0-9]{64}$ && "$helper_expected" == "$expected" ]]; then
+    cp -p "$work/$name" "$work/$checker"
+  elif ! curl -fLsS --retry 3 --connect-timeout 12 --max-time 90 "$release_url/$checker" -o "$work/$checker"; then
+    status failed 'Не удалось скачать совместимую утилиту базы данных.';exit 1
   fi
   for asset in "$name" "$checker"; do
     [[ -s "$work/$asset" && -s "$work/SHA256SUMS" ]] ||

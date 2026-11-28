@@ -75,6 +75,9 @@ func TestSQLiteCLIRecoveryRehearsal(t *testing.T) {
 		t.Helper()
 		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 		defer cancel()
+		if os.Getenv("BD_TEST_DBCHECK_SUBCOMMAND") == "1" {
+			args = append([]string{"dbcheck"}, args...)
+		}
 		out, err := exec.CommandContext(ctx, binary, args...).CombinedOutput()
 		if want == 0 {
 			if err != nil {

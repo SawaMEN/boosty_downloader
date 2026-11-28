@@ -7,6 +7,7 @@ on:
 
 permissions:
   contents: write
+  actions: read
 
 # Avoid overlapping publishes without cancelling the version under upload.
 concurrency:
@@ -28,24 +29,27 @@ jobs:
         with:
           ref: ${{ github.event.workflow_run.head_sha }}
           persist-credentials: false
-      - uses: actions/setup-go@v5
+      - uses: actions/download-artifact@v4
         with:
-          go-version-file: go.mod
-          cache: true
-      - name: Build checked commit for both Linux architectures
+          github-token: ${{ github.token }}
+          run-id: ${{ github.event.workflow_run.id }}
+          pattern: boosty-downloader-linux-*
+          merge-multiple: true
+          path: dist
+      - name: Verify and reuse the exact successful CI artifacts
         env:
           CHECKED_SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$CHECKED_SHA"
-          mkdir -p dist
+          cd dist
           for arch in amd64 arm64; do
-            CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -trimpath -ldflags='-s -w' \
-              -o "dist/boosty-downloader-linux-$arch" ./cmd/boosty-downloader
-            CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -trimpath -ldflags='-s -w' \
-              -o "dist/boosty-dbcheck-linux-$arch" ./cmd/boosty-dbcheck
+            test "$(wc -l < "SHA256SUMS-$arch")" -eq 2
+            sha256sum --strict -c "SHA256SUMS-$arch"
+            cmp "boosty-downloader-linux-$arch" "boosty-dbcheck-linux-$arch"
           done
-          (cd dist && { printf '# commit %s\n' "$CHECKED_SHA"; sha256sum boosty-downloader-linux-* boosty-dbcheck-linux-*; } > SHA256SUMS)
+          { printf '# commit %s\n' "$CHECKED_SHA"; sha256sum boosty-downloader-linux-* boosty-dbcheck-linux-*; } > SHA256SUMS
+          rm SHA256SUMS-amd64 SHA256SUMS-arm64
       - name: Publish only the current checked main commit
         env:
           GH_TOKEN: ${{ github.token }}
