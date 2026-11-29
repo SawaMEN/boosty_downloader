@@ -11,7 +11,11 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/SawaMEN/boosty_downloader/internal/boosty"
 )
+
+const cliRehearsalImportID = "eeeeeeeeeeeeeeeeeeeeeeee"
 
 // This worker is launched only by the isolated CLI rehearsal. A real
 // SIGKILL leaves the committed SQL generation ahead of its JSON mirrors.
@@ -44,6 +48,17 @@ func TestSQLiteCLIRehearsalCrashWorker(t *testing.T) {
 	job.SharedWith = nil
 	job.UpdatedAt = job.UpdatedAt.Add(time.Second)
 	jobs[id] = job
+	// Simulate a combined metadata commit containing both the revocation
+	// and a newer import checkpoint. A restart must recover both mirrors
+	// from the same SQL generation, not just the archive ACL.
+	imp, ok := imports[cliRehearsalImportID]
+	if !ok || imp.State != "done" || imp.Scanned != 1 || imp.Skipped != 1 || imp.Queued != 0 {
+		t.Fatal("missing committed import fixture")
+	}
+	imp.Scanned, imp.Skipped = 2, 2
+	imp.NextOffset = "recovered-checkpoint"
+	imp.UpdatedAt = job.UpdatedAt
+	imports[imp.ID] = imp
 	meta, err := openSQLiteMetadata(filepath.Join(root, "metadata.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -157,6 +172,21 @@ func TestSQLiteCLIRecoveryRehearsal(t *testing.T) {
 		}
 		testArchiveResponse(t, app, cookie, "GET", api+"/manifest", "", want)
 	}
+	assertImport := func(app *App, scanned int, offset, title string) AuthorImport {
+		t.Helper()
+		for _, imp := range app.store.importsFor(job.OwnerID) {
+			if imp.ID != cliRehearsalImportID {
+				continue
+			}
+			if imp.State != "done" || imp.Scanned != scanned || imp.Skipped != scanned ||
+				imp.Queued != 0 || imp.NextOffset != offset || imp.Title != title || imp.Author != job.Author {
+				t.Fatalf("wrong import generation: %+v", imp)
+			}
+			return imp
+		}
+		t.Fatal("missing import checkpoint")
+		return AuthorImport{}
+	}
 	app := open(true)
 	owner := testLogin(t, app, "admin", "strong-password-123")
 	alice := testMember(t, app, "rehearsalalice")
@@ -165,6 +195,19 @@ func TestSQLiteCLIRecoveryRehearsal(t *testing.T) {
 	assertAccess(app, owner, true)
 	assertAccess(app, alice, true)
 	assertAccess(app, bob, false)
+	// A real duplicate-only discovery page writes an import checkpoint
+	// without scheduling any background network access.
+	now := time.Now().UTC()
+	imp := AuthorImport{ID: cliRehearsalImportID, OwnerID: job.OwnerID, Author: job.Author,
+		Title: "SQLite import", State: "running", CreatedAt: now, UpdatedAt: now}
+	if added, err := app.store.createImports([]AuthorImport{imp}); err != nil || len(added) != 1 {
+		t.Fatalf("create import fixture: %v", err)
+	}
+	feed := boosty.FeedResult{Posts: []boosty.FeedPost{{ID: job.PostID, HasAccess: true}}}
+	if next, ids, err := app.store.commitImportPage(imp, feed, 100, false); err != nil || len(ids) != 0 || next.State != "done" {
+		t.Fatalf("duplicate-only SQL import: %+v %v", next, err)
+	}
+	assertImport(app, 1, "", "SQLite import")
 	run(1, "--data-dir", root, "--full-snapshot-dir", filepath.Join(scratch, "busy"))
 	app.Close()
 	t.Log("2/5: SQLite activated, grants enforced, busy offline snapshot refused")
@@ -178,7 +221,12 @@ func TestSQLiteCLIRecoveryRehearsal(t *testing.T) {
 	if err != nil || len(mirrors[job.ID].SharedWith) != 1 {
 		t.Fatal("crash did not leave old JSON mirror", err)
 	}
+	oldImports, err := sqliteShadowReadImports(filepath.Join(root, "imports.json"))
+	if err != nil || oldImports[cliRehearsalImportID].Scanned != 1 || oldImports[cliRehearsalImportID].NextOffset != "" {
+		t.Fatal("crash did not leave old import mirror", err)
+	}
 	app = open(true)
+	assertImport(app, 2, "recovered-checkpoint", "SQLite import")
 	owner = testLogin(t, app, "admin", "strong-password-123")
 	alice = testLogin(t, app, "rehearsalalice", "strong-user-password-123")
 	bob = testLogin(t, app, "rehearsalbob", "strong-user-password-123")
@@ -191,7 +239,7 @@ func TestSQLiteCLIRecoveryRehearsal(t *testing.T) {
 	if _, err := os.Lstat(filepath.Join(root, sqlitePrimaryTransactionName)); !os.IsNotExist(err) {
 		t.Fatal("commit journal not recovered", err)
 	}
-	t.Log("3/5: startup recovered committed ACL revocation after SIGKILL")
+	t.Log("3/5: startup recovered committed ACL and import checkpoint after SIGKILL")
 
 	run(0, "--data-dir", root, "--full-snapshot-dir", rollback)
 	run(1, "--data-dir", root, "--rollback-sqlite-to-json", "--rollback-full-snapshot-dir", full)
@@ -220,9 +268,18 @@ func TestSQLiteCLIRecoveryRehearsal(t *testing.T) {
 		assertAccess(app, alice, false)
 		assertAccess(app, bob, true)
 		testArchiveResponse(t, app, nil, "GET", media, "", 401)
+		if i == 0 {
+			updated := assertImport(app, 2, "recovered-checkpoint", "SQLite import")
+			updated.Title = "JSON import after rollback"
+			if err := app.store.updateImport(updated); err != nil {
+				t.Fatal("JSON import update after rollback", err)
+			}
+		} else {
+			assertImport(app, 2, "recovered-checkpoint", "JSON import after rollback")
+		}
 		app.Close()
 	}
-	t.Log("4/5: interrupted rollback recovered twice, JSON restarted with latest grants")
+	t.Log("4/5: interrupted rollback recovered twice; JSON retained grants and import writes")
 
 	for _, dir := range []string{filepath.Join(original, "full"), full, rollback} {
 		run(0, "--verify-full-snapshot-dir", dir)
