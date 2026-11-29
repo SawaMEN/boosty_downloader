@@ -164,7 +164,7 @@ func probeDASHPeriod(ctx context.Context, ffprobe, path string, duration float64
 			Duration  string `json:"duration"`
 			StartTime string `json:"start_time"`
 		} `json:"streams"`
-		Format  struct {
+		Format struct {
 			Duration string `json:"duration"`
 		} `json:"format"`
 	}
