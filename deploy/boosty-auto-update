@@ -315,6 +315,85 @@ hold_release() {
   held="$release"
 }
 
+# The updater is published/restored last: an interrupted replacement must
+# leave a recovery-capable updater available at its canonical path.
+HOST_TARGETS=(bdy bdy-cert-renew bdy-auto-update)
+
+host_manifest() {
+  local target
+  for target in "${HOST_TARGETS[@]}"; do
+    if [[ -f "$target" && ! -L "$target" && ! -e "$target.absent" && ! -L "$target.absent" ]]; then
+      sha256sum -- "$target" || return 1
+    elif [[ ! -e "$target" && ! -L "$target" && -f "$target.absent" && ! -L "$target.absent" ]]; then
+      [[ "$target" != bdy-auto-update && ! -s "$target.absent" ]] || return 1
+      sha256sum -- "$target.absent" || return 1
+    else
+      return 1
+    fi
+  done
+}
+
+host_snapshot() {
+  local stage="$1/host" target live
+  mkdir -m 0700 "$stage" || return 1
+  for target in "${HOST_TARGETS[@]}"; do
+    live="/usr/local/bin/$target"
+    if [[ -f "$live" && ! -L "$live" ]]; then
+      cp -p -- "$live" "$stage/$target" || return 1
+    elif [[ ! -e "$live" && ! -L "$live" && "$target" != bdy-auto-update ]]; then
+      : > "$stage/$target.absent" || return 1
+    else
+      return 1
+    fi
+  done
+  (cd "$stage" && host_manifest > SHA256SUMS)
+}
+
+runtime_manifest() {
+  # Old pending journals did not contain a host snapshot. Accept their
+  # original manifest, but never ignore a missing snapshot in a new journal.
+  if [[ -e host || -L host ]]; then
+    [[ -d host && ! -L host && -f host/SHA256SUMS && ! -L host/SHA256SUMS ]] || return 1
+    (cd host && host_manifest | cmp -s - SHA256SUMS) || return 1
+    sha256sum "$@" host/SHA256SUMS
+  else
+    sha256sum "$@"
+  fi
+}
+
+restore_host_scripts() {
+  local stage="$1/host" target live
+  [[ -e "$stage" || -L "$stage" ]] || return 0
+  for target in "${HOST_TARGETS[@]}"; do
+    live="/usr/local/bin/$target"
+    if [[ -f "$stage/$target" ]]; then
+      cp -p -- "$stage/$target" "$live.restore-script" &&
+        mv -fT -- "$live.restore-script" "$live" || return 1
+    else
+      rm -f -- "$live" || return 1
+    fi
+    rm -f -- "$live.new" || return 1
+  done
+  sync -f /usr/local/bin
+}
+
+publish_host_scripts() {
+  local pair src target live
+  local -a pairs=('boosty-downloader-manager:bdy' 'boosty-downloader-cert-renew:bdy-cert-renew' 'boosty-auto-update:bdy-auto-update')
+  # Stage every applicable script before replacing any of them.
+  for pair in "${pairs[@]}"; do
+    src="${pair%%:*}"; target="${pair#*:}"; live="/usr/local/bin/$target"
+    if [[ "$target" == bdy-cert-renew && ! -x "$live" ]]; then continue; fi
+    install -m 0755 "$work/source/deploy/$src" "$live.new" || return 1
+  done
+  for pair in "${pairs[@]}"; do
+    target="${pair#*:}"; live="/usr/local/bin/$target"
+    if [[ "$target" == bdy-cert-renew && ! -x "$live" ]]; then continue; fi
+    mv -fT -- "$live.new" "$live" || return 1
+  done
+  sync -f /usr/local/bin
+}
+
 # The journal lives in the root-owned configuration directory, not in DATA.
 # A published journal means that the old runtime is authoritative until commit.
 native_begin() {
@@ -329,7 +408,8 @@ native_begin() {
     fi &&
     printf '%s\n' "$current" > "$stage/previous" &&
     printf '%s\n' "$latest" > "$stage/candidate" &&
-    (cd "$stage" && sha256sum server previous candidate helper* > SHA256SUMS) &&
+    host_snapshot "$stage" &&
+    (cd "$stage" && runtime_manifest server previous candidate helper* > SHA256SUMS) &&
     sync -f "$stage"
   ); then
     rm -rf -- "$stage"
@@ -354,7 +434,7 @@ native_validate() {
     [[ ! -e "$NATIVE_TXN/helper" && -f "$NATIVE_TXN/helper-absent" ]] || return 1
   fi
   # Regenerate the exact expected manifest, rejecting missing or extra entries.
-  (cd "$NATIVE_TXN" && sha256sum server previous candidate helper* | cmp -s - SHA256SUMS)
+  (cd "$NATIVE_TXN" && runtime_manifest server previous candidate helper* | cmp -s - SHA256SUMS)
 }
 
 native_save_previous() {
@@ -399,6 +479,7 @@ recover_native_transaction() {
   old="$(cat "$NATIVE_TXN/previous")" || return 1
   hold_release "$latest" &&
     native_save_previous &&
+    restore_host_scripts "$NATIVE_TXN" &&
     restore_native &&
     native_write_release "$old" &&
     rm -f -- "$BIN.new" /usr/local/bin/boosty-dbcheck.new || return 1
@@ -418,7 +499,8 @@ docker_begin() {
     printf '%s\n' "$image" > "$stage/image" &&
     printf '%s\n' "$current" > "$stage/previous" &&
     printf '%s\n' "$latest" > "$stage/candidate" &&
-    (cd "$stage" && sha256sum project.tar image previous candidate > SHA256SUMS) &&
+    host_snapshot "$stage" &&
+    (cd "$stage" && runtime_manifest project.tar image previous candidate > SHA256SUMS) &&
     sync -f "$stage" &&
     docker tag "$image" boosty-downloader:update-pending
   ); then
@@ -435,7 +517,7 @@ docker_validate() {
   for name in project.tar image previous candidate SHA256SUMS; do
     [[ -f "$DOCKER_TXN/$name" && ! -L "$DOCKER_TXN/$name" ]] || return 1
   done
-  (cd "$DOCKER_TXN" && sha256sum project.tar image previous candidate | cmp -s - SHA256SUMS) || return 1
+  (cd "$DOCKER_TXN" && runtime_manifest project.tar image previous candidate | cmp -s - SHA256SUMS) || return 1
   old="$(cat "$DOCKER_TXN/previous")" || return 1
   candidate="$(cat "$DOCKER_TXN/candidate")" || return 1
   image="$(cat "$DOCKER_TXN/image")" || return 1
@@ -482,6 +564,7 @@ recover_docker_transaction() {
   old="$(cat "$DOCKER_TXN/previous")" || return 1
   hold_release "$latest" &&
     docker_save_previous &&
+    restore_host_scripts "$DOCKER_TXN" &&
     restore_docker &&
     native_write_release "$old" || return 1
   current="$old"
@@ -637,7 +720,7 @@ if [[ "$mode" == native ]];then
      ! mv -fT /usr/local/bin/boosty-dbcheck.new /usr/local/bin/boosty-dbcheck ||
      ! mv -fT "$BIN.new" "$BIN" ||
      ! systemctl restart boosty-downloader.service || ! health ||
-     ! native_write_release "$latest"; then
+     ! publish_host_scripts || ! native_write_release "$latest"; then
     if recover_native_transaction; then
       status rolled_back 'Проверка новой версии не прошла; выполнен откат. Повторная автоустановка пропущена.'
     else
@@ -667,7 +750,7 @@ else
      ! cp "$work/source/deploy/docker/compose.gpu-amd.yaml" "$PROJECT/compose.gpu-amd.yaml" ||
      ! cp "$work/source/deploy/docker/compose.gpu-nvidia.yaml" "$PROJECT/compose.gpu-nvidia.yaml" ||
      ! compose build || ! compose up -d --no-build --force-recreate || ! health ||
-     ! native_write_release "$latest"; then
+     ! publish_host_scripts || ! native_write_release "$latest"; then
     if recover_docker_transaction; then
       status rolled_back 'Docker-обновление не прошло проверку; восстановлен предыдущий образ. Повторная автоустановка пропущена.'
     else
@@ -681,16 +764,6 @@ else
   fi
 fi
 current="$latest"
-# Atomic replacement keeps a running updater on its old inode.
-for pair in 'boosty-downloader-manager:bdy' 'boosty-auto-update:bdy-auto-update' 'boosty-downloader-cert-renew:bdy-cert-renew'; do
-  src="${pair%%:*}"; target="${pair#*:}"
-  if [[ "$target" == bdy-cert-renew && ! -x "/usr/local/bin/$target" ]]; then continue; fi
-  if ! install -m 0755 "$work/source/deploy/$src" "/usr/local/bin/$target.new" ||
-     ! mv -f "/usr/local/bin/$target.new" "/usr/local/bin/$target"; then
-    status failed 'Сервер обновлён, но управляющие скрипты не заменены; повторите установщик.'
-    exit 1
-  fi
-done
 
 if release_is_held; then
   rm -f -- "$HELD_RELEASE"

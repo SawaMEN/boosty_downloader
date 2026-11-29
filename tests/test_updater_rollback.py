@@ -62,7 +62,8 @@ case "$1" in
          for script in boosty-downloader-manager boosty-downloader-cert-renew; do
              printf '#!/bin/sh\nexit 0\n' > "${@: -1}/deploy/$script"
          done
-         cp "$FIXTURE/tools/bdy-auto-update" "${@: -1}/deploy/boosty-auto-update" ;;
+         cp "$FIXTURE/tools/bdy-auto-update" "${@: -1}/deploy/boosty-auto-update"
+         printf '\\n# fixture candidate\\n' >> "${@: -1}/deploy/boosty-auto-update" ;;
   -C) cat "$FIXTURE/release/sha" ;;
   *) exit 2 ;;
 esac
@@ -154,9 +155,11 @@ case "$1" in
          for file in Dockerfile compose.yaml compose.gpu-amd.yaml compose.gpu-nvidia.yaml; do
              printf 'candidate\n' > "$target/deploy/docker/$file"
          done
-         for script in boosty-downloader-manager boosty-auto-update boosty-downloader-cert-renew; do
+         for script in boosty-downloader-manager boosty-downloader-cert-renew; do
              printf '#!/bin/sh\nexit 0\n' > "$target/deploy/$script"
-         done ;;
+         done
+         cp "$FIXTURE/tools/bdy-auto-update" "$target/deploy/boosty-auto-update"
+         printf '\\n# fixture candidate\\n' >> "$target/deploy/boosty-auto-update" ;;
   -C) cat "$FIXTURE/release/sha" ;;
   *) exit 2 ;;
 esac
@@ -272,6 +275,83 @@ esac
         self.assertEqual((result["state"], result["installed"]), ("rolled_back", self.initial))
         self.assertEqual((project / "compose.yaml").read_text(), "original compose\n")
         self.assertEqual(self.run_updater()["state"], "held")
+
+
+    def seed_host_scripts(self):
+        self.stub("bdy", "echo previous-manager")
+        self.stub("bdy-cert-renew", "echo previous-cert-renew")
+        return {name: (self.tools / name).read_bytes()
+                for name in ("bdy", "bdy-cert-renew", "bdy-auto-update")}
+
+    def assert_host_scripts(self, before):
+        for name, content in before.items():
+            self.assertEqual((self.tools / name).read_bytes(), content, name)
+            self.assertFalse((self.tools / (name + ".new")).exists(), name)
+
+    def test_host_script_publication_failure_restores_native(self):
+        before = self.seed_host_scripts()
+        candidate = self.publish("b", b"candidate\n")
+        self.stub("mv", """
+for arg in "$@"; do
+    if [[ "$arg" == "$FIXTURE/tools/bdy-cert-renew.new" ]]; then exit 1; fi
+done
+exec /usr/bin/mv "$@"
+""")
+        result = self.run_updater(code=1)
+        self.assertEqual((result["state"], result["installed"], result["latest"]),
+                         ("rolled_back", self.initial, candidate))
+        self.assertEqual(self.server.read_text(), "original\n")
+        self.assert_host_scripts(before)
+
+    def test_host_script_sigkill_after_updater_replacement_recovers_native(self):
+        before = self.seed_host_scripts()
+        self.publish("b", b"candidate\n")
+        self.crash_after_native_rename("tools/bdy-auto-update.new")
+        self.assertNotEqual(self.updater.read_bytes(), before["bdy-auto-update"])
+        self.assertEqual(self.server.read_text(), "candidate\n")
+        (self.release / "SHA256SUMS").unlink()
+        self.assertEqual(self.run_updater("--check")["state"], "rolled_back")
+        self.assertEqual(self.server.read_text(), "original\n")
+        self.assert_host_scripts(before)
+
+    def test_host_script_sigkill_recovers_docker(self):
+        project = self.setup_docker_fixture()
+        before = self.seed_host_scripts()
+        self.publish("b", b"candidate\n")
+        self.crash_after_native_rename("tools/bdy.new")
+        self.assertNotEqual((self.tools / "bdy").read_bytes(), before["bdy"])
+        self.assertEqual(self.run_updater("--check")["state"], "rolled_back")
+        self.assertEqual((project / "compose.yaml").read_text(), "original compose\n")
+        self.assert_host_scripts(before)
+
+    def test_corrupt_host_snapshot_blocks_runtime_recovery(self):
+        before = self.seed_host_scripts()
+        self.publish("b", b"candidate\n")
+        self.crash_after_native_rename("tools/bdy.new")
+        journal = self.etc / "native-update-pending"
+        (journal / "host/bdy").write_bytes(b"corrupt")
+        self.assertEqual(self.run_updater("--check", code=1)["state"], "failed")
+        self.assertTrue(journal.exists())
+        self.assertEqual(self.server.read_text(), "candidate\n")
+        self.assertEqual(self.updater.read_bytes(), before["bdy-auto-update"])
+
+    def test_absent_manager_restored_as_absent(self):
+        self.assertFalse((self.tools / "bdy").exists())
+        self.publish("b", b"candidate\n")
+        self.crash_after_native_rename("tools/bdy.new")
+        self.assertTrue((self.tools / "bdy").exists())
+        self.assertEqual(self.run_updater("--check")["state"], "rolled_back")
+        self.assertFalse((self.tools / "bdy").exists())
+        self.assertFalse((self.tools / "bdy-cert-renew").exists())
+
+    def test_host_scripts_success_and_optional_renewal(self):
+        before = self.seed_host_scripts()
+        self.publish("b", b"candidate\n")
+        self.assertEqual(self.run_updater()["state"], "updated")
+        for name, content in before.items():
+            self.assertNotEqual((self.tools / name).read_bytes(), content, name)
+            self.assertFalse((self.tools / (name + ".new")).exists())
+        self.assertFalse((self.etc / "native-update-pending").exists())
 
     def test_native_staging_failure_preserves_existing_rollback(self):
         release = self.publish("b", b"first release\n")
