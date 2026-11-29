@@ -54,7 +54,7 @@ class UpdaterRollbackTest(unittest.TestCase):
         self.archived.write_bytes(b"retained user media")
 
         self.stub("systemctl", "exit 0")
-        self.stub("uname", "echo x86_64")
+        self.stub("uname", 'case "$1" in -s) echo Linux ;; -m) echo x86_64 ;; *) exit 2 ;; esac')
         self.stub("sleep", "exit 0")
         self.stub("git", """
 case "$1" in

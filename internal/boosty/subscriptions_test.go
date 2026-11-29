@@ -77,3 +77,91 @@ func TestSubscriptionsRequiresAccount(t *testing.T) {
 		t.Fatal("unauthorized subscriptions")
 	}
 }
+
+func TestSubscriptionsRejectMalformedInitialPage(t *testing.T) {
+	for _, body := range []string{"{}", "{\"data\":null}", "{\"data\":[],\"total\":-1}", "{\"data\":[],\"offset\":100}"} {
+		t.Run(body, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				_, _ = w.Write([]byte(body))
+			}))
+			defer server.Close()
+			c := New(Tokens{AccessToken: "test"}, nil)
+			c.api, c.apiBase = server.Client(), server.URL
+			if _, err := c.Subscriptions(context.Background()); err == nil {
+				t.Fatal("invalid initial page accepted")
+			}
+		})
+	}
+}
+
+func TestSubscriptionsReportsShortPageBeforeTotal(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"data":[{"blog":{"blogUrl":"author"}}],"total":3,"offset":0}`))
+	}))
+	defer server.Close()
+	c := New(Tokens{AccessToken: "test"}, nil)
+	c.api, c.apiBase = server.Client(), server.URL
+	result, err := c.Subscriptions(context.Background())
+	if err != nil || !result.Partial || result.Total != 3 || len(result.Authors) != 1 {
+		t.Fatalf("short page not reported: %+v, %v", result, err)
+	}
+}
+
+func TestSubscriptionsRejectsRepeatedContentWithAdvancingOffset(t *testing.T) {
+	requests := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests++
+		offset, _ := strconv.Atoi(r.URL.Query().Get("offset"))
+		list := make([]map[string]any, 100)
+		for i := range list {
+			// Reverse the order on the second page: it is still a repeat.
+			index := i
+			if offset != 0 {
+				index = 99 - i
+			}
+			list[i] = map[string]any{"blog": map[string]any{"blogUrl": fmt.Sprintf("author%03d", index)}}
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": list, "total": 200, "offset": offset})
+	}))
+	defer server.Close()
+	c := New(Tokens{AccessToken: "test"}, nil)
+	c.api, c.apiBase = server.Client(), server.URL
+	result, err := c.Subscriptions(context.Background())
+	if err != nil || !result.Partial || requests != 2 || len(result.Authors) != 100 {
+		t.Fatalf("repeated page accepted: %+v, %v, requests=%d", result, err, requests)
+	}
+}
+
+func TestSubscriptionsContinuationIntegrity(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		last map[string]any
+		want int
+	}{
+		{name: "missing offset", last: map[string]any{"data": []any{}, "total": 101}, want: 100},
+		{name: "missing array", last: map[string]any{"offset": 100, "total": 101}, want: 100},
+		{name: "changed total", last: map[string]any{"offset": 100, "total": 100, "data": []any{}}, want: 100},
+		{name: "short final page", last: map[string]any{"offset": 100, "total": 101, "data": []any{}}, want: 100},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Query().Get("offset") == "0" {
+					list := make([]map[string]any, 100)
+					for i := range list {
+						list[i] = map[string]any{"blog": map[string]any{"blogUrl": fmt.Sprintf("author%03d", i)}}
+					}
+					_ = json.NewEncoder(w).Encode(map[string]any{"data": list, "total": 101, "offset": 0})
+					return
+				}
+				_ = json.NewEncoder(w).Encode(tc.last)
+			}))
+			defer server.Close()
+			c := New(Tokens{AccessToken: "test"}, nil)
+			c.api, c.apiBase = server.Client(), server.URL
+			result, err := c.Subscriptions(context.Background())
+			if err != nil || !result.Partial || len(result.Authors) != tc.want {
+				t.Fatalf("invalid continuation accepted: %+v, %v", result, err)
+			}
+		})
+	}
+}

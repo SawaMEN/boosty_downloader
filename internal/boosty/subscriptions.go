@@ -42,6 +42,7 @@ func (c *Client) Subscriptions(ctx context.Context) (SubscriptionList, error) {
 	found := map[string]SubscriptionAuthor{}
 	expected := 0
 	partial := false
+	seenPages := make(map[string]bool)
 	for page := 0; page < subscriptionsMaxPages; page++ {
 		offset := page * subscriptionsPageSize
 		route := "/v1/user/subscriptions?limit=" + strconv.Itoa(subscriptionsPageSize) + "&with_follow=true&offset=" + strconv.Itoa(offset)
@@ -60,9 +61,9 @@ func (c *Client) Subscriptions(ctx context.Context) (SubscriptionList, error) {
 				IsSuspended bool  `json:"isSuspended"`
 				IsPause     bool  `json:"isPause"`
 			} `json:"data"`
-			Total  int `json:"total"`
-			Limit  int `json:"limit"`
-			Offset int `json:"offset"`
+			Total  *int `json:"total"`
+			Limit  int  `json:"limit"`
+			Offset *int `json:"offset"`
 		}
 		if err := c.doJSON(ctx, route, &result); err != nil {
 			if page > 0 {
@@ -70,13 +71,51 @@ func (c *Client) Subscriptions(ctx context.Context) (SubscriptionList, error) {
 			}
 			return SubscriptionList{}, err
 		}
-		if page == 0 {
-			expected = result.Total
-		} else if result.Offset != offset {
-			// Some API versions ignore offset. Never present repeated first-page
-			// results as a complete list.
+		if result.Data == nil || (result.Total != nil && *result.Total < 0) {
+			if page == 0 {
+				return SubscriptionList{}, errors.New("Boosty не вернул корректный список подписок")
+			}
 			partial = true
 			break
+		}
+		if page == 0 {
+			if result.Offset != nil && *result.Offset != 0 {
+				return SubscriptionList{}, errors.New("Boosty вернул неверное начало списка подписок")
+			}
+			if result.Total != nil {
+				expected = *result.Total
+			}
+		} else if result.Offset == nil || *result.Offset != offset {
+			// An omitted or ignored continuation offset cannot prove progress.
+			partial = true
+			break
+		}
+		if result.Total != nil && *result.Total != expected {
+			// The collection may have changed between requests.
+			partial = true
+		}
+		if result.Total != nil && *result.Total < offset+len(result.Data) {
+			partial = true
+		}
+		if len(result.Data) > subscriptionsPageSize {
+			partial = true
+			break
+		}
+		// A server can echo the requested offset while repeating old entries.
+		// Compare ordered blog identifiers, including filtered subscriptions.
+		// A repeated page is unsafe to treat as a complete new page.
+		if len(result.Data) != 0 {
+			blogs := make([]string, 0, len(result.Data))
+			for _, item := range result.Data {
+				blogs = append(blogs, item.Blog.BlogURL)
+			}
+			sort.Strings(blogs)
+			key, _ := json.Marshal(blogs)
+			if seenPages[string(key)] {
+				partial = true
+				break
+			}
+			seenPages[string(key)] = true
 		}
 		for _, item := range result.Data {
 			slug := item.Blog.BlogURL
@@ -118,7 +157,15 @@ func (c *Client) Subscriptions(ctx context.Context) (SubscriptionList, error) {
 				Paid: price > 0, Paused: item.IsPause,
 			}
 		}
-		if len(result.Data) < subscriptionsPageSize || (result.Total > 0 && offset+len(result.Data) >= result.Total) {
+		if len(result.Data) < subscriptionsPageSize {
+			// Advancing by the requested page size after a short page would
+			// skip entries. Preserve the prefix but report incompleteness.
+			if expected > offset+len(result.Data) || (result.Total != nil && *result.Total > offset+len(result.Data)) {
+				partial = true
+			}
+			break
+		}
+		if result.Total != nil && offset+len(result.Data) >= *result.Total {
 			break
 		}
 		if page == subscriptionsMaxPages-1 {
