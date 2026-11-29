@@ -20,15 +20,6 @@ LATEST_RELEASE="$ETC/update-latest-release"
 [[ -d "$DATA" && -f "$ETC/mode" && -f "$ETC/environment" ]] || { echo 'Boosty Downloader is not installed.' >&2; exit 1; }
 command -v flock >/dev/null || { echo 'flock is required.' >&2; exit 1; }
 command -v python3 >/dev/null || { echo 'python3 is required.' >&2; exit 1; }
-if [[ ${1:-} != --enable-web ]]; then
-  mkdir -p /run/lock
-  exec 9>/run/lock/boosty-downloader-maintenance.lock
-  if [[ $# == 0 ]]; then
-    flock -w 120 9
-  else
-    flock -n 9
-  fi || { echo 'Установка или обновление уже выполняется.' >&2; exit 1; }
-fi
 
 # Keep one host timer with a 30-second cadence. The release check below
 # enforces the saved interval, so changes take effect without reloading units.
@@ -103,6 +94,56 @@ case "${1:-}" in
   *) echo 'Use: bdy-auto-update [--check|--force|--apply|--rollback|--enable-web]' >&2; exit 2 ;;
 esac
 
+read_update_policy() {
+  read -r channel seconds apply < <(python3 - "$DATA/accounts.json" <<'PY_POLICY'
+import json, os, stat, sys
+
+policy = {}
+try:
+    fd = os.open(sys.argv[1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, encoding='utf-8') as f:
+        if stat.S_ISREG(os.fstat(f.fileno()).st_mode):
+            account = json.load(f)
+            if isinstance(account, dict) and isinstance(account.get('autoUpdatePolicy'), dict):
+                policy = account['autoUpdatePolicy']
+except (OSError, ValueError, RecursionError):
+    pass
+
+seconds = policy.get('checkSeconds')
+if type(seconds) is not int or not 30 <= seconds <= 86400 or seconds % 30:
+    hours = policy.get('checkHours')
+    seconds = hours * 3600 if type(hours) is int and 1 <= hours <= 24 else 86400
+print('dev', seconds, int(policy.get('autoApply') is True))
+PY_POLICY
+)
+}
+
+schedule_due() {
+  local last
+  now="$(date +%s)"
+  last="$(cat "$ETC/update-last-check" 2>/dev/null || echo 0)"
+  [[ "$last" =~ ^(0|[1-9][0-9]{0,11})$ ]] || last=0
+  # Use timer slots to tolerate systemd jitter and handle a backwards clock adjustment.
+  (( now < last || now/30 - last/30 >= seconds/30 ))
+}
+
+# A timer tick that has no work should leave maintenance commands alone.
+# Web requests and timer or watcher migrations still take the normal lock.
+if [[ $# == 0 && ! -e "$REQUEST" && ! -L "$REQUEST" &&
+      -f "$BRIDGE" && -f "/etc/systemd/system/$PATH_UNIT" ]] &&
+   grep -Fxq "$TIMER_SCHEDULE" "$TIMER_FILE" 2>/dev/null; then
+  read_update_policy
+  schedule_due || exit 0
+fi
+
+mkdir -p /run/lock
+exec 9>/run/lock/boosty-downloader-maintenance.lock
+if [[ $# == 0 ]]; then
+  flock -w 120 9
+else
+  flock -n 9
+fi || { echo 'Установка или обновление уже выполняется.' >&2; exit 1; }
+
 # Upgrade also covers installations running the previous hourly systemd timer.
 if ! grep -Fxq "$TIMER_SCHEDULE" "$TIMER_FILE" 2>/dev/null; then
   configure_update_timer || echo 'Не удалось обновить таймер проверки обновлений.' >&2
@@ -137,27 +178,7 @@ PY
   fi
 fi
 
-read -r channel seconds apply < <(python3 - "$DATA/accounts.json" <<'PY_POLICY'
-import json, os, stat, sys
-
-policy = {}
-try:
-    fd = os.open(sys.argv[1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-    with os.fdopen(fd, encoding='utf-8') as f:
-        if stat.S_ISREG(os.fstat(f.fileno()).st_mode):
-            account = json.load(f)
-            if isinstance(account, dict) and isinstance(account.get('autoUpdatePolicy'), dict):
-                policy = account['autoUpdatePolicy']
-except (OSError, ValueError, RecursionError):
-    pass
-
-seconds = policy.get('checkSeconds')
-if type(seconds) is not int or not 30 <= seconds <= 86400 or seconds % 30:
-    hours = policy.get('checkHours')
-    seconds = hours * 3600 if type(hours) is int and 1 <= hours <= 24 else 86400
-print('dev', seconds, int(policy.get('autoApply') is True))
-PY_POLICY
-)
+read_update_policy
 
 mode="$(cat "$ETC/mode")"
 current="$(cat "$ETC/installed-release" 2>/dev/null || true)"
@@ -298,12 +319,11 @@ if ((rollback)); then
   exit 0
 fi
 
-now="$(date +%s)"
-last="$(cat "$ETC/update-last-check" 2>/dev/null || echo 0)"
-[[ "$last" =~ ^(0|[1-9][0-9]{0,11})$ ]] || last=0
-# Compare timer slots so scheduler jitter does not turn a 30-second check
-# into a minute-long wait. A backwards clock adjustment starts a new cycle.
-if (( !force && now >= last && now/30 - last/30 < seconds/30 )); then exit 0; fi
+if ((force)); then
+  now="$(date +%s)"
+elif ! schedule_due; then
+  exit 0
+fi
 printf '%s\n' "$now" > "$ETC/update-last-check"
 operation_pending=1
 if [[ -n "$web_run" ]]; then status checking 'Проверяем опубликованную сборку dev.'; fi
