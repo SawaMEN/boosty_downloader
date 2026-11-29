@@ -361,6 +361,7 @@ const updateStates = {
   checking: ['Проверяем обновления', ''],
   up_to_date: ['Установлена последняя версия', 'done'],
   available: ['Доступно обновление', 'queued'],
+  held: ['Автоустановка пропущена после отката', 'queued'],
   applying: ['Устанавливаем обновление', 'queued'],
   updated: ['Обновление установлено', 'done'],
   rolling_back: ['Возвращаем предыдущую версию', 'queued'],
@@ -412,7 +413,7 @@ function loadAdminUpdates() {
       const canAct = webActions && !active && !updateCommandPending;
 
       const notice = $('updateNotice');
-      notice.hidden = !available;
+      notice.hidden = !available || current.autoApplyHeld || current.state === 'rolled_back';
       notice.disabled = !canAct;
       $('adminUpdateApply').hidden = !available;
       $('adminUpdateRollback').hidden = !current.rollbackAvailable;

@@ -57,6 +57,7 @@ type updateStatus struct {
 	Latest            string `json:"latest"`
 	Installed         string `json:"installed"`
 	AutoApply         bool   `json:"autoApply"`
+	AutoApplyHeld     bool   `json:"autoApplyHeld,omitempty"`
 	RunID             string `json:"runId,omitempty"`
 	RollbackAvailable bool   `json:"rollbackAvailable"`
 }

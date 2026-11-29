@@ -15,6 +15,7 @@ TIMER=boosty-downloader-update.timer
 TIMER_FILE="/etc/systemd/system/$TIMER"
 TIMER_SCHEDULE="OnCalendar=*-*-* *:*:00,30"
 LATEST_RELEASE="$ETC/update-latest-release"
+HELD_RELEASE="$ETC/update-held-release"
 
 [[ ${EUID:-$(id -u)} -eq 0 ]] || { echo 'Updater requires root.' >&2; exit 1; }
 [[ -d "$DATA" && -f "$ETC/mode" && -f "$ETC/environment" ]] || { echo 'Boosty Downloader is not installed.' >&2; exit 1; }
@@ -183,19 +184,26 @@ read_update_policy
 mode="$(cat "$ETC/mode")"
 current="$(cat "$ETC/installed-release" 2>/dev/null || true)"
 latest="$(cat "$LATEST_RELEASE" 2>/dev/null || true)"
+held="$(cat "$HELD_RELEASE" 2>/dev/null || true)"
 [[ "$latest" =~ ^dev-[a-f0-9]{40}$ ]] || latest=''
 [[ "$current" =~ ^(v[0-9]+\.[0-9]+\.[0-9]+([-+][A-Za-z0-9.-]+)?|edge-[a-f0-9]{12}|dev-[a-f0-9]{40})$ ]] || current='unknown'
 if [[ -n "$latest" && "$current" == "edge-${latest:4:12}" ]]; then latest="$current"; fi
 work=''
 operation_pending=0
 
+release_is_held() {
+  [[ "$latest" =~ ^dev-[a-f0-9]{40}$ ]] &&
+    [[ "$held" == "$latest" || "$held" == "edge-${latest:4:12}" ]]
+}
+
 status() {
-  local state="$1" message="$2" can_rollback=0
+  local state="$1" message="$2" can_rollback=0 held_candidate=0
   if [[ "$mode" == native && -s "$BIN.prev" ]] ||
      { [[ "$mode" == docker && -d "$PROJECT.prev" ]] && docker image inspect boosty-downloader:rollback >/dev/null 2>&1; }; then
     can_rollback=1
   fi
-  BD_RUN="$web_run" BD_ROLLBACK="$can_rollback" BD_STATE="$state" BD_DETAIL="$message" BD_CHANNEL="$channel" BD_LATEST="$latest" BD_INSTALLED="$current" BD_APPLY="$apply" \
+  if release_is_held; then held_candidate=1; fi
+  BD_HELD="$held_candidate" BD_RUN="$web_run" BD_ROLLBACK="$can_rollback" BD_STATE="$state" BD_DETAIL="$message" BD_CHANNEL="$channel" BD_LATEST="$latest" BD_INSTALLED="$current" BD_APPLY="$apply" \
     python3 - "$STATUS" <<'PY' || return 1
 import datetime,json,os,sys,tempfile
 path=sys.argv[1]
@@ -203,7 +211,8 @@ data={'checkedAt':datetime.datetime.now(datetime.timezone.utc).isoformat(),
       'state':os.environ['BD_STATE'],'detail':os.environ['BD_DETAIL'],
       'channel':os.environ['BD_CHANNEL'],'latest':os.environ['BD_LATEST'],
       'installed':os.environ['BD_INSTALLED'],'autoApply':os.environ['BD_APPLY']=='1',
-      'runId':os.environ['BD_RUN'],'rollbackAvailable':os.environ['BD_ROLLBACK']=='1'}
+      'runId':os.environ['BD_RUN'],'rollbackAvailable':os.environ['BD_ROLLBACK']=='1',
+      'autoApplyHeld':os.environ['BD_HELD']=='1'}
 fd,tmp=tempfile.mkstemp(prefix='.update-status-',dir=os.path.dirname(path))
 try:
     with os.fdopen(fd,'w',encoding='utf-8') as f:
@@ -270,8 +279,8 @@ restore_native() {
   [[ -s "$BIN.prev" ]] || return 1
   local backup="$BIN.failed.$(date +%s)"
   cp -p "$BIN" "$backup" 2>/dev/null || true
-  cp -p "$BIN.prev" "$BIN.rollback"
-  mv -f "$BIN.rollback" "$BIN"
+  cp -p "$BIN.prev" "$BIN.rollback" || return 1
+  mv -f "$BIN.rollback" "$BIN" || return 1
   if [[ -s /usr/local/bin/boosty-dbcheck.prev ]]; then
     install -m 0755 /usr/local/bin/boosty-dbcheck.prev /usr/local/bin/boosty-dbcheck.new || return 1
     mv -f /usr/local/bin/boosty-dbcheck.new /usr/local/bin/boosty-dbcheck || return 1
@@ -284,9 +293,9 @@ restore_docker() {
   [[ -d "$PROJECT.prev" ]] || return 1
   command -v docker >/dev/null || return 1
   docker image inspect boosty-downloader:rollback >/dev/null || return 1
-  rm -rf -- "$PROJECT"
-  cp -a "$PROJECT.prev" "$PROJECT"
-  docker tag boosty-downloader:rollback boosty-downloader:local
+  rm -rf -- "$PROJECT" || return 1
+  cp -a "$PROJECT.prev" "$PROJECT" || return 1
+  docker tag boosty-downloader:rollback boosty-downloader:local || return 1
   compose up -d --force-recreate || return 1
   health
 }
@@ -303,9 +312,31 @@ remember_previous_release() {
   mv -f "$ETC/installed-release.prev.tmp" "$ETC/installed-release.prev"
 }
 
+hold_release() {
+  local release="$1"
+  [[ "$release" =~ ^(dev-[a-f0-9]{40}|edge-[a-f0-9]{12})$ ]] || return 0
+  printf '%s\n' "$release" > "$HELD_RELEASE.tmp" &&
+    mv -fT -- "$HELD_RELEASE.tmp" "$HELD_RELEASE" || return 1
+  held="$release"
+}
+
+rollback_failed_update() {
+  local restore="$1" restored="$2" failed="$3" hold_saved=1
+  hold_release "$latest" || hold_saved=0
+  if ! "$restore"; then
+    status failed "$failed"
+  elif ((!hold_saved)); then
+    status failed 'Предыдущая версия восстановлена, но запрет повторной автоустановки не сохранён.'
+  else
+    status rolled_back "$restored Повторная автоустановка пропущена."
+  fi
+}
+
 if ((rollback)); then
   operation_pending=1
   status rolling_back 'Восстанавливаем предыдущую версию.'
+  # Once an administrator requests rollback, scheduled runs must not undo it.
+  hold_release "$current" || { status failed 'Не удалось сохранить запрет автоустановки. Откат не начат.'; exit 1; }
   if [[ "$mode" == native ]];then restore_native || { status failed 'Откат native не прошёл проверку.'; exit 1; }
   else restore_docker || { status failed 'Откат Docker не прошёл проверку.'; exit 1; }
   fi
@@ -351,6 +382,10 @@ mv -fT -- "$LATEST_RELEASE.tmp" "$LATEST_RELEASE"
 if [[ "$latest" == "$current" || "$current" == "edge-${build_sha:0:12}" ]]; then
   latest="$current"
   status up_to_date 'Установлена последняя выбранная версия.'
+  exit 0
+fi
+if ((!apply_override)) && release_is_held; then
+  status held 'После отката эта сборка доступна для ручной установки. Автоустановка возобновится для другой сборки.'
   exit 0
 fi
 if ((check_only || (!apply && !apply_override))); then
@@ -415,7 +450,9 @@ if [[ "$mode" == native ]];then
   mv -f /usr/local/bin/boosty-dbcheck.new /usr/local/bin/boosty-dbcheck
   mv -f "$BIN.new" "$BIN"
   if ! systemctl restart boosty-downloader.service || ! health; then
-    if restore_native;then status rolled_back 'Проверка новой версии не прошла; выполнен откат.';else status failed 'Новая версия не запустилась, автоматический откат не удался.';fi
+    rollback_failed_update restore_native \
+      'Проверка новой версии не прошла; выполнен откат.' \
+      'Новая версия не запустилась, автоматический откат не удался.'
     exit 1
   fi
 else
@@ -436,7 +473,9 @@ else
      ! cp "$work/source/deploy/docker/compose.gpu-amd.yaml" "$PROJECT/compose.gpu-amd.yaml" ||
      ! cp "$work/source/deploy/docker/compose.gpu-nvidia.yaml" "$PROJECT/compose.gpu-nvidia.yaml" ||
      ! compose build || ! compose up -d --force-recreate || ! health; then
-    if restore_docker; then status rolled_back 'Docker-обновление не прошло проверку; восстановлен предыдущий образ.'; else status failed 'Не удалось обновить Docker или выполнить откат.'; fi
+    rollback_failed_update restore_docker \
+      'Docker-обновление не прошло проверку; восстановлен предыдущий образ.' \
+      'Не удалось обновить Docker или выполнить откат.'
     exit 1
   fi
 fi
@@ -455,4 +494,8 @@ for pair in 'boosty-downloader-manager:bdy' 'boosty-auto-update:bdy-auto-update'
   fi
 done
 
+if release_is_held; then
+  rm -f -- "$HELD_RELEASE"
+  held=''
+fi
 status updated 'Обновление применено, новая версия отвечает на /healthz.'
