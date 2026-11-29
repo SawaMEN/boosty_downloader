@@ -1,6 +1,10 @@
 package server
 
-import "strings"
+import (
+	"slices"
+	"strings"
+	"time"
+)
 
 type catalogFilter struct {
 	viewer, scope, query, author, status string
@@ -52,14 +56,11 @@ func (f catalogFilter) item(job Job) (catalogItem, bool) {
 	return catalogItem{Job: job, OwnerName: owner}, true
 }
 
-// JSON-only shallow selection. The map and any borrowed references stay
-// under Storage.mu throughout scanning/ranking. Only detached result rows
-// leave this method; neither callbacks nor account locks run here.
-// SQL-primary and deep pages deliberately retain the existing read path.
+// JSON-only selection. The map and borrowed references stay under
+// Storage.mu throughout scanning/ranking. Only detached result rows leave
+// this method; neither callbacks nor account locks run here. SQL-primary
+// retains the existing guarded read path.
 func (s *Storage) catalogJSONPage(filter catalogFilter, selection *catalogSelection) (catalogPage, bool) {
-	if selection.limit == 0 {
-		return catalogPage{}, false
-	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.primary != nil {
@@ -67,6 +68,9 @@ func (s *Storage) catalogJSONPage(filter catalogFilter, selection *catalogSelect
 	}
 	if s.primaryFatal != nil {
 		return selection.result(), true
+	}
+	if selection.limit == 0 {
+		return compactCatalogPage(s.jobs, filter, selection), true
 	}
 	for _, job := range s.jobs {
 		if item, ok := filter.item(*job); ok {
@@ -81,4 +85,69 @@ func (s *Storage) catalogJSONPage(filter catalogFilter, selection *catalogSelect
 	clear(selection.rank.values)
 	selection.rank.values = nil
 	return page, true
+}
+
+// Deep JSON pages need a full ranking, but not a full clone of every Job
+// and its grants. Keep only compact keys and borrowed pointers, then clone
+// the selected rows. The caller holds Storage.mu until the result is detached.
+type compactCatalogRank struct {
+	job  *Job
+	text string
+	date time.Time
+}
+
+func compactCatalogPage(jobs map[string]*Job, filter catalogFilter, selection *catalogSelection) catalogPage {
+	// Avoid allocating a large ranking for requests beyond the entire map.
+	start := (selection.page - 1) * selection.perPage
+	var ranks []compactCatalogRank
+	for _, job := range jobs {
+		if _, ok := filter.item(*job); !ok {
+			continue
+		}
+		selection.total++
+		if start >= len(jobs) {
+			continue
+		}
+		rank := compactCatalogRank{job: job}
+		switch selection.orderBy {
+		case "title":
+			rank.text = strings.ToLower(job.Title)
+		case "author":
+			rank.text = strings.ToLower(job.Author)
+		case "created":
+			rank.date = job.CreatedAt
+		default:
+			rank.date = catalogDate(*job)
+		}
+		ranks = append(ranks, rank)
+	}
+	page := catalogPage{
+		Items: make([]catalogItem, 0), Total: selection.total,
+		Page: selection.page, PerPage: selection.perPage,
+		Pages: (selection.total + selection.perPage - 1) / selection.perPage,
+	}
+	if start >= len(ranks) {
+		return page
+	}
+	slices.SortFunc(ranks, func(a, b compactCatalogRank) int {
+		if catalogKeyBefore(selection.rank.text, selection.rank.asc, a.text, b.text, a.date, b.date, a.job.ID, b.job.ID) {
+			return -1
+		}
+		if catalogKeyBefore(selection.rank.text, selection.rank.asc, b.text, a.text, b.date, a.date, b.job.ID, a.job.ID) {
+			return 1
+		}
+		return 0
+	})
+	end := min(start+selection.perPage, len(ranks))
+	page.Items = make([]catalogItem, 0, end-start)
+	for _, rank := range ranks[start:end] {
+		// Apply the same redaction before copying reference fields. No
+		// mutable references from the authoritative map leave the lock.
+		item, ok := filter.item(*rank.job)
+		if ok {
+			item.Job = cloneStorageJob(item.Job)
+			page.Items = append(page.Items, item)
+		}
+	}
+	return page
 }

@@ -74,8 +74,8 @@ func TestCatalogJSONPageParityAndDetachedResults(t *testing.T) {
 			}
 		}
 	}
-	if _, ok := s.catalogJSONPage(catalogFilter{}, newCatalogSelection(1000, 20, "title", "asc")); ok {
-		t.Fatal("deep page should use detached fallback")
+	if got, ok := s.catalogJSONPage(catalogFilter{viewer: "viewer", scope: "mine"}, newCatalogSelection(1000, 20, "title", "asc")); !ok || len(got.Items) != 0 || got.Total == 0 {
+		t.Fatal("deep empty page lost its exact total")
 	}
 }
 
@@ -100,5 +100,62 @@ func BenchmarkCatalogJSONPage(b *testing.B) {
 				}
 			})
 		}
+	}
+}
+
+func TestCompactCatalogDeepPageParity(t *testing.T) {
+	s := jsonCatalogFixture(16000)
+	for _, scope := range []string{"mine", "shared"} {
+		for _, order := range []string{"updated", "created", "title", "author"} {
+			for _, direction := range []string{"asc", "desc"} {
+				for _, page := range []int{206, 1000000} {
+					filter := catalogFilter{viewer: "viewer", scope: scope, ownerNames: map[string]string{"other": "Other"}}
+					var input []catalogItem
+					for _, job := range s.all() {
+						if item, ok := filter.item(job); ok {
+							input = append(input, item)
+						}
+					}
+					want := referenceCatalogPage(input, page, 20, order, direction)
+					got, ok := s.catalogJSONPage(filter, newCatalogSelection(page, 20, order, direction))
+					if !ok || !reflect.DeepEqual(got, want) {
+						t.Fatalf("deep page differs: %s %s %s %d", scope, order, direction, page)
+					}
+					for _, item := range got.Items {
+						if scope == "shared" && (item.OwnerID != "" || item.SharedWith != nil || item.Subscription != nil || item.Error != "") {
+							t.Fatal("private metadata leaked")
+						}
+						if len(item.SharedWith) > 0 {
+							item.SharedWith[0] = "changed"
+							if s.jobs[item.ID].SharedWith[0] == "changed" {
+								t.Fatal("deep page aliases storage")
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
+func BenchmarkCatalogJSONPageDeep(b *testing.B) {
+	s := jsonCatalogFixture(100000)
+	filter := catalogFilter{viewer: "viewer", scope: "mine"}
+	for _, mode := range []string{"snapshot", "compact"} {
+		b.Run(mode, func(b *testing.B) {
+			b.ReportAllocs()
+			b.ResetTimer()
+			for i := 0; i < b.N; i++ {
+				var result catalogPage
+				if mode == "snapshot" {
+					result = detachedCatalogPage(s, filter, 1000, 20)
+				} else {
+					result, _ = s.catalogJSONPage(filter, newCatalogSelection(1000, 20, "title", "asc"))
+				}
+				if len(result.Items) != 20 || result.Total < 20000 {
+					b.Fatal("invalid deep page")
+				}
+			}
+		})
 	}
 }

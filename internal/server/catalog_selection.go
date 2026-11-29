@@ -25,16 +25,20 @@ type catalogRankHeap struct {
 }
 
 func (h catalogRankHeap) before(a, b catalogRankedItem) bool {
+	return catalogKeyBefore(h.text, h.asc, a.text, b.text, a.date, b.date, a.item.ID, b.item.ID)
+}
+
+func catalogKeyBefore(textOrder, asc bool, leftText, rightText string, leftDate, rightDate time.Time, leftID, rightID string) bool {
 	var cmp int
-	if h.text {
-		cmp = strings.Compare(a.text, b.text)
+	if textOrder {
+		cmp = strings.Compare(leftText, rightText)
 	} else {
-		cmp = a.date.Compare(b.date)
+		cmp = leftDate.Compare(rightDate)
 	}
 	if cmp == 0 {
-		return a.item.ID < b.item.ID
+		return leftID < rightID
 	}
-	if h.asc {
+	if asc {
 		return cmp < 0
 	}
 	return cmp > 0

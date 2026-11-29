@@ -96,8 +96,8 @@ func (a *App) catalog(w http.ResponseWriter, r *http.Request) {
 		filter.ownerNames = a.accounts.catalogOwnerNames()
 	}
 	selection := newCatalogSelection(page, perPage, orderBy, direction)
-	// In default JSON mode a shallow page can be selected directly from
-	// the locked authoritative map, copying only returned records.
+	// JSON mode selects directly from the locked authoritative map:
+	// bounded ranking for shallow pages, compact keys for deep pages.
 	if !a.catalogSQLReads {
 		if result, ok := a.store.catalogJSONPage(filter, selection); ok {
 			reply(w, 200, result)
@@ -105,8 +105,8 @@ func (a *App) catalog(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// SQL candidate parity and deep pages retain the existing detached
-	// snapshot path. All candidates still pass the same ACL and filters.
+	// SQL candidate parity retains the existing detached snapshot path.
+	// All candidates still pass the same ACL and filters.
 	jobs, _ := a.store.catalogJobs(r.Context(), viewer.ID, scope, a.catalogSQLReads)
 	for _, job := range jobs {
 		if item, ok := filter.item(job); ok {
