@@ -103,7 +103,7 @@ func BenchmarkSQLPrimaryTypedDelta(b *testing.B) {
 		if err != nil {
 			b.Fatal(err)
 		}
-		for _, mode := range []string{"generic", "typed", "typed-proof"} {
+		for _, mode := range []string{"generic", "typed", "typed-proof-per-row", "typed-proof"} {
 			b.Run(fmt.Sprintf("%d/%s", n, mode), func(b *testing.B) {
 				b.ReportAllocs()
 				b.ResetTimer()
@@ -114,6 +114,8 @@ func BenchmarkSQLPrimaryTypedDelta(b *testing.B) {
 						delta, ok = sqlitePrimaryMakeDelta(img)
 					} else if mode == "typed" {
 						delta, ok = sqlitePrimaryTypedDelta(img, before, after)
+					} else if mode == "typed-proof-per-row" {
+						delta, ok = sqlitePrimaryTypedDeltaWithValueEqual(img, before, after, sqlitePrimaryPerRowProof(sqliteMetadataEqualJob))
 					} else {
 						delta, ok = sqlitePrimaryTypedDeltaWithEqual(img, before, after, sqliteMetadataEqualJob)
 					}
@@ -184,6 +186,57 @@ func TestSQLPrimaryImportTypedProofDelta(t *testing.T) {
 		recovered, err := sqlitePrimaryExpandDelta(raw, delta)
 		if err != nil || !bytes.Equal(recovered.Before, oldRaw) || !bytes.Equal(recovered.After, newRaw) {
 			t.Fatal("import delta recovery differs", err)
+		}
+	}
+}
+
+// The previous indirect pointer callback took the address of fresh records
+// for each row. Do not use this adapter in production.
+func sqlitePrimaryPerRowProof[T any](equal func(*T, *T) bool) func(T, T) bool {
+	return func(a, b T) bool {
+		return equal(&a, &b)
+	}
+}
+
+func TestSQLPrimaryTypedProofScratchParity(t *testing.T) {
+	before, after, img, err := typedDeltaFixture(1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Independently change values, nil/reference contents and Unicode text.
+	for i := 1; i <= 100; i++ {
+		id := fmt.Sprintf("%024x", i)
+		job := after[id]
+		job.Title = fmt.Sprintf("Архив <&> %d", i)
+		if i%2 == 0 {
+			job.SharedWith = nil
+		} else {
+			job.SharedWith = []string{"different"}
+		}
+		after[id] = job
+	}
+	img.After, err = json.MarshalIndent(after, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	img.NewHash = metadataDigest(img.After)
+	want, ok := sqlitePrimaryTypedDeltaWithValueEqual(img, before, after, sqlitePrimaryPerRowProof(sqliteMetadataEqualJob))
+	got, proved := sqlitePrimaryTypedDeltaWithEqual(img, before, after, sqliteMetadataEqualJob)
+	if !ok || !proved || len(got.Rows) != 103 {
+		t.Fatal("incorrect scratch delta")
+	}
+	wantRaw, err := json.Marshal(want)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gotRaw, err := json.Marshal(got)
+	if err != nil || !bytes.Equal(wantRaw, gotRaw) {
+		t.Fatal("scratch delta differs from per-row proof", err)
+	}
+	for _, current := range [][]byte{img.Before, img.After} {
+		recovered, err := sqlitePrimaryExpandDelta(current, got)
+		if err != nil || !bytes.Equal(recovered.Before, img.Before) || !bytes.Equal(recovered.After, img.After) {
+			t.Fatal("scratch delta recovery changed bytes", err)
 		}
 	}
 }

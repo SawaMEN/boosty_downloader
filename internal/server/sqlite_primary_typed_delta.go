@@ -12,12 +12,24 @@ import (
 // an optimization: canonical before bytes and exact reconstructed after bytes
 // are required before selecting the existing v2 journal format.
 func sqlitePrimaryTypedDelta[T any](img metadataImage, before, after map[string]T) (sqlitePrimaryDeltaImage, bool) {
-	return sqlitePrimaryTypedDeltaWithEqual(img, before, after, func(a, b *T) bool {
-		return reflect.DeepEqual(*a, *b)
+	return sqlitePrimaryTypedDeltaWithValueEqual(img, before, after, func(a, b T) bool {
+		return reflect.DeepEqual(a, b)
 	})
 }
 
+// Keep the comparator arguments in two reusable scratch records. Taking
+// addresses of range variables through an indirect callback can allocate
+// two large heap objects for every unchanged archive. The comparator is
+// synchronous and must not retain or mutate either record.
 func sqlitePrimaryTypedDeltaWithEqual[T any](img metadataImage, before, after map[string]T, equal func(*T, *T) bool) (sqlitePrimaryDeltaImage, bool) {
+	var left, right T
+	return sqlitePrimaryTypedDeltaWithValueEqual(img, before, after, func(a, b T) bool {
+		left, right = a, b
+		return equal(&left, &right)
+	})
+}
+
+func sqlitePrimaryTypedDeltaWithValueEqual[T any](img metadataImage, before, after map[string]T, equal func(T, T) bool) (sqlitePrimaryDeltaImage, bool) {
 	if !img.Existed {
 		return sqlitePrimaryDeltaImage{}, false
 	}
@@ -44,7 +56,7 @@ func sqlitePrimaryTypedDeltaWithEqual[T any](img metadataImage, before, after ma
 			delete(rows, id)
 			continue
 		}
-		if equal(&old, &next) {
+		if equal(old, next) {
 			continue
 		}
 		encoded, err := json.Marshal(next)
