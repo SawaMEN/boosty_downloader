@@ -390,6 +390,29 @@ class BrowserE2E(unittest.TestCase):
         self.assertEqual(page.locator("#libraryJobs img, #libraryJobs script").count(), 0)
         self.assertIsNone(page.evaluate("window.__browser_xss || null"))
 
+    def test_header_reload_keyboard_and_quick_action(self):
+        self.login()
+        page = self.page
+        page.reload()
+        expect(page.locator("#appScreen")).to_be_visible()
+        self.assertTrue(page.evaluate("document.activeElement === document.body"))
+        wordmark = page.get_by_role("button", name="Boosty Downloader")
+        expect(wordmark.locator(".logo")).to_have_count(0)
+        page.keyboard.press("Tab")
+        expect(wordmark).to_be_focused()
+        expect(wordmark).to_have_css("outline-style", "solid")
+
+        page.locator('#navigation [data-page="settings"]').click()
+        page.evaluate("window.scrollTo(0, document.documentElement.scrollHeight)")
+        self.assertGreater(page.evaluate("window.scrollY"), 0)
+        self.assertAlmostEqual(page.locator(".topbar").bounding_box()["y"], 0, delta=1)
+        page.get_by_role("button", name="Открыть публикацию").click()
+        expect(page.locator("#postUrl")).to_be_focused()
+        page.keyboard.press("Escape")
+        wordmark.click()
+        expect(page.locator("#page-home")).to_be_visible()
+        expect(page.locator("#page-home h2")).to_have_css("outline-style", "none")
+
     def test_mobile_navigation_on_real_ui(self):
         self.context.close()
         self.context = self.browser.new_context(

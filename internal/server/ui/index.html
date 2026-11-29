@@ -25,12 +25,19 @@
     <header class="topbar">
       <div class="masthead">
         <button id="mobileMenu" type="button" class="icon-btn mobile-only" aria-controls="sidebar" aria-expanded="false" aria-label="Меню"><span class="glyph menu" aria-hidden="true"></span></button>
-        <button class="brand" data-go="home" type="button"><span class="logo" aria-hidden="true"></span>Boosty Downloader</button>
-        <div class="account-line">
-          <div id="userInitial" class="avatar" aria-hidden="true"></div>
-          <div class="account-name"><b id="userName"></b><small id="userRole"></small></div>
-          <button class="icon-btn update-notice" id="updateNotice" type="button" aria-label="Доступно обновление" title="Доступно обновление" hidden><span class="glyph download" aria-hidden="true"></span><span class="update-notice-dot" aria-hidden="true"></span></button>
-          <button class="icon-btn" id="logout" aria-label="Выйти" title="Выйти"><span class="glyph logout" aria-hidden="true"></span></button>
+        <button class="brand" data-go="home" type="button"><span>Boosty</span> <span>Downloader</span></button>
+        <div class="header-actions">
+          <button class="btn header-open-post" type="button" id="quickPost" aria-label="Открыть публикацию" title="Открыть публикацию">
+            <span class="glyph plus" aria-hidden="true"></span><span class="header-action-label">Открыть публикацию</span>
+          </button>
+          <button class="icon-btn update-notice" id="updateNotice" type="button" aria-label="Доступно обновление" title="Доступно обновление" hidden>
+            <span class="glyph download" aria-hidden="true"></span><span class="header-action-label">Обновить</span><span class="update-notice-dot" aria-hidden="true"></span>
+          </button>
+          <div class="account-line">
+            <div id="userInitial" class="avatar" aria-hidden="true"></div>
+            <div class="account-name"><b id="userName"></b><small id="userRole"></small></div>
+            <button class="icon-btn header-logout" id="logout" type="button" aria-label="Выйти" title="Выйти"><span class="glyph logout" aria-hidden="true"></span></button>
+          </div>
         </div>
       </div>
     </header>
@@ -43,7 +50,6 @@
             <button class="connection-pill" data-go="boosty" type="button"><span class="dot" id="boostyDot"></span><span id="topBoosty">Проверка Boosty…</span></button>
           </div>
         </div>
-        <button class="btn primary" type="button" id="quickPost"><span class="glyph plus" aria-hidden="true"></span> Открыть публикацию</button>
       </header>
       <section class="stats-grid" aria-label="Сводка">
         <button class="stat" type="button" data-go="library" data-library-filter="">
