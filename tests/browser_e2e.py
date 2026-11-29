@@ -214,6 +214,41 @@ class BrowserE2E(unittest.TestCase):
         expect(page.locator("#loginScreen")).to_be_hidden()
         expect(page.locator("#userName")).to_have_text(ADMIN_USER)
 
+    def test_reloading_with_a_valid_session_never_displays_the_login_screen(self):
+        self.login()
+        page = self.page
+        page.locator('#navigation [data-page="library"]').click()
+        cookies_before = self.context.cookies()
+        pending = []
+        account_posts = []
+        page.on("request", lambda req: account_posts.append(req.url)
+                if req.method == "POST" and "/api/account/" in req.url else None)
+        page.route("**/api/account", lambda route: pending.append(route))
+        page.reload(wait_until="domcontentloaded")
+        expect(page.locator("#sessionLoading")).to_be_visible()
+        expect(page.locator("#loginScreen")).to_be_hidden()
+        expect(page.locator("#appScreen")).to_be_hidden()
+        self.assertEqual(len(pending), 1)
+        pending.pop().continue_()
+        expect(page.locator("#page-library")).to_be_visible()
+        expect(page.locator("#sessionScreen")).to_be_hidden()
+        expect(page.locator("#loginScreen")).to_be_hidden()
+        self.assertEqual(self.context.cookies(), cookies_before)
+        self.assertEqual(account_posts, [])
+
+    def test_session_check_outage_offers_retry_without_showing_login(self):
+        self.login()
+        page = self.page
+        page.route("**/api/account", lambda route: route.fulfill(
+            status=503, content_type="application/json", body='{"error":"Сервис временно недоступен"}'))
+        page.reload(wait_until="domcontentloaded")
+        expect(page.locator("#sessionError")).to_have_text("Сервис временно недоступен")
+        expect(page.locator("#loginScreen")).to_be_hidden()
+        page.unroute("**/api/account")
+        page.locator("#retrySession").click()
+        expect(page.locator("#appScreen")).to_be_visible()
+        expect(page.locator("#sessionScreen")).to_be_hidden()
+
     def test_login_with_blocked_local_storage(self):
         self.context.add_init_script("""
             Object.defineProperty(window, 'localStorage', {
@@ -516,9 +551,24 @@ class BrowserE2E(unittest.TestCase):
             candidate.replace(status)
             request.unlink()
             expect(page.locator("#adminUpdateApply")).to_be_enabled()
-            expect(page.locator("#updateNotice")).to_be_visible()
+            notice = page.get_by_role("button", name="Доступно обновление")
+            tooltip = notice.locator(".update-notice-tooltip")
+            expect(notice).to_be_visible()
+            expect(tooltip).to_be_hidden()
+            notice.hover()
+            expect(tooltip).to_be_visible()
+            expect(tooltip).to_have_text("Доступно обновление")
+            satellite = notice.locator(".update-notice-satellite")
+            expect(satellite).to_have_css("animation-name", "update-orbit")
+            page.emulate_media(reduced_motion="reduce")
+            expect(satellite).to_have_css("animation-name", "none")
             page.locator('#navigation [data-page="home"]').click()
-            page.locator("#updateNotice").click()
+            expect(tooltip).to_be_hidden()
+            page.locator("#quickPost").focus()
+            page.keyboard.press("Tab")
+            expect(notice).to_be_focused()
+            expect(tooltip).to_be_visible()
+            page.keyboard.press("Enter")
             expect(page.locator("#updateConfirmDialog")).to_be_visible()
             expect(page.locator("#settingsUpdates")).to_be_visible()
             expect(page.locator("#updateInstalled")).to_have_text("dev-current")

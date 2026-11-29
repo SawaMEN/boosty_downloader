@@ -414,8 +414,6 @@ function loadAdminUpdates() {
       const notice = $('updateNotice');
       notice.hidden = !available;
       notice.disabled = !canAct;
-      notice.title = available ? `Доступно обновление ${shortUpdateVersion(current.latest)}` : 'Доступно обновление';
-      notice.setAttribute('aria-label', notice.title);
       $('adminUpdateApply').hidden = !available;
       $('adminUpdateRollback').hidden = !current.rollbackAvailable;
       $('adminUpdateCheck').classList.toggle('primary', !available);
