@@ -206,7 +206,7 @@ func (a *Accounts) policy() AdminPolicy {
 	}
 	updates := defaultAutoUpdatePolicy()
 	if a.data.AutoUpdatePolicy != nil {
-		updates = *a.data.AutoUpdatePolicy
+		updates = a.data.AutoUpdatePolicy.withCheckSeconds()
 	}
 	trash := defaultTrashPolicy()
 	if a.data.TrashPolicy != nil {
@@ -292,7 +292,8 @@ func (a *Accounts) changePolicy(p AdminPolicy) error {
 		a.data.RevisionMaxGiB = &value
 	}
 	a.data.VideoPolicy = &p.Video
-	a.data.AutoUpdatePolicy = &p.Updates
+	updates := p.Updates.withCheckSeconds()
+	a.data.AutoUpdatePolicy = &updates
 	a.data.TrashPolicy = &p.Trash
 	if err := a.saveLocked(); err != nil {
 		a.data = before

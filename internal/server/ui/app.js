@@ -374,6 +374,7 @@ function events(){
    const heading = $('updatesTitle');
    heading.focus({preventScroll:true});
    heading.scrollIntoView({block:'nearest'});
+   confirmAdminUpdate('apply');
  };
  $('quickPost').onclick=()=>openDialog('postEntryDialog');
  $('closePostEntry').onclick=()=>$('postEntryDialog').close();

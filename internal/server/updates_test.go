@@ -19,12 +19,34 @@ func TestUpdatePolicyValidation(t *testing.T) {
 	if err := validateAutoUpdatePolicy(p); err != nil {
 		t.Fatal(err)
 	}
-	for _, bad := range []AutoUpdatePolicy{{Channel: "http://invalid", CheckHours: 24}, {Channel: "stable", CheckHours: 0}, {Channel: "dev", CheckHours: 169}} {
+	for _, seconds := range []int{30, 60, 300, 3600, 86400} {
+		if err := validateAutoUpdatePolicy(AutoUpdatePolicy{Channel: "dev", CheckSeconds: seconds}); err != nil {
+			t.Fatalf("interval %d: %v", seconds, err)
+		}
+	}
+	for _, bad := range []AutoUpdatePolicy{
+		{Channel: "http://invalid", CheckSeconds: 30},
+		{Channel: "stable"},
+		{Channel: "dev", CheckHours: 169},
+		{Channel: "dev", CheckSeconds: 29},
+		{Channel: "dev", CheckSeconds: 31},
+		{Channel: "dev", CheckSeconds: 86430},
+	} {
 		if err := validateAutoUpdatePolicy(bad); err == nil {
 			t.Fatalf("accepted invalid policy %+v", bad)
 		}
 	}
 }
+
+func TestLegacyUpdateIntervalMigration(t *testing.T) {
+	for hours, want := range map[int]int{1: 3600, 7: 25200, 24: 86400, 168: 86400} {
+		got := (AutoUpdatePolicy{Channel: "stable", CheckHours: hours, AutoApply: true}).withCheckSeconds()
+		if got.CheckSeconds != want || got.CheckHours != want/3600 || !got.AutoApply || got.Channel != "stable" {
+			t.Errorf("interval %d hours: %+v, want %d seconds", hours, got, want)
+		}
+	}
+}
+
 func TestReadUpdateStatus(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "update-status.json")
 	v, err := readUpdateStatus(path)
@@ -77,7 +99,7 @@ func TestAutoUpdatePolicyPersistsAfterRestart(t *testing.T) {
 	if p.Updates.AutoApply || p.Updates.Channel != "dev" || p.Updates.CheckHours != 24 {
 		t.Fatalf("unsafe default policy: %+v", p.Updates)
 	}
-	p.Updates = AutoUpdatePolicy{Channel: "dev", CheckHours: 6, AutoApply: true}
+	p.Updates = AutoUpdatePolicy{Channel: "dev", CheckSeconds: 30, AutoApply: true}
 	if err := acc.changePolicy(p); err != nil {
 		t.Fatal(err)
 	}
@@ -89,7 +111,7 @@ func TestAutoUpdatePolicyPersistsAfterRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	actual := again.policy().Updates
-	if !actual.AutoApply || actual.Channel != "dev" || actual.CheckHours != 6 {
+	if !actual.AutoApply || actual.Channel != "dev" || actual.CheckSeconds != 30 || actual.CheckHours != 1 {
 		t.Fatalf("policy lost on restart: %+v", actual)
 	}
 }

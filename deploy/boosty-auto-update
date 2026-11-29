@@ -11,6 +11,10 @@ STATUS="$DATA/update-status.json"
 REQUEST="$DATA/update-request.txt"
 BRIDGE="$DATA/update-web-ready"
 PATH_UNIT=boosty-downloader-update.path
+TIMER=boosty-downloader-update.timer
+TIMER_FILE="/etc/systemd/system/$TIMER"
+TIMER_SCHEDULE="OnCalendar=*-*-* *:*:00,30"
+LATEST_RELEASE="$ETC/update-latest-release"
 
 [[ ${EUID:-$(id -u)} -eq 0 ]] || { echo 'Updater requires root.' >&2; exit 1; }
 [[ -d "$DATA" && -f "$ETC/mode" && -f "$ETC/environment" ]] || { echo 'Boosty Downloader is not installed.' >&2; exit 1; }
@@ -25,6 +29,38 @@ if [[ ${1:-} != --enable-web ]]; then
     flock -n 9
   fi || { echo 'Установка или обновление уже выполняется.' >&2; exit 1; }
 fi
+
+# Keep one host timer with a 30-second cadence. The release check below
+# enforces the saved interval, so changes take effect without reloading units.
+configure_update_timer() {
+  local unit
+  if ! grep -Fxq "$TIMER_SCHEDULE" "$TIMER_FILE" 2>/dev/null; then
+    unit="$(mktemp "${TIMER_FILE}.XXXXXX")" || return 1
+    if ! cat > "$unit" <<EOF
+[Unit]
+Description=Scheduled Boosty Downloader update check
+
+[Timer]
+$TIMER_SCHEDULE
+AccuracySec=1s
+Persistent=true
+Unit=boosty-downloader-update.service
+
+[Install]
+WantedBy=timers.target
+EOF
+    then rm -f -- "$unit"; return 1; fi
+    if ! chmod 0644 "$unit" || ! mv -fT -- "$unit" "$TIMER_FILE"; then
+      rm -f -- "$unit"
+      return 1
+    fi
+    systemctl daemon-reload || return 1
+    systemctl enable "$TIMER" || return 1
+    systemctl --no-block restart "$TIMER" || return 1
+  else
+    systemctl --no-block enable --now "$TIMER" || return 1
+  fi
+}
 
 enable_web_updates() {
   local unit_file="/etc/systemd/system/$PATH_UNIT" marker
@@ -63,10 +99,14 @@ case "${1:-}" in
   --check) force=1; check_only=1 ;;
   --apply) force=1; apply_override=1 ;;
   --rollback) rollback=1 ;;
-  --enable-web) enable_web_updates; exit $? ;;
+  --enable-web) configure_update_timer && enable_web_updates; exit $? ;;
   *) echo 'Use: bdy-auto-update [--check|--force|--apply|--rollback|--enable-web]' >&2; exit 2 ;;
 esac
 
+# Upgrade also covers installations running the previous hourly systemd timer.
+if ! grep -Fxq "$TIMER_SCHEDULE" "$TIMER_FILE" 2>/dev/null; then
+  configure_update_timer || echo 'Не удалось обновить таймер проверки обновлений.' >&2
+fi
 # An existing installation may receive the new updater before its watcher.
 if [[ ! -f "$BRIDGE" || ! -f "/etc/systemd/system/$PATH_UNIT" ]]; then
   enable_web_updates >/dev/null || echo 'Не удалось подключить веб-управление обновлениями.' >&2
@@ -97,26 +137,36 @@ PY
   fi
 fi
 
-read -r channel hours apply < <(python3 - "$DATA/accounts.json" <<'PY'
-import json,sys
+read -r channel seconds apply < <(python3 - "$DATA/accounts.json" <<'PY_POLICY'
+import json, os, stat, sys
+
+policy = {}
 try:
-    with open(sys.argv[1],encoding='utf-8') as f: account=json.load(f)
-    policy=account.get('autoUpdatePolicy') or {}
-except (OSError,ValueError): policy={}
-channel='dev'
-hours=policy.get('checkHours',24)
-if not isinstance(hours,int) or isinstance(hours,bool) or not 1<=hours<=168: hours=24
-apply=policy.get('autoApply',False) is True
-print(channel,hours,int(apply))
-PY
+    fd = os.open(sys.argv[1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, encoding='utf-8') as f:
+        if stat.S_ISREG(os.fstat(f.fileno()).st_mode):
+            account = json.load(f)
+            if isinstance(account, dict) and isinstance(account.get('autoUpdatePolicy'), dict):
+                policy = account['autoUpdatePolicy']
+except (OSError, ValueError, RecursionError):
+    pass
+
+seconds = policy.get('checkSeconds')
+if type(seconds) is not int or not 30 <= seconds <= 86400 or seconds % 30:
+    hours = policy.get('checkHours')
+    seconds = hours * 3600 if type(hours) is int and 1 <= hours <= 24 else 86400
+print('dev', seconds, int(policy.get('autoApply') is True))
+PY_POLICY
 )
 
 mode="$(cat "$ETC/mode")"
-[[ "$mode" == native || "$mode" == docker ]] || { echo 'Invalid installation mode.' >&2;exit 1; }
 current="$(cat "$ETC/installed-release" 2>/dev/null || true)"
-latest=''
+latest="$(cat "$LATEST_RELEASE" 2>/dev/null || true)"
+[[ "$latest" =~ ^dev-[a-f0-9]{40}$ ]] || latest=''
+[[ "$current" =~ ^(v[0-9]+\.[0-9]+\.[0-9]+([-+][A-Za-z0-9.-]+)?|edge-[a-f0-9]{12}|dev-[a-f0-9]{40})$ ]] || current='unknown'
+if [[ -n "$latest" && "$current" == "edge-${latest:4:12}" ]]; then latest="$current"; fi
 work=''
-web_pending=0
+operation_pending=0
 
 status() {
   local state="$1" message="$2" can_rollback=0
@@ -144,26 +194,27 @@ finally:
 PY
   case "$state" in
     checking|applying|rolling_back) ;;
-    *) web_pending=0 ;;
+    *) operation_pending=0 ;;
   esac
+  printf '%s\n' "$message"
 }
 
 cleanup() {
   local result=$?
-  if [[ -n "$web_run" ]]; then
-    if ((web_pending)); then
-      status failed 'Служба завершилась до окончания операции. Подробности в журнале службы.' || true
-    fi
-    rm -f -- "$REQUEST"
+  if ((operation_pending)); then
+    status failed 'Служба завершилась до окончания операции. Подробности в журнале службы.' || true
   fi
+  if [[ -n "$web_run" ]]; then rm -f -- "$REQUEST"; fi
   if [[ -n "$work" ]]; then rm -rf -- "$work"; fi
   return "$result"
 }
 trap cleanup EXIT
-if [[ -n "$web_run" ]]; then
-  web_pending=1
-  if ((rollback)); then status rolling_back 'Восстанавливаем предыдущую версию.'
-  else status checking 'Проверяем опубликованную сборку dev.'; fi
+trap 'exit 143' TERM
+trap 'exit 130' INT
+
+if [[ "$mode" != native && "$mode" != docker ]]; then
+  status failed 'Режим установки не распознан.'
+  exit 1
 fi
 
 # Health is checked on loopback and does not contact any external service.
@@ -232,6 +283,8 @@ remember_previous_release() {
 }
 
 if ((rollback)); then
+  operation_pending=1
+  status rolling_back 'Восстанавливаем предыдущую версию.'
   if [[ "$mode" == native ]];then restore_native || { status failed 'Откат native не прошёл проверку.'; exit 1; }
   else restore_docker || { status failed 'Откат Docker не прошёл проверку.'; exit 1; }
   fi
@@ -247,9 +300,13 @@ fi
 
 now="$(date +%s)"
 last="$(cat "$ETC/update-last-check" 2>/dev/null || echo 0)"
-[[ "$last" =~ ^[0-9]{1,12}$ ]] || last=0
-if (( !force && now-last < hours*3600 ));then exit 0;fi
+[[ "$last" =~ ^(0|[1-9][0-9]{0,11})$ ]] || last=0
+# Compare timer slots so scheduler jitter does not turn a 30-second check
+# into a minute-long wait. A backwards clock adjustment starts a new cycle.
+if (( !force && now >= last && now/30 - last/30 < seconds/30 )); then exit 0; fi
 printf '%s\n' "$now" > "$ETC/update-last-check"
+operation_pending=1
+if [[ -n "$web_run" ]]; then status checking 'Проверяем опубликованную сборку dev.'; fi
 
 # The public rolling release is identified by its checked commit, not its tag.
 if ! command -v curl >/dev/null; then
@@ -269,7 +326,10 @@ if [[ ! "$build_sha" =~ ^[a-f0-9]{40}$ ]]; then
   exit 0
 fi
 latest="dev-$build_sha"
-if [[ "$latest" == "$current" ]];then
+printf '%s\n' "$latest" > "$LATEST_RELEASE.tmp"
+mv -fT -- "$LATEST_RELEASE.tmp" "$LATEST_RELEASE"
+if [[ "$latest" == "$current" || "$current" == "edge-${build_sha:0:12}" ]]; then
+  latest="$current"
   status up_to_date 'Установлена последняя выбранная версия.'
   exit 0
 fi
@@ -277,9 +337,7 @@ if ((check_only || (!apply && !apply_override))); then
   status available 'Доступна новая версия.'
   exit 0
 fi
-if [[ -n "$web_run" ]]; then
-  status applying 'Проверяем файлы релиза, устанавливаем сборку и проверяем запуск.'
-fi
+status applying 'Проверяем файлы релиза, устанавливаем сборку и проверяем запуск.'
 
 # Fetch the exact checked source before applying either mode. Host scripts
 # must be refreshed along with binaries, not left at the first install.
@@ -328,6 +386,8 @@ if [[ "$mode" == native ]];then
   if [[ -s /usr/local/bin/boosty-dbcheck ]]; then
     cp -p /usr/local/bin/boosty-dbcheck /usr/local/bin/boosty-dbcheck.prev ||
       { status failed 'Не удалось сохранить предыдущий boosty-dbcheck.';exit 1; }
+  else
+    rm -f -- /usr/local/bin/boosty-dbcheck.prev
   fi
   remember_previous_release
   install -m 0755 "$work/$name" "$BIN.new"
@@ -360,6 +420,10 @@ else
     exit 1
   fi
 fi
+current="$latest"
+printf '%s\n' "$current" > "$ETC/installed-release.tmp"
+chmod 0640 "$ETC/installed-release.tmp"
+mv -fT -- "$ETC/installed-release.tmp" "$ETC/installed-release"
 # Atomic replacement keeps a running updater on its old inode.
 for pair in 'boosty-downloader-manager:bdy' 'boosty-auto-update:bdy-auto-update' 'boosty-downloader-cert-renew:bdy-cert-renew'; do
   src="${pair%%:*}"; target="${pair#*:}"
@@ -370,7 +434,5 @@ for pair in 'boosty-downloader-manager:bdy' 'boosty-auto-update:bdy-auto-update'
     exit 1
   fi
 done
-current="$latest"
-printf '%s\n' "$current" > "$ETC/installed-release"
-chmod 0640 "$ETC/installed-release"
+
 status updated 'Обновление применено, новая версия отвечает на /healthz.'

@@ -87,10 +87,19 @@ async function loadAdminPanel(){
     $('adminTrashAutoPurge').checked=Boolean(trash.autoPurge);
     $('adminTrashRetentionDays').value=String(trash.retentionDays??30);
     loadAdminTrash();
-    const updates=p.updates||{};
-    $('updateScheduleSummary').textContent = `Каждые ${updates.checkHours ?? 24} ч · ${updates.autoApply ? 'Автоустановка включена' : 'Установка вручную'}`;
-    $('adminUpdateHours').value=String(updates.checkHours??24);
-    $('adminAutoApplyUpdates').checked=Boolean(updates.autoApply);
+    const updates = p.updates || {};
+    const interval = $('adminUpdateInterval');
+    interval.querySelector('[data-saved-interval]')?.remove();
+    const seconds = String(updates.checkSeconds ?? Math.min(updates.checkHours ?? 24, 24) * 3600);
+    if (![...interval.options].some(option => option.value === seconds)) {
+      const label = Number(seconds) % 60 === 0 ? `${Number(seconds) / 60} мин` : `${seconds} сек`;
+      const option = new Option(`Раз в ${label}`, seconds);
+      option.dataset.savedInterval = '';
+      interval.add(option);
+    }
+    interval.value = seconds;
+    $('updateScheduleSummary').textContent = `${interval.selectedOptions[0].text} · ${updates.autoApply ? 'Автоустановка включена' : 'Установка вручную'}`;
+    $('adminAutoApplyUpdates').checked = Boolean(updates.autoApply);
     loadAdminUpdates();
     const v=p.video||{};
     $('adminVideoEnabled').checked=Boolean(v.enabled);
@@ -136,13 +145,6 @@ function selectPolicyUser(){
 }
 async function savePolicy(){
   if(!currentPolicy)return;
-  const interval = $('adminUpdateHours');
-  if (!interval.validity.valid) {
-    showSettings('updates');
-    $('updateSchedule').open = true;
-    interval.reportValidity();
-    return;
-  }
   const button=$('adminSavePolicy');button.disabled=true;
   const data={defaults:currentPolicy.defaults,registrationOpen:$('adminRegistration').checked,
     syncIntervalHours:Number($('adminSyncHours').value),maxScanPosts:Number($('adminMaxScan').value),maxImportPosts:Number($('adminMaxImport').value),
@@ -152,12 +154,12 @@ async function savePolicy(){
     video:{enabled:$('adminVideoEnabled').checked,automatic:$('adminVideoAutomatic').checked,backend:$('adminVideoBackend').value,
       codec:$('adminVideoCodec').value,quality:Number($('adminVideoQuality').value),maxHeight:Number($('adminVideoHeight').value),
       fallbackCpu:$('adminVideoFallback').checked,onlySmaller:$('adminVideoOnlySmaller').checked},
-    updates:{channel:'dev',checkHours:Number($('adminUpdateHours').value),autoApply:$('adminAutoApplyUpdates').checked},
+    updates:{channel:'dev',checkSeconds:Number($('adminUpdateInterval').value),autoApply:$('adminAutoApplyUpdates').checked},
     trash:{autoPurge:$('adminTrashAutoPurge').checked,retentionDays:Number($('adminTrashRetentionDays').value)}};
   try{
     currentPolicy=await api('/api/admin/policy',{method:'PUT',body:data});
     state.user=await api('/api/account');
-    updatePermissionUI();toast('Политика сервера сохранена. Новое расписание уже действует.');
+    updatePermissionUI();toast('Настройки сервера сохранены.');
     await loadAdminPanel();
   }catch(e){toast(e.message,true)}finally{button.disabled=false}
 }
@@ -382,9 +384,13 @@ function renderUpdateStatus(label, tone, detail, busy = false) {
   $('updateProgress').hidden = !busy;
 }
 
+function shortUpdateVersion(version) {
+  return version?.replace(/^(dev-[a-f0-9]{12})[a-f0-9]{28}$/, '$1') || '—';
+}
+
 function showUpdateVersion(id, version) {
   const value = $(id);
-  value.textContent = version?.replace(/^(dev-[a-f0-9]{12})[a-f0-9]{28}$/, '$1') || '—';
+  value.textContent = shortUpdateVersion(version);
   value.title = version || '';
 }
 
@@ -394,21 +400,27 @@ function loadAdminUpdates() {
   clearTimeout(updatePollTimer);
   updateStatusRequest = (async () => {
     try {
-      const {status: current, webActions, pendingRunId} = await api('/api/admin/updates');
+      const {status: current, webActions, pendingRunId} = await api('/api/admin/updates', {signal: AbortSignal.timeout(10000)});
       const running = ['checking', 'applying', 'rolling_back'].includes(current.state);
       const queued = pendingRunId && pendingRunId !== current.runId;
       const active = Boolean(pendingRunId) || running;
       if (active && !updatePollUntil) updatePollUntil = Date.now() + 46 * 60 * 1000;
       if (!active) updatePollUntil = 0;
       const expired = active && Date.now() >= updatePollUntil;
-      const available = current.state === 'available';
+      const available = Boolean(current.latest && current.latest !== current.installed &&
+        !['not_checked', 'updated', 'up_to_date'].includes(current.state));
+      const canAct = webActions && !active && !updateCommandPending;
 
-      $('updateNotice').hidden = !available;
+      const notice = $('updateNotice');
+      notice.hidden = !available;
+      notice.disabled = !canAct;
+      notice.title = available ? `Доступно обновление ${shortUpdateVersion(current.latest)}` : 'Доступно обновление';
+      notice.setAttribute('aria-label', notice.title);
       $('adminUpdateApply').hidden = !available;
       $('adminUpdateRollback').hidden = !current.rollbackAvailable;
       $('adminUpdateCheck').classList.toggle('primary', !available);
       $('adminUpdateCheck').classList.toggle('subtle', available);
-      for (const id of Object.values(updateButtons)) $(id).disabled = !webActions || active || updateCommandPending;
+      for (const id of Object.values(updateButtons)) $(id).disabled = !canAct;
 
       showUpdateVersion('updateInstalled', current.installed);
       showUpdateVersion('updateLatest', current.latest);
@@ -428,6 +440,7 @@ function loadAdminUpdates() {
         renderUpdateStatus(label, tone, detail, active);
       }
     } catch (error) {
+      $('updateNotice').disabled = true;
       for (const id of Object.values(updateButtons)) $(id).disabled = true;
       if (Date.now() < updatePollUntil) {
         renderUpdateStatus('Ожидаем ответа панели', 'queued', 'Проверяем соединение после перезапуска.', true);
@@ -436,7 +449,7 @@ function loadAdminUpdates() {
       }
     } finally {
       updateStatusRequest = null;
-      const delay = Date.now() < updatePollUntil ? 2500 : 60000;
+      const delay = Date.now() < updatePollUntil ? 2500 : 15000;
       updatePollTimer = setTimeout(loadAdminUpdates, delay);
     }
   })();
@@ -456,10 +469,11 @@ async function requestAdminUpdate(action) {
   const trigger = $(updateButtons[action]);
   if (updateCommandPending || trigger.disabled || trigger.hidden) return;
   updateCommandPending = true;
+  $('updateNotice').disabled = true;
   for (const id of Object.values(updateButtons)) $(id).disabled = true;
   renderUpdateStatus('Передаём запрос службе', 'queued', '', true);
   try {
-    await api(`/api/admin/updates/${action}`, {method:'POST'});
+    await api(`/api/admin/updates/${action}`, {method:'POST', signal: AbortSignal.timeout(10000)});
     updatePollUntil = Date.now() + 46 * 60 * 1000;
   } catch (error) {
     toast(error.message, true);

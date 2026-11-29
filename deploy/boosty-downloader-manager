@@ -360,7 +360,7 @@ case "${1:-menu}" in
   start|stop|restart) maintenance_lock; operate "$1"; ok 'Команда выполнена.';;
   logs) case "${2:-}" in '') operate logs;; --follow|-f) operate follow;; *) die 'logs [--follow]';; esac;;
   reset-password|credentials) reset_password;;
-  update) update "${2:---force}";;
+  update) update "${2:---check}";;
   rollback) update --rollback;;
   reinstall) curl -fsSL --retry 2 "$REPO" | bash;;
   uninstall|remove) shift; uninstall "$@";;

@@ -179,6 +179,46 @@ label { display: grid; min-width: 0; gap: 6px; color: var(--muted); font-weight:
 .account-name { min-width: 0; }
 .account-name b, .account-name small { display: block; overflow: hidden; text-overflow: ellipsis; }
 .account-line .icon-btn { width: 32px; min-height: 32px; }
+.account-line .update-notice {
+  position: relative;
+  isolation: isolate;
+  border-color: #4cbda4;
+  background: #163c3c;
+  color: #a0ffe2;
+  box-shadow: 0 0 14px #4bf0bf45;
+}
+.account-line .update-notice:hover:enabled,
+.account-line .update-notice:focus-visible {
+  border-color: #b2ffea;
+  background: #20534d;
+}
+.update-notice-dot {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #a0ffe2;
+  pointer-events: none;
+}
+.update-notice-dot::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border: 1px solid #86ffda;
+  border-radius: inherit;
+  animation: update-notice-pulse 1.8s ease-out infinite;
+}
+.update-notice:disabled .update-notice-dot::after { animation: none; }
+@keyframes update-notice-pulse {
+  from { opacity: .9; transform: scale(1); }
+  80%, to { opacity: 0; transform: scale(2.8); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .update-notice-dot::after { animation: none; }
+}
+
 .avatar, .subscription-avatar {
   display: grid;
   place-items: center;

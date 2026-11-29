@@ -29,7 +29,7 @@
         <div class="account-line">
           <div id="userInitial" class="avatar" aria-hidden="true"></div>
           <div class="account-name"><b id="userName"></b><small id="userRole"></small></div>
-          <button class="icon-btn" id="updateNotice" type="button" aria-label="Доступно обновление" title="Доступно обновление" hidden><span class="glyph download" aria-hidden="true"></span></button>
+          <button class="icon-btn update-notice" id="updateNotice" type="button" aria-label="Доступно обновление" title="Доступно обновление" hidden><span class="glyph download" aria-hidden="true"></span><span class="update-notice-dot" aria-hidden="true"></span></button>
           <button class="icon-btn" id="logout" aria-label="Выйти" title="Выйти"><span class="glyph logout" aria-hidden="true"></span></button>
         </div>
       </div>
@@ -173,7 +173,22 @@
                   <details class="update-schedule" id="updateSchedule">
                     <summary><span>Расписание и автоустановка</span><small id="updateScheduleSummary"></small></summary>
                     <div class="policy-controls">
-                      <label>Интервал проверки, ч<input id="adminUpdateHours" type="number" min="1" max="168" value="24" required></label>
+                      <label>Проверять обновления
+                        <select id="adminUpdateInterval">
+                          <option value="30">Раз в 30 секунд</option>
+                          <option value="60">Раз в минуту</option>
+                          <option value="180">Раз в 3 минуты</option>
+                          <option value="300">Раз в 5 минут</option>
+                          <option value="600">Раз в 10 минут</option>
+                          <option value="900">Раз в 15 минут</option>
+                          <option value="1800">Раз в 30 минут</option>
+                          <option value="3600">Раз в час</option>
+                          <option value="10800">Раз в 3 часа</option>
+                          <option value="21600">Раз в 6 часов</option>
+                          <option value="43200">Раз в 12 часов</option>
+                          <option value="86400" selected>Раз в сутки</option>
+                        </select>
+                      </label>
                       <label class="check"><input id="adminAutoApplyUpdates" type="checkbox"><span><strong>Устанавливать автоматически</strong><small>Если новая версия не запустится, служба попробует вернуть предыдущую.</small></span></label>
                     </div>
                   </details>
