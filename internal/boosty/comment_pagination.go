@@ -16,6 +16,9 @@ const (
 	maxCommentCursorLen = 200
 )
 
+// Bound extra reply requests independently of the total page/request budget.
+const maxCommentReplyExpansions = 4
+
 type commentPage struct {
 	Data  []Comment        `json:"data"`
 	Extra commentPageExtra `json:"extra"`
@@ -27,6 +30,19 @@ type commentPage struct {
 func (c *Client) Comments(ctx context.Context, author, id string, expected int) (CommentResult, error) {
 	if !safeSegment(author) || !safeSegment(id) {
 		return CommentResult{}, errors.New("недопустимый путь")
+	}
+	// All pages belong to the same account generation. A token refresh may
+	// update credentials without changing generation; an account replacement may not.
+	c.mu.Lock()
+	generation := c.generation
+	c.mu.Unlock()
+	checkGeneration := func() error {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		if c.generation != generation {
+			return errCredentialsChanged
+		}
+		return nil
 	}
 	limit := 101
 	if expected >= maxCommentPage {
@@ -46,7 +62,7 @@ func (c *Client) Comments(ctx context.Context, author, id string, expected int) 
 	cursor := ""
 	reason := ""
 	requests := 0
-	replyExpansionAttempted := false
+	replyExpansions := 0
 	for requests < maxCommentPages {
 		firstPage := len(pages) == 0
 		endpoint := route
@@ -55,12 +71,18 @@ func (c *Client) Comments(ctx context.Context, author, id string, expected int) 
 		}
 		var raw json.RawMessage
 		requests++
+		if err := checkGeneration(); err != nil {
+			return CommentResult{}, err
+		}
 		if err := c.doJSON(ctx, endpoint, &raw); err != nil {
-			if len(pages) == 0 || ctx.Err() != nil {
+			if len(pages) == 0 || ctx.Err() != nil || errors.Is(err, errCredentialsChanged) {
 				return CommentResult{}, err
 			}
 			reason = "Не удалось получить следующую страницу комментариев"
 			break
+		}
+		if err := checkGeneration(); err != nil {
+			return CommentResult{}, err
 		}
 		var page commentPage
 		if err := json.Unmarshal(raw, &page); err != nil || page.Data == nil {
@@ -77,9 +99,9 @@ func (c *Client) Comments(ctx context.Context, author, id string, expected int) 
 		pages = append(pages, raw)
 		rawBytes += len(raw)
 		// The existing endpoint already accepts reply_limit. Try a larger
-		// value once, only on an explicit gap at the old reply limit.
-		if !replyExpansionAttempted && requests < maxCommentPages && needsCommentReplyExpansion(page.Data) {
-			replyExpansionAttempted = true
+		// value once per affected page, within both request budgets.
+		if replyExpansions < maxCommentReplyExpansions && requests < maxCommentPages && needsCommentReplyExpansion(page.Data) {
+			replyExpansions++
 			requests++
 			var expandedRaw json.RawMessage
 			expandedEndpoint := strings.Replace(endpoint, "&reply_limit=100", "&reply_limit=300", 1)
@@ -93,7 +115,10 @@ func (c *Client) Comments(ctx context.Context, author, id string, expected int) 
 						page = expanded
 					}
 				}
-			} else if ctx.Err() != nil {
+			} else if ctx.Err() != nil || errors.Is(err, errCredentialsChanged) {
+				return CommentResult{}, err
+			}
+			if err := checkGeneration(); err != nil {
 				return CommentResult{}, err
 			}
 		}
@@ -147,6 +172,12 @@ func (c *Client) Comments(ctx context.Context, author, id string, expected int) 
 		seenCursors[next] = true
 		cursor = next
 	}
+	if err := checkGeneration(); err != nil {
+		return CommentResult{}, err
+	}
+	if err := ctx.Err(); err != nil {
+		return CommentResult{}, err
+	}
 	if result.Comments == nil {
 		result.Comments = []Comment{}
 	}
@@ -159,6 +190,9 @@ func (c *Client) Comments(ctx context.Context, author, id string, expected int) 
 	case expected > 0 && result.Received < expected:
 		result.Partial = true
 		result.Reason = "Boosty вернул меньше комментариев, чем указано в посте"
+	}
+	if result.Partial && reason == "" && replyExpansions >= maxCommentReplyExpansions {
+		result.Reason += "; достигнут предел дополнительных запросов ответов"
 	}
 	// Preserve the historical single-page raw format. Multiple pages
 	// retain all successfully decoded responses, even a rejected repeat,

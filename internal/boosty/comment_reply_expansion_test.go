@@ -3,9 +3,12 @@ package boosty
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"testing"
 )
@@ -81,5 +84,78 @@ func TestCommentReplyExpansionRejectsReorderedChildren(t *testing.T) {
 	children[0], children[1] = children[1], children[0]
 	if safeCommentReplyExpansion(old, next) {
 		t.Fatal("reordered reply history accepted")
+	}
+}
+
+func TestCommentReplyExpansionAcrossPages(t *testing.T) {
+	for _, pageCount := range []int{2, maxCommentReplyExpansions + 2} {
+		t.Run(strconv.Itoa(pageCount), func(t *testing.T) {
+			var expanded atomic.Int32
+			var requests atomic.Int32
+			api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				requests.Add(1)
+				page, _ := strconv.Atoi(r.URL.Query().Get("offset"))
+				count := 100
+				if r.URL.Query().Get("reply_limit") == "300" {
+					expanded.Add(1)
+					count = 150
+				}
+				root := replyExpansionFixture(count)
+				root.ID = fmt.Sprintf("root-%d", page)
+				for i := range root.Replies.Data {
+					root.Replies.Data[i].ID = fmt.Sprintf("%d-%d", page, i)
+				}
+				last := page == pageCount-1
+				extra := map[string]any{"isLast": last}
+				if !last {
+					extra["offset"] = strconv.Itoa(page + 1)
+				}
+				_ = json.NewEncoder(w).Encode(map[string]any{"data": []Comment{root}, "extra": extra})
+			}))
+			defer api.Close()
+			client := New(Tokens{}, nil)
+			client.api, client.apiBase = api.Client(), api.URL
+			got, err := client.Comments(context.Background(), "author", "post", 151*pageCount)
+			wantExpanded := min(pageCount, maxCommentReplyExpansions)
+			wantCount := 101*pageCount + 50*wantExpanded
+			if err != nil || got.Received != wantCount || got.Partial != (pageCount > wantExpanded) ||
+				int(expanded.Load()) != wantExpanded || int(requests.Load()) != pageCount+wantExpanded {
+				t.Fatalf("unexpected multi-page expansion: received=%d partial=%v expanded=%d requests=%d err=%v", got.Received, got.Partial, expanded.Load(), requests.Load(), err)
+			}
+			if got.Partial && !strings.Contains(got.Reason, "предел") {
+				t.Fatalf("missing expansion budget reason: %q", got.Reason)
+			}
+		})
+	}
+}
+
+func TestCommentsRejectAccountChangeDuringPagination(t *testing.T) {
+	for _, mode := range []string{"next-page", "reply-expansion"} {
+		t.Run(mode, func(t *testing.T) {
+			client := New(Tokens{AccessToken: "old"}, nil)
+			var requests atomic.Int32
+			api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if requests.Add(1) == 2 {
+					if err := client.SetTokens(Tokens{AccessToken: "new"}); err != nil {
+						t.Error(err)
+					}
+				}
+				if mode == "reply-expansion" {
+					_ = json.NewEncoder(w).Encode(map[string]any{"data": []Comment{replyExpansionFixture(100)}, "extra": map[string]any{"isLast": true}})
+					return
+				}
+				if r.URL.Query().Get("offset") == "" {
+					_ = json.NewEncoder(w).Encode(map[string]any{"data": []Comment{{ID: "first"}}, "extra": map[string]any{"isLast": false, "offset": "next"}})
+					return
+				}
+				_ = json.NewEncoder(w).Encode(map[string]any{"data": []Comment{{ID: "second"}}, "extra": map[string]any{"isLast": true}})
+			}))
+			defer api.Close()
+			client.api, client.apiBase = api.Client(), api.URL
+			got, err := client.Comments(context.Background(), "author", "post", 151)
+			if !errors.Is(err, errCredentialsChanged) || len(got.Comments) != 0 || len(got.Raw) != 0 {
+				t.Fatalf("account change returned partial old discussion: %+v, %v", got, err)
+			}
+		})
 	}
 }
