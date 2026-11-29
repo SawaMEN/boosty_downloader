@@ -42,7 +42,7 @@ def validate_acceptance(issue, sha, repository, number):
     if commits != [f"commit: {sha}"]:
         raise ValueError("acceptance report is not for this exact SHA")
     for check in CHECKS:
-        matches = [line for line in lines if re.match(r"^- \[[ xX]\] " + check + r"(?:\s|$)", line)]
+        matches = [line for line in lines if re.match(r"^- \[[ xX]\] " + check + r"(?::|\s|$)", line)]
         if len(matches) != 1 or not matches[0].startswith(f"- [x] {check}: "):
             raise ValueError(f"missing explicit acceptance: {check}")
         if len(matches[0].split(": ", 1)[1].strip()) < 8:
