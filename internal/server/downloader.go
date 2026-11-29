@@ -95,18 +95,36 @@ func parseByteRange(s string) (start, end, total int64, err error) {
 }
 
 func fileDigest(path string) (int64, string, error) {
-	f, err := os.Open(path)
+	return fileDigestContext(context.Background(), path)
+}
+
+func fileDigestContext(ctx context.Context, path string) (int64, string, error) {
+	if err := ctx.Err(); err != nil {
+		return 0, "", err
+	}
+	f, err := openArchiveRegular(filepath.Dir(path), filepath.Base(path))
 	if err != nil {
 		return 0, "", err
 	}
 	defer f.Close()
+	before, err := f.Stat()
+	if err != nil {
+		return 0, "", err
+	}
 	h := sha256.New()
-	n, err := io.Copy(h, io.LimitReader(f, maxArchiveMediaSize+1))
+	n, err := io.Copy(h, io.LimitReader(sqliteContextReader{ctx: ctx, file: f}, maxArchiveMediaSize+1))
 	if err != nil {
 		return 0, "", err
 	}
 	if n > maxArchiveMediaSize {
 		return 0, "", errors.New("файл превышает лимит размера")
+	}
+	after, err := f.Stat()
+	if err != nil || n != before.Size() || after.Size() != before.Size() || !after.ModTime().Equal(before.ModTime()) {
+		return 0, "", errors.New("файл изменился во время вычисления SHA-256")
+	}
+	if err := ctx.Err(); err != nil {
+		return 0, "", err
 	}
 	return n, hex.EncodeToString(h.Sum(nil)), nil
 }
@@ -310,7 +328,10 @@ func downloadFile(ctx context.Context, clientMedia mediaFetcher, raw, dest strin
 	if expected > 0 && size != expected {
 		return 0, "", errors.New("несовпадение размера с метаданными Boosty")
 	}
-	hashedSize, digest, err := fileDigest(tmp)
+	hashedSize, digest, err := fileDigestContext(ctx, tmp)
+	if ctx.Err() != nil {
+		return 0, "", ctx.Err()
+	}
 	if err != nil || hashedSize != size {
 		return 0, "", errors.New("ошибка контрольной суммы медиа")
 	}

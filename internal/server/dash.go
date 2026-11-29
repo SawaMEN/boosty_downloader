@@ -494,7 +494,7 @@ func archiveDASH(ctx context.Context, fetch mediaFetcher, raw, dest string) (int
 	if err := runBoundedMediaMux(ctx, ffmpeg, args, output, maxArchiveMediaSize); err != nil {
 		return 0, "", err
 	}
-	size, digest, err := fileDigest(output)
+	size, digest, err := verifyRemuxedMedia(ctx, output, periods[0].duration, periods[0].duration, audio != nil)
 	if err != nil {
 		return 0, "", err
 	}

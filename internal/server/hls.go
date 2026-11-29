@@ -423,7 +423,7 @@ func archiveHLS(ctx context.Context, fetch mediaFetcher, raw, dest string) (int6
 	if err := runBoundedMediaMux(ctx, ffmpeg, args, output, maxArchiveMediaSize); err != nil {
 		return 0, "", err
 	}
-	size, digest, err := fileDigest(output)
+	size, digest, err := verifyRemuxedMedia(ctx, output, hlsTrackDuration(video), hlsTrackDuration(audio), len(audio) > 0)
 	if err != nil {
 		return 0, "", err
 	}

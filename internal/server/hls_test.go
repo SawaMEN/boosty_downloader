@@ -80,6 +80,19 @@ func TestHLSRemuxOffline(t *testing.T) {
 	if _, e := os.Stat(dest); e != nil {
 		t.Fatal(e)
 	}
+	// A valid short TS cannot satisfy a much longer declared playlist.
+	before, err := os.ReadFile(dest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data[base] = strings.Replace(data[base], "#EXTINF:1.0,", "#EXTINF:9.0,", 1)
+	if _, _, err := archiveHLS(context.Background(), hlsFetch(data), base, dest); err == nil {
+		t.Fatal("short video accepted as complete")
+	}
+	after, err := os.ReadFile(dest)
+	if err != nil || string(after) != string(before) {
+		t.Fatal("failed verification replaced existing video", err)
+	}
 }
 
 func TestHLSFailurePreservesExistingVideo(t *testing.T) {

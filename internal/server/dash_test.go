@@ -134,6 +134,18 @@ func TestDASHArchiveRemuxOffline(t *testing.T) {
 	if size < 100 || len(digest) != 64 {
 		t.Fatalf("bad archive %d %s", size, digest)
 	}
+	original, err := os.ReadFile(dest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m[url] = []byte(strings.Replace(mpd, "PT2S", "PT9S", 1))
+	if _, _, err := archiveDASH(context.Background(), dashFixture(m), url, dest); err == nil {
+		t.Fatal("truncated DASH accepted as complete")
+	}
+	current, err := os.ReadFile(dest)
+	if err != nil || !bytes.Equal(original, current) {
+		t.Fatal("failed verification replaced previous DASH video", err)
+	}
 	probe, err := exec.LookPath("ffprobe")
 	if err == nil {
 		info, e := exec.Command(probe, "-v", "error", "-show_entries", "stream=codec_type", "-of", "csv=p=0", dest).Output()

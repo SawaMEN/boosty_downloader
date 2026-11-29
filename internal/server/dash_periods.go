@@ -295,7 +295,7 @@ func archiveDASHPeriods(ctx context.Context, fetch mediaFetcher, plans []dashPer
 	if err != nil || !reflect.DeepEqual(signature, streams) {
 		return 0, "", errors.New("DASH: итоговое видео не прошло проверку дорожек")
 	}
-	size, digest, err := fileDigest(output)
+	size, digest, err := verifyRemuxedMedia(ctx, output, duration, duration, len(signature) == 2)
 	if err != nil {
 		return 0, "", err
 	}
