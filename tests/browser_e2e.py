@@ -586,6 +586,15 @@ class BrowserE2E(unittest.TestCase):
             page.locator("#confirmUpdateAction").click()
             expect(page.locator("#adminUpdateReport")).to_contain_text("Запрос передан")
             self.assertTrue(request.read_text().startswith("apply "))
+            candidate.write_text(json.dumps({
+                "state": "held", "runId": request.read_text().split()[1],
+                "installed": "dev-current", "latest": "dev-next", "autoApplyHeld": True,
+            }))
+            candidate.replace(status)
+            request.unlink()
+            expect(page.locator("#adminUpdateReport")).to_contain_text("Автоустановка пропущена")
+            expect(page.locator("#updateNotice")).to_be_hidden()
+            expect(page.locator("#adminUpdateApply")).to_be_enabled()
         finally:
             for path in (marker, request, status):
                 path.unlink(missing_ok=True)

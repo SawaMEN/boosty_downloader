@@ -1,6 +1,6 @@
 # SQLite: текущий статус и безопасные операции
 
-**Основное хранилище сервера — JSON.** `jobs.json` и `imports.json` управляют заданиями и импортом, `accounts.json` — пользователями. SQLite **не** используется для принятия решений о правах или выдаче файлов.
+**Основное хранилище сервера — JSON.** `jobs.json` и `imports.json` управляют заданиями и импортом, `accounts.json` — пользователями. В режиме по умолчанию права и выдача файлов определяются по JSON. Переход в экспериментальный SQLite-primary требует отдельной офлайн-активации.
 
 SQLite v1 используется для офлайн-экспорта, проверки, экспериментального Shadow и переиндексации истории. **Автоматическое production-переключение и откат SQLite ↔ JSON пока не реализованы.**
 
@@ -506,7 +506,7 @@ TLS-ключи и конфигурация хоста требуют отдел�
 scratch="$(mktemp -d)"
 trap 'rm -rf -- "$scratch"' EXIT
 go build -trimpath -o "$scratch/boosty-dbcheck" ./cmd/boosty-dbcheck
-BD_TEST_DBCHECK_BIN="$scratch/boosty-dbcheck" go test -race ./internal/server \\
+BD_TEST_DBCHECK_BIN="$scratch/boosty-dbcheck" go test -race ./internal/server \
   -run '^TestSQLiteCLIRecoveryRehearsal$' -count=1 -v -timeout=5m
 ```
 
