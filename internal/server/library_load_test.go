@@ -34,7 +34,7 @@ func TestLibraryConcurrentLoad(t *testing.T) {
 	var fixture []Job
 	for i := 0; i < 1000; i++ {
 		post := fmt.Sprintf("load-old-%d", i)
-		fixture = append(fixture, Job{ID: post, OwnerID: "admin", Author: "creator", PostID: post, Title: "Private load fixture", State: "done", CreatedAt: now})
+		fixture = append(fixture, Job{ID: post, OwnerID: "admin", Author: "creator", PostID: post, Title: "Private load fixture", State: "done", CreatedAt: now, UpdatedAt: now})
 	}
 	app.store.mu.Lock()
 	err := app.store.replaceStorageBatchLocked(fixture, nil)
