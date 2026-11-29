@@ -412,13 +412,17 @@ func (s *Storage) restoreOwned(owner, id string) (Job, error) {
 		return Job{}, errors.New("неверный путь архива")
 	}
 	if j.State == "done" || j.State == "partial" {
-		info, err := os.Lstat(s.archiveDir(j.OwnerID, j.Author, j.PostID))
-		if err != nil || !info.IsDir() {
-			return Job{}, errors.New("файлы архива отсутствуют — восстановление невозможно")
+		if err := validateTrashRestore(s.root, s.archiveDir(j.OwnerID, j.Author, j.PostID), *j); err != nil {
+			return Job{}, err
 		}
 	}
 	next := *j
 	next.DeletedAt = nil
+	// Never resurrect grants or scheduled refreshes, even if a legacy trash
+	// record predates the revocation-on-delete behavior.
+	next.SharedForAll = false
+	next.SharedWith = nil
+	next.AutoSync = false
 	next.UpdatedAt = time.Now().UTC()
 	if err := s.replaceStorageJobLocked(next); err != nil {
 		return Job{}, err
@@ -508,9 +512,10 @@ func (s *Storage) purgeOwnedBeforeUnderGate(owner, id, author string, cutoff tim
 			s.mu.Unlock()
 			return 0, errors.New("неверные параметры пути архива")
 		}
-		if id != "" && (j.OwnerID != lockedJob.OwnerID || j.Author != lockedJob.Author || j.PostID != lockedJob.PostID) {
+		if id != "" && (j.OwnerID != lockedJob.OwnerID || j.Author != lockedJob.Author || j.PostID != lockedJob.PostID ||
+			!j.CreatedAt.Equal(lockedJob.CreatedAt) || lockedJob.DeletedAt == nil || !j.DeletedAt.Equal(*lockedJob.DeletedAt)) {
 			s.mu.Unlock()
-			return 0, errors.New("путь архива изменился во время удаления")
+			return 0, errors.New("архив изменился во время удаления — повторите запрос")
 		}
 		ids = append(ids, key)
 		folders[s.archiveDir(j.OwnerID, j.Author, j.PostID)] = true

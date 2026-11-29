@@ -20,6 +20,9 @@ func trashTestJob(t *testing.T, store *Storage, id string) Job {
 	if err := os.WriteFile(filepath.Join(dir, "index.html"), []byte("archived"), 0600); err != nil {
 		t.Fatal(err)
 	}
+	if err := writeJSON(filepath.Join(dir, "manifest.json"), ArchiveManifest{Author: job.Author, PostID: job.PostID}); err != nil {
+		t.Fatal(err)
+	}
 	return job
 }
 

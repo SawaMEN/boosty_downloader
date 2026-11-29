@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func TestTrashRestoreAndPurge(t *testing.T) {
@@ -22,6 +23,9 @@ func TestTrashRestoreAndPurge(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(folder, "index.html"), []byte("archive"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeJSON(filepath.Join(folder, "manifest.json"), ArchiveManifest{Author: j.Author, PostID: j.PostID, Title: j.Title}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.purgeOwned("admin", j.ID, ""); err == nil {
@@ -79,5 +83,98 @@ func TestTrashRestoreAndPurge(t *testing.T) {
 	}
 	if len(again.trashed("admin")) != 0 {
 		t.Fatal("purged entry remained")
+	}
+}
+
+func TestTrashRestoreRejectsInvalidArchive(t *testing.T) {
+	for _, mode := range []string{"missing manifest", "foreign manifest", "missing HTML", "missing media", "wrong size", "duplicate media", "symlink media", "invalid hash"} {
+		t.Run(mode, func(t *testing.T) {
+			store, err := newStorage(t.TempDir(), testKey(t))
+			if err != nil {
+				t.Fatal(err)
+			}
+			job := trashTestJob(t, store, "aaaaaaaaaaaaaaaaaaaaaaaa")
+			base := store.archiveDir(job.OwnerID, job.Author, job.PostID)
+			if err := os.MkdirAll(filepath.Join(base, "media"), 0700); err != nil {
+				t.Fatal(err)
+			}
+			clip := filepath.Join(base, "media", "clip.mp4")
+			if err := os.WriteFile(clip, []byte("media"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			man := ArchiveManifest{Author: job.Author, PostID: job.PostID, Assets: []ArchiveAsset{{Filename: "clip.mp4", Size: 5}}}
+			switch mode {
+			case "foreign manifest":
+				man.PostID = "foreign"
+			case "wrong size":
+				man.Assets[0].Size = 6
+			case "duplicate media":
+				man.Assets = append(man.Assets, man.Assets[0])
+			case "invalid hash":
+				man.Assets[0].SHA256 = "invalid"
+			}
+			if err := writeJSON(filepath.Join(base, "manifest.json"), man); err != nil {
+				t.Fatal(err)
+			}
+			switch mode {
+			case "missing manifest":
+				err = os.Remove(filepath.Join(base, "manifest.json"))
+			case "missing HTML":
+				err = os.Remove(filepath.Join(base, "index.html"))
+			case "missing media", "symlink media":
+				err = os.Remove(clip)
+				if err == nil && mode == "symlink media" {
+					err = os.Symlink(filepath.Join(base, "index.html"), clip)
+				}
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := store.removeOwned(job.OwnerID, job.ID, ""); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := store.restoreOwned(job.OwnerID, job.ID); err == nil {
+				t.Fatal("invalid archive restored")
+			}
+			if _, ok := store.get(job.ID); ok || len(store.trashed(job.OwnerID)) != 1 {
+				t.Fatal("failed restore changed visibility or trash")
+			}
+		})
+	}
+}
+
+func TestTrashPurgeRejectsStaleDeletionGeneration(t *testing.T) {
+	store, err := newStorage(t.TempDir(), testKey(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	job := trashTestJob(t, store, "bbbbbbbbbbbbbbbbbbbbbbbb")
+	if _, err := store.removeOwned(job.OwnerID, job.ID, ""); err != nil {
+		t.Fatal(err)
+	}
+	stale, ok := store.trashedJob(job.OwnerID, job.ID)
+	if !ok {
+		t.Fatal("missing trash generation")
+	}
+	if _, err := store.restoreOwned(job.OwnerID, job.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.removeOwned(job.OwnerID, job.ID, ""); err != nil {
+		t.Fatal(err)
+	}
+	unlock, ok := store.gates.tryWrite(job)
+	if !ok {
+		t.Fatal("cannot acquire purge gate")
+	}
+	n, err := store.purgeOwnedBeforeUnderGate(job.OwnerID, job.ID, "", time.Time{}, stale)
+	unlock()
+	if err == nil || n != 0 || len(store.trashed(job.OwnerID)) != 1 {
+		t.Fatal("stale purge removed a new trash generation")
+	}
+	if _, err := os.Stat(store.archiveDir(job.OwnerID, job.Author, job.PostID)); err != nil {
+		t.Fatal("stale purge removed files", err)
+	}
+	if n, err := store.purgeOwned(job.OwnerID, job.ID, ""); err != nil || n != 1 {
+		t.Fatalf("fresh purge failed: %d %v", n, err)
 	}
 }
