@@ -263,50 +263,94 @@ label { display: grid; min-width: 0; gap: 6px; color: var(--muted); font-weight:
 .topbar .header-logout:hover:enabled { background: var(--panel-2); }
 .topbar .update-notice {
   position: relative;
-  isolation: isolate;
-  width: auto;
-  padding-inline: 12px;
-  border-color: #4cbda4;
-  background: linear-gradient(125deg, #27736482, #164540b8);
-  color: #a0ffe2;
-  box-shadow: 0 0 14px #4bf0bf45;
-  font-size: .89rem;
-}
-.topbar .update-notice:hover:enabled,
-.topbar .update-notice:focus-visible {
-  border-color: #b2ffea;
-  background: #20534d;
-}
-.update-notice-dot {
-  position: absolute;
-  top: 3px;
-  right: 3px;
-  width: 6px;
-  height: 6px;
+  border-color: transparent;
   border-radius: 50%;
-  background: #a0ffe2;
-  pointer-events: none;
+  background: transparent;
 }
-.update-notice-dot::after {
-  content: '';
+.topbar .update-notice:hover:enabled {
+  border-color: #a3ffe149;
+  background: #6cf3d312;
+}
+.update-notice-core {
   position: absolute;
-  inset: 0;
-  border: 1px solid #86ffda;
-  border-radius: inherit;
-  animation: update-notice-pulse 1.8s ease-out infinite;
+  inset: 50% auto auto 50%;
+  width: 14px;
+  aspect-ratio: 1;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: radial-gradient(circle at 34% 31%, #eefffa, #a0ffe0 32%, #47d6bf 68%, #238da0);
+  box-shadow: 0 0 10px #7fffdab0, 0 0 22px #39d6c857;
 }
-.update-notice:disabled .update-notice-dot::after { animation: none; }
-@keyframes update-notice-pulse {
-  from { opacity: .9; transform: scale(1); }
-  80%, to { opacity: 0; transform: scale(2.8); }
+.update-notice-orbit {
+  position: absolute;
+  inset: 4px;
+  transform: rotate(-34deg) scaleY(.53);
+  border: 1.25px solid #9eefd591;
+  border-radius: 50%;
 }
+.update-notice-satellite {
+  position: absolute;
+  inset: -1px;
+  transform: rotate(-35deg);
+}
+.update-notice-satellite::after {
+  position: absolute;
+  inset: 50% -2px auto auto;
+  width: 5px;
+  height: 8px;
+  transform: translateY(-50%);
+  border-radius: 50%;
+  background: #d5faff;
+  box-shadow: 0 0 7px 2px #82e8ffb0;
+  content: "";
+}
+.update-notice-tooltip {
+  position: absolute;
+  inset-block-start: calc(100% + 10px);
+  inset-inline-end: -8px;
+  z-index: 1;
+  padding: 7px 11px;
+  border: 1px solid #75cdbe66;
+  border-radius: 9px;
+  background: var(--glass-raised-solid);
+  box-shadow: 0 8px 24px #0308128c;
+  color: #e0fff4;
+  font-size: .86rem;
+  font-weight: 600;
+  white-space: nowrap;
+  pointer-events: none;
+  visibility: hidden;
+}
+.update-notice-tooltip::before {
+  position: absolute;
+  inset-block-start: -4px;
+  inset-inline-end: 23px;
+  width: 6px;
+  aspect-ratio: 1;
+  transform: rotate(45deg);
+  border-block-start: inherit;
+  border-inline-start: inherit;
+  background: inherit;
+  content: "";
+}
+.update-notice:hover .update-notice-tooltip,
+.update-notice:focus-visible .update-notice-tooltip { visibility: visible; }
 @media (prefers-reduced-motion: no-preference) {
   .btn, .tiny-btn, .icon-btn, .stat, .nav-item, .settings-nav button {
     transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
   }
+  .update-notice:enabled .update-notice-satellite { animation: update-orbit 5s linear infinite; }
 }
-@media (prefers-reduced-motion: reduce) {
-  .update-notice-dot::after { animation: none; }
+@keyframes update-orbit {
+  from { transform: rotate(-35deg); }
+  to { transform: rotate(325deg); }
+}
+@media (forced-colors: active) {
+  .update-notice-core, .update-notice-satellite::after {
+    forced-color-adjust: none;
+    background: Highlight;
+  }
+  .update-notice-orbit { border-color: ButtonText; }
 }
 
 .avatar, .subscription-avatar {
@@ -777,7 +821,6 @@ label { display: grid; min-width: 0; gap: 6px; color: var(--muted); font-weight:
   .masthead, .workspace { padding-inline: 14px; }
   .masthead { gap: 9px; }
   .moon { width: 70px; inset-inline-end: 6vw; inset-block-start: 4.8rem; }
-  .topbar .update-notice,
   .topbar .header-open-post { width: 40px; padding-inline: 0; }
   .header-action-label { display: none; }
   .workspace-body { display: block; }
