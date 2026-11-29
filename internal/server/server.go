@@ -417,6 +417,7 @@ func (a *App) Handler() http.Handler {
 	private.HandleFunc("GET /api/admin/trash", a.adminTrashStatus)
 	private.HandleFunc("POST /api/admin/trash/cleanup", a.adminTrashCleanup)
 	private.HandleFunc("GET /api/admin/updates", a.adminUpdates)
+	private.HandleFunc("POST /api/admin/updates/{action}", a.adminRunUpdate)
 	private.HandleFunc("GET /api/admin/users", a.adminUsers)
 	private.HandleFunc("PUT /api/admin/users/{id}/permissions", a.adminUserPermissions)
 	private.HandleFunc("GET /api/admin/registration", a.adminRegistration)

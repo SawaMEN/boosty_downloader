@@ -1,6 +1,7 @@
 package server
 
 import (
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -154,5 +155,48 @@ func TestReadUpdateStatusBoundedAndNoFollow(t *testing.T) {
 	}
 	if _, err := readUpdateStatus(fifo); err == nil {
 		t.Fatal("FIFO accepted")
+	}
+}
+
+func TestAdminQueuesOneHostUpdateAtATime(t *testing.T) {
+	root := t.TempDir()
+	app, err := New(Config{AdminUser: "admin", AdminPassword: "strong-password-123", SecretKey: testKey(t), DataDir: root})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(app.Close)
+	handler := app.Handler()
+	admin := testLogin(t, app, "admin", "strong-password-123")
+	member := testMember(t, app, "updateguest")
+	checkPath := "/api/admin/updates/check"
+	request := func(method, path string, cookie *http.Cookie, want int) string {
+		t.Helper()
+		recorder := httptest.NewRecorder()
+		handler.ServeHTTP(recorder, reqAs(method, path, "", cookie))
+		if recorder.Code != want {
+			t.Fatalf("%s %s: want %d, got %d: %s", method, path, want, recorder.Code, recorder.Body.String())
+		}
+		return recorder.Body.String()
+	}
+	request("POST", checkPath, member, http.StatusForbidden)
+	request("POST", checkPath, admin, http.StatusServiceUnavailable)
+	if err := os.WriteFile(filepath.Join(root, updateBridgeFile), nil, 0644); err != nil {
+		t.Fatal(err)
+	}
+	request("POST", "/api/admin/updates/restart", admin, http.StatusBadRequest)
+	result := request("POST", checkPath, admin, http.StatusAccepted)
+	request("POST", "/api/admin/updates/apply", admin, http.StatusConflict)
+
+	runID := pendingUpdateRun(root)
+	if len(runID) != 32 || !strings.Contains(result, runID) {
+		t.Fatalf("request and response disagree on run ID: %q, %s", runID, result)
+	}
+	data, err := os.ReadFile(filepath.Join(root, updateRequestFile))
+	if err != nil || string(data) != "check "+runID+"\n" {
+		t.Fatalf("unexpected host request: %q, %v", data, err)
+	}
+	result = request("GET", "/api/admin/updates", admin, http.StatusOK)
+	if !strings.Contains(result, runID) || !strings.Contains(result, `"webActions":true`) {
+		t.Fatalf("queued operation not visible: %s", result)
 	}
 }

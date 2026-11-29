@@ -8,25 +8,94 @@ PROJECT=/opt/boosty-downloader
 BIN=/usr/local/boosty-downloader/boosty-downloader
 REPO=SawaMEN/boosty_downloader
 STATUS="$DATA/update-status.json"
+REQUEST="$DATA/update-request.txt"
+BRIDGE="$DATA/update-web-ready"
+PATH_UNIT=boosty-downloader-update.path
 
 [[ ${EUID:-$(id -u)} -eq 0 ]] || { echo 'Updater requires root.' >&2; exit 1; }
 [[ -d "$DATA" && -f "$ETC/mode" && -f "$ETC/environment" ]] || { echo 'Boosty Downloader is not installed.' >&2; exit 1; }
 command -v flock >/dev/null || { echo 'flock is required.' >&2; exit 1; }
 command -v python3 >/dev/null || { echo 'python3 is required.' >&2; exit 1; }
-mkdir -p /run/lock
-exec 9>/run/lock/boosty-downloader-maintenance.lock
-flock -n 9 || { echo 'Установка или обновление уже выполняется.' >&2; exit 1; }
+if [[ ${1:-} != --enable-web ]]; then
+  mkdir -p /run/lock
+  exec 9>/run/lock/boosty-downloader-maintenance.lock
+  if [[ $# == 0 ]]; then
+    flock -w 120 9
+  else
+    flock -n 9
+  fi || { echo 'Установка или обновление уже выполняется.' >&2; exit 1; }
+fi
+
+enable_web_updates() {
+  local unit_file="/etc/systemd/system/$PATH_UNIT" marker
+  if [[ ! -f "$unit_file" ]]; then
+    if ! cat > "$unit_file" <<EOF
+[Unit]
+Description=Watch for Boosty Downloader administrator update requests
+
+[Path]
+PathExists=$REQUEST
+Unit=boosty-downloader-update.service
+
+[Install]
+WantedBy=multi-user.target
+EOF
+    then return 1; fi
+    chmod 0644 "$unit_file" || return 1
+    systemctl daemon-reload || return 1
+  fi
+  systemctl enable --now "$PATH_UNIT" || return 1
+  marker="$(mktemp "$DATA/.update-ready-XXXXXX")" || return 1
+  if ! chmod 0644 "$marker" || ! mv -fT -- "$marker" "$BRIDGE"; then
+    rm -f -- "$marker"
+    return 1
+  fi
+}
 
 force=0
+check_only=0
 apply_override=0
 rollback=0
+web_run=''
 case "${1:-}" in
   '') ;;
   --force) force=1 ;;
+  --check) force=1; check_only=1 ;;
   --apply) force=1; apply_override=1 ;;
   --rollback) rollback=1 ;;
-  *) echo 'Use: bdy-auto-update [--force|--apply|--rollback]' >&2;exit 2 ;;
+  --enable-web) enable_web_updates; exit $? ;;
+  *) echo 'Use: bdy-auto-update [--check|--force|--apply|--rollback|--enable-web]' >&2; exit 2 ;;
 esac
+
+# An existing installation may receive the new updater before its watcher.
+if [[ ! -f "$BRIDGE" || ! -f "/etc/systemd/system/$PATH_UNIT" ]]; then
+  enable_web_updates >/dev/null || echo 'Не удалось подключить веб-управление обновлениями.' >&2
+fi
+
+if [[ $# == 0 && ( -e "$REQUEST" || -L "$REQUEST" ) ]]; then
+  if request="$(python3 - "$REQUEST" <<'PY'
+import os,re,stat,sys
+fd=os.open(sys.argv[1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+with os.fdopen(fd, 'rb') as f:
+    if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):
+        sys.exit(1)
+    data=f.read(65)
+    match=re.fullmatch(rb'(check|apply|rollback) ([0-9a-f]{32})\n', data)
+    if not match:
+        sys.exit(1)
+    print(match[1].decode(), match[2].decode())
+PY
+)"; then
+    read -r action web_run <<< "$request"
+    case "$action" in
+      check) force=1; check_only=1 ;;
+      apply) force=1; apply_override=1 ;;
+      rollback) rollback=1 ;;
+    esac
+  else
+    rm -f -- "$REQUEST"
+  fi
+fi
 
 read -r channel hours apply < <(python3 - "$DATA/accounts.json" <<'PY'
 import json,sys
@@ -46,17 +115,24 @@ mode="$(cat "$ETC/mode")"
 [[ "$mode" == native || "$mode" == docker ]] || { echo 'Invalid installation mode.' >&2;exit 1; }
 current="$(cat "$ETC/installed-release" 2>/dev/null || true)"
 latest=''
+work=''
+web_pending=0
 
 status() {
-  local state="$1" message="$2"
-  BD_STATE="$state" BD_DETAIL="$message" BD_CHANNEL="$channel" BD_LATEST="$latest" BD_INSTALLED="$current" BD_APPLY="$apply" \
-    python3 - "$STATUS" <<'PY'
+  local state="$1" message="$2" can_rollback=0
+  if [[ "$mode" == native && -s "$BIN.prev" ]] ||
+     { [[ "$mode" == docker && -d "$PROJECT.prev" ]] && docker image inspect boosty-downloader:rollback >/dev/null 2>&1; }; then
+    can_rollback=1
+  fi
+  BD_RUN="$web_run" BD_ROLLBACK="$can_rollback" BD_STATE="$state" BD_DETAIL="$message" BD_CHANNEL="$channel" BD_LATEST="$latest" BD_INSTALLED="$current" BD_APPLY="$apply" \
+    python3 - "$STATUS" <<'PY' || return 1
 import datetime,json,os,sys,tempfile
 path=sys.argv[1]
 data={'checkedAt':datetime.datetime.now(datetime.timezone.utc).isoformat(),
       'state':os.environ['BD_STATE'],'detail':os.environ['BD_DETAIL'],
       'channel':os.environ['BD_CHANNEL'],'latest':os.environ['BD_LATEST'],
-      'installed':os.environ['BD_INSTALLED'],'autoApply':os.environ['BD_APPLY']=='1'}
+      'installed':os.environ['BD_INSTALLED'],'autoApply':os.environ['BD_APPLY']=='1',
+      'runId':os.environ['BD_RUN'],'rollbackAvailable':os.environ['BD_ROLLBACK']=='1'}
 fd,tmp=tempfile.mkstemp(prefix='.update-status-',dir=os.path.dirname(path))
 try:
     with os.fdopen(fd,'w',encoding='utf-8') as f:
@@ -66,7 +142,29 @@ try:
 finally:
     if os.path.exists(tmp):os.unlink(tmp)
 PY
+  case "$state" in
+    checking|applying|rolling_back) ;;
+    *) web_pending=0 ;;
+  esac
 }
+
+cleanup() {
+  local result=$?
+  if [[ -n "$web_run" ]]; then
+    if ((web_pending)); then
+      status failed 'Служба завершилась до окончания операции. Подробности в журнале службы.' || true
+    fi
+    rm -f -- "$REQUEST"
+  fi
+  if [[ -n "$work" ]]; then rm -rf -- "$work"; fi
+  return "$result"
+}
+trap cleanup EXIT
+if [[ -n "$web_run" ]]; then
+  web_pending=1
+  if ((rollback)); then status rolling_back 'Восстанавливаем предыдущую версию.'
+  else status checking 'Проверяем опубликованную сборку dev.'; fi
+fi
 
 # Health is checked on loopback and does not contact any external service.
 health() {
@@ -160,7 +258,6 @@ if ! command -v curl >/dev/null; then
 fi
 # Root-owned temporary directory, outside the service-writable data tree.
 work="$(mktemp -d)"
-trap 'rm -rf -- "$work"' EXIT
 release_url="https://github.com/$REPO/releases/download/dev"
 if ! curl -fLsS --retry 2 --connect-timeout 10 --max-time 70 "$release_url/SHA256SUMS" -o "$work/SHA256SUMS"; then
   status unavailable "Релиз dev недоступен."
@@ -176,9 +273,12 @@ if [[ "$latest" == "$current" ]];then
   status up_to_date 'Установлена последняя выбранная версия.'
   exit 0
 fi
-if (( !apply && !apply_override ));then
-  status available 'Доступна новая версия. Автоматическое применение отключено администратором.'
+if ((check_only || (!apply && !apply_override))); then
+  status available 'Доступна новая версия.'
   exit 0
+fi
+if [[ -n "$web_run" ]]; then
+  status applying 'Проверяем файлы релиза, устанавливаем сборку и проверяем запуск.'
 fi
 
 # Fetch the exact checked source before applying either mode. Host scripts

@@ -451,6 +451,39 @@ class BrowserE2E(unittest.TestCase):
         expect(page.locator("#accessToken")).to_have_value("")
 
 
+    def test_update_controls_follow_host_status(self):
+        self.login()
+        page = self.page
+        root = Path(self.tmp.name) / "state"
+        marker = root / "update-web-ready"
+        request = root / "update-request.txt"
+        status = root / "update-status.json"
+        marker.touch()
+        try:
+            page.locator('#navigation [data-page="settings"]').click()
+            page.locator('[data-settings="updates"]').click()
+            expect(page.locator("#adminUpdateCheck")).to_be_enabled()
+            page.locator("#adminUpdateCheck").click()
+            expect(page.locator("#adminUpdateReport")).to_contain_text("Запрос передан")
+            self.assertTrue(request.read_text().startswith("check "))
+            run_id = request.read_text().split()[1]
+            candidate = root / ".browser-update-status"
+            candidate.write_text(json.dumps({
+                "state": "available", "runId": run_id,
+                "installed": "dev-current", "latest": "dev-next",
+            }))
+            candidate.replace(status)
+            request.unlink()
+            expect(page.locator("#adminUpdateApply")).to_be_enabled()
+            expect(page.locator("#updateNotice")).to_be_visible()
+            page.once("dialog", lambda dialog: dialog.dismiss())
+            page.locator("#adminUpdateApply").click()
+            self.assertFalse(request.exists())
+        finally:
+            for path in (marker, request, status):
+                path.unlink(missing_ok=True)
+
+
     def test_z_archive_download_sharing_revision_and_trash(self):
         """Real browser + HTTPS server, using only local filesystem fixtures."""
         archive = "/api/jobs/" + ARCHIVE_JOB_ID

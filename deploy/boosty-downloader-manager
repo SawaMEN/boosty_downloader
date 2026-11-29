@@ -160,8 +160,8 @@ reset_password() {
   if [[ "$previous" == docker ]]; then docker_cmd up -d --force-recreate; else operate start; fi
 }
 update() {
-  local arg="${1:---force}"
-  [[ "$arg" == --force || "$arg" == --apply || "$arg" == --rollback ]] || die 'update: --force или --apply'
+  local arg="${1:---check}"
+  [[ "$arg" == --check || "$arg" == --force || "$arg" == --apply || "$arg" == --rollback ]] || die 'update: --check или --apply'
   [[ -x /usr/local/bin/bdy-auto-update ]] || die 'Служба обновлений не установлена. Запустите установщик.'
   /usr/local/bin/bdy-auto-update "$arg"
   if [[ -r "$DATA/update-status.json" ]]; then
@@ -239,7 +239,7 @@ uninstall() {
   check_delete_roots "${roots[@]}" || die 'Удаление не начато.'
   heading '[1/4] Остановка служб и таймеров'
   local unit
-  for unit in boosty-downloader-update.timer boosty-downloader-cert-renew.timer boosty-downloader-update.service boosty-downloader-cert-renew.service "$UNIT"; do
+  for unit in boosty-downloader-update.path boosty-downloader-update.timer boosty-downloader-cert-renew.timer boosty-downloader-update.service boosty-downloader-cert-renew.service "$UNIT"; do
     stop_unit "$unit" || die "Не удалось безопасно остановить $unit."
   done
   heading '[2/4] Очистка Docker (только ресурсы проекта)'
@@ -265,13 +265,14 @@ uninstall() {
   fi
   heading '[3/4] Удаление компонентов и резервных версий приложения'
   rm -f -- /etc/systemd/system/boosty-downloader.service \
-    /etc/systemd/system/boosty-downloader-update.{service,timer} \
+    /etc/systemd/system/boosty-downloader-update.{path,service,timer} \
     /etc/systemd/system/boosty-downloader-cert-renew.{service,timer}
   systemctl daemon-reload
   check_delete_roots "${app_roots[@]}" || die 'Пути компонентов изменились.'
   rm -rf -- "${app_roots[@]}"
   rm -f -- /usr/local/bin/bdy-auto-update{,.new} /usr/local/bin/bdy-cert-renew{,.new} \
     /usr/local/bin/boosty-dbcheck{,.prev,.new,.rollback}
+  rm -f -- "$DATA/update-request.txt" "$DATA/update-web-ready"
   heading '[4/4] Данные и настройки'
   if ((purge)); then
     check_delete_roots "$DATA" "$ETC" || die 'Данные не удалены.'

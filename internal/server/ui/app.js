@@ -68,6 +68,7 @@ function enterApp() {
   updatePermissionUI();
   nav('home');
   refreshAll();
+  if (state.user.admin) loadAdminUpdates();
 }
 function toggleSidebar(open) {
   $('sidebar').classList.toggle('open', open);
@@ -101,6 +102,7 @@ function nav(page) {
   if (page === 'settings' && state.user?.admin && !currentPolicy) loadAdminPanel();
 }
 function showSettings(section) {
+  if (section === 'updates') loadAdminUpdates();
   for (const button of document.querySelectorAll('[data-settings]')) {
     if (button.dataset.settings === section) button.setAttribute('aria-current', 'true');
     else button.removeAttribute('aria-current');
@@ -366,6 +368,10 @@ function events(){
    else nav(b.dataset.go);
  };
  for(const b of document.querySelectorAll('[data-settings]'))b.onclick=()=>showSettings(b.dataset.settings);
+ $('updateNotice').onclick=()=>{
+   nav('settings');
+   showSettings('updates');
+ };
  $('quickPost').onclick=()=>openDialog('postEntryDialog');
  $('closePostEntry').onclick=()=>$('postEntryDialog').close();
  $('openForm').addEventListener('submit', async event=>{

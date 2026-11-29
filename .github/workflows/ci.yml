@@ -42,7 +42,7 @@ jobs:
           fi
       - name: Check shell syntax and installer help
         run: |
-          for script in install.sh deploy/boosty-downloader-manager deploy/boosty-downloader-cert-renew deploy/boosty-video-deps deploy/boosty-auto-update tests/rollback_smoke.sh tests/debian_runtime_smoke.sh; do bash -n "$script"; done
+          for script in install.sh deploy/boosty-auto-update deploy/boosty-downloader-manager deploy/boosty-downloader-cert-renew deploy/boosty-video-deps deploy/boosty-auto-update tests/rollback_smoke.sh tests/debian_runtime_smoke.sh; do bash -n "$script"; done
           bash install.sh --help >/dev/null
           if bash install.sh --mode invalid >/dev/null 2>&1; then
             echo "invalid installation mode was accepted"; exit 1
@@ -271,6 +271,8 @@ jobs:
           curl -kfsS -b "$RUNNER_TEMP/boosty-cookies.txt" https://127.0.0.1:18443/api/jobs
           sudo bdy status
           sudo bdy doctor
+          sudo systemctl is-active --quiet boosty-downloader-update.path
+          sudo test -f /var/lib/boosty-downloader/update-web-ready
           if [ "$MODE" = native ]; then
             command -v boosty-dbcheck
             boosty-dbcheck --help >/dev/null 2>&1

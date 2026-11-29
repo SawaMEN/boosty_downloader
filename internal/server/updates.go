@@ -1,17 +1,19 @@
 package server
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
-// The web service only stores policy and reads the status left by a separate
-// root-owned host updater. It never executes arbitrary shell commands or
-// receives a Docker socket, systemd privileges, or GitHub credentials.
+// The host updater verifies and applies releases. The web panel can only
+// queue predefined operations.
 type AutoUpdatePolicy struct {
 	Channel    string `json:"channel"`
 	CheckHours int    `json:"checkHours"`
@@ -33,13 +35,15 @@ func validateAutoUpdatePolicy(p AutoUpdatePolicy) error {
 }
 
 type updateStatus struct {
-	CheckedAt string `json:"checkedAt"`
-	State     string `json:"state"`
-	Detail    string `json:"detail"`
-	Channel   string `json:"channel"`
-	Latest    string `json:"latest"`
-	Installed string `json:"installed"`
-	AutoApply bool   `json:"autoApply"`
+	CheckedAt         string `json:"checkedAt"`
+	State             string `json:"state"`
+	Detail            string `json:"detail"`
+	Channel           string `json:"channel"`
+	Latest            string `json:"latest"`
+	Installed         string `json:"installed"`
+	AutoApply         bool   `json:"autoApply"`
+	RunID             string `json:"runId,omitempty"`
+	RollbackAvailable bool   `json:"rollbackAvailable"`
 }
 
 const maxUpdateStatusBytes = 16 << 10
@@ -64,7 +68,7 @@ func readUpdateStatus(path string) (updateStatus, error) {
 	if err := json.Unmarshal(b, &result); err != nil {
 		return updateStatus{}, errors.New("повреждён журнал обновлений")
 	}
-	if len(result.Detail) > 1024 || len(result.Latest) > 128 || len(result.Installed) > 128 {
+	if len(result.Detail) > 1024 || len(result.Latest) > 128 || len(result.Installed) > 128 || len(result.RunID) > 32 {
 		return updateStatus{}, errors.New("журнал обновлений содержит слишком длинные поля")
 	}
 	return result, nil
@@ -80,5 +84,89 @@ func (a *App) adminUpdates(w http.ResponseWriter, r *http.Request) {
 		fail(w, 500, "не удалось прочитать журнал обновлений")
 		return
 	}
-	reply(w, 200, map[string]any{"status": status, "policy": a.accounts.policy().Updates})
+	root := a.store.root
+	reply(w, 200, map[string]any{
+		"status":       status,
+		"policy":       a.accounts.policy().Updates,
+		"webActions":   updateBridgeReady(root),
+		"pendingRunId": pendingUpdateRun(root),
+	})
+}
+
+const updateRequestFile = "update-request.txt"
+const updateBridgeFile = "update-web-ready"
+
+func updateBridgeReady(root string) bool {
+	info, err := os.Lstat(filepath.Join(root, updateBridgeFile))
+	return err == nil && info.Mode().IsRegular()
+}
+
+func pendingUpdateRun(root string) string {
+	f, err := openArchiveRegular(root, updateRequestFile)
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, 65))
+	fields := strings.Fields(string(data))
+	if err != nil || len(data) > 64 || len(fields) != 2 || len(fields[1]) != 32 {
+		return ""
+	}
+	if _, err := hex.DecodeString(fields[1]); err != nil {
+		return ""
+	}
+	return fields[1]
+}
+
+// Publish a complete request in one operation without replacing a queued or
+// running operation. The host removes the request after writing its outcome.
+func queueHostUpdate(root, action string) (string, error) {
+	var random [16]byte
+	if _, err := rand.Read(random[:]); err != nil {
+		return "", err
+	}
+	runID := hex.EncodeToString(random[:])
+	f, err := os.CreateTemp(root, ".update-request-*")
+	if err != nil {
+		return "", err
+	}
+	defer os.Remove(f.Name())
+	_, writeErr := io.WriteString(f, action+" "+runID+"\n")
+	closeErr := f.Close()
+	if err := errors.Join(writeErr, closeErr); err != nil {
+		return "", err
+	}
+	if err := os.Link(f.Name(), filepath.Join(root, updateRequestFile)); err != nil {
+		return "", err
+	}
+	return runID, nil
+}
+
+func (a *App) adminRunUpdate(w http.ResponseWriter, r *http.Request) {
+	if !principal(r).Admin {
+		fail(w, 403, "только администратор")
+		return
+	}
+	action := r.PathValue("action")
+	switch action {
+	case "check", "apply", "rollback":
+	default:
+		fail(w, 400, "неизвестное действие обновления")
+		return
+	}
+	root := a.store.root
+	if !updateBridgeReady(root) {
+		fail(w, 503, "служба обновлений ещё не подключена к панели")
+		return
+	}
+	runID, err := queueHostUpdate(root, action)
+	if errors.Is(err, os.ErrExist) {
+		fail(w, 409, "другое действие уже выполняется")
+		return
+	}
+	if err != nil {
+		fail(w, 500, "не удалось передать запрос службе обновлений")
+		return
+	}
+	reply(w, 202, map[string]string{"runId": runID})
 }

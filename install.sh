@@ -673,6 +673,8 @@ install -m 0644 "$ROOT/deploy/systemd/boosty-downloader-update.timer" /etc/syste
 systemctl daemon-reload
 systemctl enable --now boosty-downloader-update.timer ||
   say 'Предупреждение: таймер проверки обновлений не запущен.'
+/usr/local/bin/bdy-auto-update --enable-web ||
+  say 'Предупреждение: веб-управление обновлениями подключится при запуске таймера.'
 
 display="$PUBLIC_HOST"
 [[ "$display" == *:* ]] && display="[$display]"
