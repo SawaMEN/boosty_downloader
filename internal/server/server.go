@@ -376,7 +376,7 @@ func (a *App) Handler() http.Handler {
 	public.HandleFunc("GET /ui/{asset}", func(w http.ResponseWriter, r *http.Request) {
 		name := r.PathValue("asset")
 		switch name {
-		case "app.js", "library.js", "player.js", "subscriptions.js", "admin.js":
+		case "app.js", "library.js", "subscriptions.js", "admin.js":
 			w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
 		case "style.css":
 			w.Header().Set("Content-Type", "text/css; charset=utf-8")

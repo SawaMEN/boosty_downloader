@@ -88,7 +88,9 @@ async function loadAuthors() {
         name.append(text('strong', a.name));
         name.append(text('small', `${a.archives} архивных публикаций`, 'muted'));
         card.append(name);
-        card.append(libraryAction('Публикации ↗', () => chooseAuthor(a.name)));
+        const publications = libraryAction('Публикации', () => chooseAuthor(a.name));
+        publications.append(glyph('arrow-right'));
+        card.append(publications);
         card.append(libraryAction('Убрать', () => unpin(a.name), 'secondary'));
         pins.append(card);
       });
@@ -96,7 +98,8 @@ async function loadAuthors() {
     const active = state.feedAuthor;
     if ($('pinFeedAuthor')) {
       $('pinFeedAuthor').hidden = !active;
-      $('pinFeedAuthor').textContent = authorsCache.some(a => a.name === active && a.pinned) ? '★ Автор сохранён' : '☆ Сохранить автора';
+      const pinned = authorsCache.some(a => a.name === active && a.pinned);
+      $('pinFeedAuthor').replaceChildren(glyph(pinned ? 'star-filled' : 'star'), pinned ? 'Автор сохранён' : 'Сохранить автора');
     }
   } catch(err) { toast(err.message, true); }
 }

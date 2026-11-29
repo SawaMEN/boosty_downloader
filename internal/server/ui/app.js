@@ -6,8 +6,11 @@ let postRequest = 0;
 const optionNames=['Comments','Files','Video','Audio','Sync'];
 const text = (tag,value,cls) => {const node=document.createElement(tag);node.textContent=String(value??'');if(cls)node.className=cls;return node};
 function el(tag,cls,attrs={}){const node=document.createElement(tag);if(cls)node.className=cls;for(const [key,value] of Object.entries(attrs))node.setAttribute(key,value);return node}
+function glyph(name) {
+  return el('span', 'glyph ' + name, {'aria-hidden':'true'});
+}
 function safeLink(textValue,href,download=false){const a=text('a',textValue,'tiny-btn');a.href=href;if(download)a.download='';else if(href.startsWith('http')){a.target='_blank';a.rel='noopener noreferrer'}return a}
-function empty(title,detail=''){const root=el('div','empty-state');root.append(text('div','◇'));root.append(text('strong',title));if(detail)root.append(text('p',detail));return root}
+function empty(title,detail=''){const root=el('div','empty-state');root.append(glyph('archive'));root.append(text('strong',title));if(detail)root.append(text('p',detail));return root}
 function toast(msg, isError = false) {
   clearTimeout(state.toastTimer);
   const node = $('toast');
@@ -197,8 +200,9 @@ function buildJob(job, shared, compact) {
     }
     if (controls.children.length) {
       const details = el('details', 'job-controls', {'data-job-id':job.id});
-      details.append(text('summary', '⋯', 'icon-btn'), controls);
-      details.firstChild.setAttribute('aria-label', 'Действия для публикации');
+      const trigger = el('summary', 'icon-btn', {'aria-label':'Действия для публикации'});
+      trigger.append(glyph('more'));
+      details.append(trigger, controls);
       actions.append(details);
     }
   }
@@ -267,7 +271,12 @@ function renderMedia(p,m){const wrap=el('div','post-media');const title=text('st
  } else if(m.type==='audio_file') {mediaNode=el('audio');mediaNode.controls=true;mediaNode.preload='none';mediaNode.src=streamUrl(p.source,m.index,true)}
  else if(m.type==='image'){mediaNode=el('img');mediaNode.loading='lazy';mediaNode.src=streamUrl(p.source,m.index,true);mediaNode.alt=m.title||'Изображение'}
  if(mediaNode && permissionValue('streamMedia'))wrap.append(mediaNode);
- if(permissionValue('streamMedia'))actions.append(safeLink('↓ Скачать на компьютер',streamUrl(p.source,m.index),true));wrap.append(actions);return wrap;
+ if(permissionValue('streamMedia')){
+   const download = safeLink('Скачать на компьютер',streamUrl(p.source,m.index),true);
+   download.prepend(glyph('download'));
+   actions.append(download);
+ }
+ wrap.append(actions);return wrap;
 }
 async function openPost(url){if(!url)throw new Error('Укажите ссылку на публикацию');if(!permissionValue('browsePosts'))return;
  const request=++postRequest;

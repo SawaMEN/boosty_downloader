@@ -30,7 +30,7 @@ func TestBoostyDraftRunsPreserveParagraphWhitespaceAndMediaOrder(t *testing.T) {
 	}
 	html := rendered.String()
 	if strings.Contains(html, "PRIVATE") || !strings.Contains(html, "Hello world!") ||
-		!strings.Contains(html, "Next line") || !strings.Contains(html, "white-space:pre-wrap") {
+		!strings.Contains(html, "Next line") || !strings.Contains(html, "white-space: pre-wrap") {
 		t.Fatalf("HTML lost paragraph/newline or exposed signed metadata: %s", html)
 	}
 	if strings.Index(html, "Hello world!") > strings.Index(html, "image1.jpg") ||
@@ -105,5 +105,28 @@ func TestDeletedCommentsPreserveRepliesAndPartialExplanation(t *testing.T) {
 	updated, err := archiveContentFingerprint(manifest, nil, views)
 	if err != nil || fingerprint == updated {
 		t.Fatal("comment partial-status reason not included in revision fingerprint")
+	}
+}
+
+func TestArchiveLunaStylesStaySelfContained(t *testing.T) {
+	var out bytes.Buffer
+	asset := ArchiveAsset{Type: "image", Filename: "picture.jpg"}
+	data := renderData{
+		ArchiveManifest: ArchiveManifest{Title: "Offline copy"},
+		Blocks:          []archiveBlock{{Type: "image", Asset: &asset}},
+	}
+	if err := pageTemplate.Execute(&out, data); err != nil {
+		t.Fatal(err)
+	}
+	html := out.String()
+	for _, fragment := range []string{"<style>", "--accent: #ead29b", "--bg: #090e1c", `src="media/picture.jpg"`} {
+		if !strings.Contains(html, fragment) {
+			t.Errorf("archive is missing %q", fragment)
+		}
+	}
+	for _, dependency := range []string{"<link", "<script", "@import", "/ui/", "url("} {
+		if strings.Contains(html, dependency) {
+			t.Errorf("archive unexpectedly depends on %q", dependency)
+		}
 	}
 }

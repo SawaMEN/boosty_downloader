@@ -55,9 +55,66 @@ type commentView struct {
 
 const postHTML = `<!doctype html>
 <html lang="ru"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer">
-<title>{{.Title}}</title><style>:root{color-scheme:dark}body{font:16px/1.6 system-ui,sans-serif;margin:0;background:#101319;color:#e5e9f0}main{max-width:820px;margin:auto;padding:24px}h1{line-height:1.2}header,.panel,article{background:#1c222c;border:1px solid #303949;padding:20px;border-radius:14px;margin:14px 0}a{color:#92bfff;overflow-wrap:anywhere}video,audio,img{max-width:100%;border-radius:10px}img{height:auto}article{margin-left:calc(min(var(--level),6)*16px)}small,.dim{color:#aeb9ca}ul{padding-left:20px}.body-block{margin:16px 0;white-space:pre-wrap;overflow-wrap:anywhere}.comment-body{white-space:pre-wrap;overflow-wrap:anywhere}.unavailable{border:1px dashed #5e6570;padding:12px;border-radius:8px}</style></head>
-<body><main><p><a href="/">← Медиатека</a></p>
-<header><h1>{{.Title}}</h1><p class="dim">{{.Author}} · Обновление архива: {{.CapturedAt.Format "02.01.2006 15:04"}} UTC</p><p><a href="{{.Source}}" target="_blank" rel="noreferrer noopener">Оригинал Boosty</a></p></header>
+<title>{{.Title}}</title><style>
+:root {
+  color-scheme: dark;
+  --bg: #090e1c;
+  --panel: #141e30;
+  --stroke: #33415c;
+  --text: #f0f3fa;
+  --muted: #abb8d0;
+  --accent: #ead29b;
+  --radius: 15px;
+  font: 16px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif;
+  color: var(--text);
+  background: var(--bg);
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  min-height: 100vh;
+  background:
+    radial-gradient(circle at 33px 47px, #b8cdf469 0 1px, transparent 1.3px) 0 0 / 193px 169px,
+    radial-gradient(circle at 106px 32px, #ead29b64 0 1px, transparent 1.3px) 0 0 / 281px 209px,
+    radial-gradient(ellipse at 84% 0%, #283957a6, transparent 45rem);
+}
+main { width: min(100%, 880px); margin-inline: auto; padding: clamp(14px, 4vw, 36px); }
+h1 { margin: 0; font-size: clamp(1.6rem, 4vw, 2.45rem); line-height: 1.16; }
+h1, h2, p, li { overflow-wrap: anywhere; }
+h2 { margin: 0 0 10px; font-size: 1.22rem; }
+header, .panel {
+  margin-block: 14px;
+  padding: clamp(14px, 3vw, 24px);
+  border: 1px solid var(--stroke);
+  border-radius: var(--radius);
+  background: var(--panel);
+  background: color-mix(in srgb, var(--panel) 86%, transparent);
+}
+.archive-nav { margin: 0; font-size: .9rem; }
+header p { margin-block: 8px 0; }
+a { color: var(--accent); overflow-wrap: anywhere; }
+a:focus-visible, video:focus-visible, audio:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.archive-source { display: inline-flex; padding: 5px 10px; border: 1px solid var(--stroke); border-radius: 8px; }
+video, audio, img { max-width: 100%; border-radius: 10px; }
+video, img { display: block; height: auto; }
+article {
+  margin-block: 9px;
+  margin-inline-start: calc(min(var(--level), 6) * clamp(4px, 1.5vw, 14px));
+  padding: 9px 12px;
+  border: 1px solid var(--stroke);
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+  background: var(--panel);
+}
+small, .dim { color: var(--muted); }
+ul { padding-inline-start: 20px; }
+.body-block, .comment-body { white-space: pre-wrap; overflow-wrap: anywhere; }
+.body-block { margin-block: 14px; }
+.comment-body { margin-block: 5px 0; }
+.unavailable { border: 1px dashed var(--stroke); padding: 10px 12px; border-radius: 8px; }
+</style></head>
+<body><main><nav class="archive-nav" aria-label="Навигация архива"><a href="/">Медиатека</a></nav>
+<header><h1>{{.Title}}</h1><p class="dim">{{.Author}} · Обновление архива: {{.CapturedAt.Format "02.01.2006 15:04"}} UTC</p><p><a class="archive-source" href="{{.Source}}" target="_blank" rel="noreferrer noopener">Оригинал Boosty</a></p></header>
 <section class="panel" aria-label="Содержание публикации">{{range .Blocks}}
 {{if eq .Type "header"}}<h2 class="body-block">{{template "inline" .}}</h2>
 {{else if eq .Type "list"}}<ul class="body-block"><li>{{template "inline" .}}</li></ul>
