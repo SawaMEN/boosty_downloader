@@ -153,13 +153,17 @@ type dashProbeStream struct {
 }
 
 func probeDASHPeriod(ctx context.Context, ffprobe, path string, duration float64) ([]dashProbeStream, error) {
-	fields := "stream=codec_type,codec_name,profile,level,width,height,pix_fmt,sample_aspect_ratio,field_order,color_range,color_space,color_transfer,color_primaries,chroma_location,sample_fmt,sample_rate,channels,channel_layout,time_base,extradata_hash:format=duration"
+	fields := "stream=codec_type,codec_name,profile,level,width,height,pix_fmt,sample_aspect_ratio,field_order,color_range,color_space,color_transfer,color_primaries,chroma_location,sample_fmt,sample_rate,channels,channel_layout,time_base,extradata_hash,duration,start_time:format=duration"
 	raw, err := exec.CommandContext(ctx, ffprobe, "-v", "error", "-protocol_whitelist", "file,pipe,data", "-show_streams", "-show_data_hash", "sha256", "-show_entries", fields, "-of", "json", path).Output()
 	if err != nil {
 		return nil, errors.New("DASH: не удалось проверить локальные дорожки")
 	}
 	var result struct {
-		Streams []dashProbeStream `json:"streams"`
+		Streams []struct {
+			dashProbeStream
+			Duration  string `json:"duration"`
+			StartTime string `json:"start_time"`
+		} `json:"streams"`
 		Format  struct {
 			Duration string `json:"duration"`
 		} `json:"format"`
@@ -175,12 +179,24 @@ func probeDASHPeriod(ctx context.Context, ffprobe, path string, duration float64
 		(len(result.Streams) == 2 && result.Streams[1].CodecType != "audio") {
 		return nil, errors.New("DASH: неподдерживаемый состав локальных дорожек")
 	}
+	signature := make([]dashProbeStream, 0, len(result.Streams))
 	for _, stream := range result.Streams {
 		if stream.CodecName == "" || stream.TimeBase == "" || !strings.HasPrefix(stream.ExtraDataHash, "SHA256:") {
 			return nil, errors.New("DASH: невозможно подтвердить совместимость кодека")
 		}
+		// The container duration alone can hide a truncated audio or video
+		// track. Check each stream independently, including its start time.
+		length, lengthErr := strconv.ParseFloat(stream.Duration, 64)
+		start, startErr := strconv.ParseFloat(stream.StartTime, 64)
+		if lengthErr != nil || startErr != nil || math.IsNaN(length) || math.IsInf(length, 0) ||
+			math.IsNaN(start) || math.IsInf(start, 0) || length <= 0 ||
+			math.Abs(length-duration) > 0.5 || math.Abs(start) > 0.5 ||
+			math.Abs(start+length-duration) > 0.5 {
+			return nil, errors.New("DASH: длительность или начало дорожки не совпадает с периодом")
+		}
+		signature = append(signature, stream.dashProbeStream)
 	}
-	return result.Streams, nil
+	return signature, nil
 }
 
 // All filenames are generated locally, with a shared download budget. Each
@@ -242,6 +258,9 @@ func archiveDASHPeriods(ctx context.Context, fetch mediaFetcher, plans []dashPer
 		cancel()
 		if err != nil {
 			return 0, "", err
+		}
+		if plan.audio != nil && len(streams) != 2 {
+			return 0, "", errors.New("DASH: отсутствует объявленная аудиодорожка")
 		}
 		if i == 0 {
 			signature = streams

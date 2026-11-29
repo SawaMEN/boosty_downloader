@@ -180,6 +180,7 @@ func dashTrackURLs(parent string, rep dashRepresentation, set dashAdaptation, du
 		if err != nil {
 			return tr, err
 		}
+		seen := map[string]bool{tr.init: true}
 		for _, entry := range list.Entries {
 			if entry.Media == "" || entry.Range != "" {
 				return tr, errors.New("DASH: диапазоны сегментов не поддерживаются")
@@ -188,6 +189,10 @@ func dashTrackURLs(parent string, rep dashRepresentation, set dashAdaptation, du
 			if e != nil {
 				return tr, e
 			}
+			if seen[u] {
+				return tr, errors.New("DASH: повтор URL в SegmentList")
+			}
+			seen[u] = true
 			tr.segments = append(tr.segments, u)
 		}
 		return tr, nil
@@ -224,11 +229,16 @@ func dashTrackURLs(parent string, rep dashRepresentation, set dashAdaptation, du
 		if len(templ.Timeline.S) == 0 {
 			return tr, errors.New("DASH: пустой SegmentTimeline")
 		}
+		endFloat := math.Ceil(duration * float64(timescale))
+		if math.IsNaN(endFloat) || math.IsInf(endFloat, 0) || endFloat <= 0 || endFloat >= math.Exp2(64) {
+			return tr, errors.New("DASH: переполнение конца периода")
+		}
+		periodEnd := uint64(endFloat)
 		tick := uint64(0)
 		for index, item := range templ.Timeline.S {
 			if item.T != nil {
-				if len(segmentIDs) != 0 && *item.T < tick {
-					return tr, errors.New("DASH: пересекающиеся или обратные интервалы SegmentTimeline")
+				if len(segmentIDs) != 0 && *item.T != tick {
+					return tr, errors.New("DASH: разрыв или пересечение интервалов SegmentTimeline")
 				}
 				tick = *item.T
 			}
@@ -248,11 +258,7 @@ func dashTrackURLs(parent string, rep dashRepresentation, set dashAdaptation, du
 					}
 					end = *next
 				} else {
-					endFloat := math.Ceil(duration * float64(timescale))
-					if math.IsNaN(endFloat) || math.IsInf(endFloat, 0) || endFloat >= math.Exp2(64) {
-						return tr, errors.New("DASH: переполнение конца периода")
-					}
-					end = uint64(endFloat)
+					end = periodEnd
 				}
 				if end <= tick {
 					return tr, errors.New("DASH: r=-1 начинается за концом интервала")
@@ -268,12 +274,18 @@ func dashTrackURLs(parent string, rep dashRepresentation, set dashAdaptation, du
 				return tr, errors.New("DASH: переполнение номера сегмента")
 			}
 			for k := uint64(0); k < repetitions; k++ {
+				if tick >= periodEnd {
+					return tr, errors.New("DASH: сегмент начинается за концом периода")
+				}
 				segmentIDs = append(segmentIDs, segment{number: start + uint64(len(segmentIDs)), tick: tick})
 				if tick > ^uint64(0)-item.D {
 					return tr, errors.New("DASH: переполнение времени сегмента")
 				}
 				tick += item.D
 			}
+		}
+		if tick < periodEnd {
+			return tr, errors.New("DASH: SegmentTimeline не достигает конца периода")
 		}
 	} else {
 		if templ.Duration == nil || *templ.Duration == 0 {
@@ -293,6 +305,7 @@ func dashTrackURLs(parent string, rep dashRepresentation, set dashAdaptation, du
 			segmentIDs = append(segmentIDs, segment{number: start + uint64(k), tick: uint64(k) * (*templ.Duration)})
 		}
 	}
+	seen := map[string]bool{tr.init: true}
 	for _, part := range segmentIDs {
 		name, e := expandDASHTemplate(*templ.Media, rep.ID, rep.Bandwidth, part.number, part.tick)
 		if e != nil {
@@ -302,6 +315,10 @@ func dashTrackURLs(parent string, rep dashRepresentation, set dashAdaptation, du
 		if e != nil {
 			return tr, e
 		}
+		if seen[u] {
+			return tr, errors.New("DASH: шаблон создаёт повторяющийся URL сегмента")
+		}
+		seen[u] = true
 		tr.segments = append(tr.segments, u)
 	}
 	return tr, nil
@@ -336,15 +353,16 @@ func resolveDASHPeriod(base string, p dashPeriod, duration float64) (dashTrack, 
 			return empty, nil, errors.New("DASH: SegmentList на уровне Period пока не поддерживается")
 		}
 		set.Template = mergeDASHTemplate(p.Template, set.Template)
-		kind := set.ContentType
-		if kind == "" {
+		setKind := set.ContentType
+		if setKind == "" {
 			if strings.HasPrefix(set.MimeType, "video/") {
-				kind = "video"
+				setKind = "video"
 			} else if strings.HasPrefix(set.MimeType, "audio/") {
-				kind = "audio"
+				setKind = "audio"
 			}
 		}
 		for _, rep := range set.Reps {
+			kind := setKind
 			mt := rep.MimeType
 			if mt == "" {
 				mt = set.MimeType
@@ -362,6 +380,9 @@ func resolveDASHPeriod(base string, p dashPeriod, duration float64) (dashTrack, 
 			if mt != "video/mp4" && mt != "audio/mp4" {
 				continue
 			} // webm is not ISO BMFF
+			if mt != kind+"/mp4" {
+				return empty, nil, errors.New("DASH: тип дорожки не совпадает с MIME")
+			}
 			if kind == "video" && rep.Bandwidth <= videoRate || kind == "audio" && rep.Bandwidth <= audioRate {
 				continue
 			}

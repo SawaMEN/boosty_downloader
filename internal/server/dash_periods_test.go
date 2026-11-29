@@ -86,3 +86,63 @@ func TestDASHMultiPeriodRemuxOffline(t *testing.T) {
 		t.Fatal("failed second period replaced previous archive")
 	}
 }
+
+func TestDASHTimelineRejectsGapsAndIncompleteCoverage(t *testing.T) {
+	const base = "https://cdn.example/main.mpd"
+	for _, tc := range []struct {
+		name, timeline string
+	}{
+		{"gap", `<S t="0" d="1"/><S t="2" d="1" r="1"/>`},
+		{"short", `<S t="0" d="1" r="1"/>`},
+		{"extra segment", `<S t="0" d="1" r="4"/>`},
+		{"overlap", `<S t="0" d="2"/><S t="1" d="1" r="2"/>`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			mpd := dashNegativeRepeatMPD("PT4S", "1", "1", tc.timeline)
+			if _, _, err := resolveDASH(context.Background(), dashFixture(map[string][]byte{base: []byte(mpd)}), base); err == nil {
+				t.Fatal("invalid timeline accepted")
+			}
+		})
+	}
+}
+
+func TestDASHRejectsDuplicateSegmentURLsAndTrackMismatch(t *testing.T) {
+	const base = "https://cdn.example/main.mpd"
+	for _, body := range []string{
+		`<AdaptationSet mimeType="video/mp4"><Representation id="v" bandwidth="100"><SegmentTemplate initialization="init.mp4" media="same.m4s" duration="1"/></Representation></AdaptationSet>`,
+		`<AdaptationSet mimeType="video/mp4"><Representation id="v" bandwidth="100"><SegmentList><Initialization sourceURL="init.mp4"/><SegmentURL media="a.m4s"/><SegmentURL media="a.m4s"/></SegmentList></Representation></AdaptationSet>`,
+		`<AdaptationSet contentType="video" mimeType="audio/mp4"><Representation id="v" bandwidth="100"><SegmentTemplate initialization="init.mp4" media="s-$Number$.m4s" duration="1"/></Representation></AdaptationSet>`,
+	} {
+		mpd := `<MPD type="static" mediaPresentationDuration="PT2S"><Period>` + body + "</Period></MPD>"
+		if _, _, err := resolveDASH(context.Background(), dashFixture(map[string][]byte{base: []byte(mpd)}), base); err == nil {
+			t.Fatal("ambiguous segment URLs or mismatched MIME accepted")
+		}
+	}
+}
+
+func TestDASHPeriodProbeChecksIndividualStreams(t *testing.T) {
+	for _, tc := range []struct {
+		name, audioLength, audioStart string
+		valid                         bool
+	}{
+		{"complete", "2.02", "0", true},
+		{"short audio", "0.4", "0", false},
+		{"late audio", "2", "1", false},
+		{"unknown duration", "N/A", "0", false},
+		{"nonfinite", "NaN", "0", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// A deterministic local FFprobe fixture. The container always
+			// reports 2s, even when one stream is truncated.
+			raw := fmt.Sprintf(`{"streams":[{"codec_type":"video","codec_name":"h264","time_base":"1/1000","extradata_hash":"SHA256:fixture","duration":"2","start_time":"0"},{"codec_type":"audio","codec_name":"aac","time_base":"1/48000","extradata_hash":"SHA256:fixture","duration":"%s","start_time":"%s"}],"format":{"duration":"2"}}`, tc.audioLength, tc.audioStart)
+			probe := filepath.Join(t.TempDir(), "ffprobe")
+			if err := os.WriteFile(probe, []byte("#!/bin/sh\ncat <<'JSON'\n"+raw+"\nJSON\n"), 0700); err != nil {
+				t.Fatal(err)
+			}
+			signature, err := probeDASHPeriod(context.Background(), probe, "fixture.mp4", 2)
+			if (err == nil) != tc.valid || (tc.valid && len(signature) != 2) {
+				t.Fatalf("incorrect stream validation: %+v %v", signature, err)
+			}
+		})
+	}
+}
