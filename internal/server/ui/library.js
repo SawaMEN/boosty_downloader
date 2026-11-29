@@ -128,8 +128,9 @@ async function verifyArchiveUI(job) {
   try {
     toast('Проверяем контрольные суммы файлов…');
     const result = await api(`/api/jobs/${encodeURIComponent(job.id)}/verify`,{method:'POST'});
-    if(result.valid) toast(result.partial?`Все ${result.verified} сохранённых файлов исправны, но копия публикации частичная`:`Архив проверен: ${result.verified} файлов, ошибок нет`,Boolean(result.partial));
-    else toast(`Проверка: исправно ${result.verified}; повреждено ${result.damaged}; отсутствует ${result.missing}; без SHA-256 ${result.unchecked}. Для исправления нажмите «Обновить».`,true);
+    const htmlProblem = result.htmlState === 'missing' ? ' HTML отсутствует.' : result.htmlState === 'damaged' ? ' HTML повреждён или небезопасен.' : '';
+    if(result.valid) toast(result.partial?`Все ${result.verified} медиафайлов проверены, HTML присутствует, но копия публикации частичная`:`Архив проверен: ${result.verified} медиафайлов, HTML присутствует`,Boolean(result.partial));
+    else toast(`Проверка медиа: исправно ${result.verified}; повреждено ${result.damaged}; отсутствует ${result.missing}; без SHA-256 ${result.unchecked}.${htmlProblem} Для исправления попробуйте «Обновить».`,true);
   } catch(err) { toast(err.message,true); }
 }
 async function deleteArchivedPost(job) {

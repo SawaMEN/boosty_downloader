@@ -1,6 +1,8 @@
 package server
 
 import (
+	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -24,15 +26,26 @@ type ArchiveVerification struct {
 	Unchecked int                 `json:"unchecked"`
 	Total     int                 `json:"total"`
 	Items     []AssetVerification `json:"items"`
+	HTMLState string              `json:"htmlState"`
 }
 
 func verifyArchive(base string) (ArchiveVerification, error) {
+	return verifyArchiveContext(context.Background(), base, "", "")
+}
+
+func verifyArchiveContext(ctx context.Context, base, author, post string) (ArchiveVerification, error) {
+	if err := ctx.Err(); err != nil {
+		return ArchiveVerification{}, err
+	}
 	// The verification endpoint also must not follow archive symlinks.
 	// Reading manifest.json via os.ReadFile would bypass the protections
 	// already used by media downloads, shared ZIPs, and offline previews.
-	_, manifest, err := readArchiveManifestNoFollow(base)
+	raw, manifest, err := readArchiveManifestNoFollow(base)
 	if err != nil {
 		return ArchiveVerification{}, err
+	}
+	if (author != "" && manifest.Author != author) || (post != "" && manifest.PostID != post) {
+		return ArchiveVerification{}, errors.New("манифест принадлежит другой публикации")
 	}
 	result := ArchiveVerification{
 		Valid: true,
@@ -40,9 +53,17 @@ func verifyArchive(base string) (ArchiveVerification, error) {
 			manifest.CommentsStatus == "частично" || manifest.CommentsStatus == "ошибка получения",
 		Total: len(manifest.Assets), Items: []AssetVerification{},
 	}
+	result.HTMLState = verifyArchiveHTML(base)
+	counts := make(map[string]int, len(manifest.Assets))
 	for _, asset := range manifest.Assets {
+		counts[asset.Filename]++
+	}
+	for _, asset := range manifest.Assets {
+		if err := ctx.Err(); err != nil {
+			return ArchiveVerification{}, err
+		}
 		v := AssetVerification{Filename: asset.Filename, Size: asset.Size}
-		if !safeArchivePart(asset.Filename) || asset.Size < 0 {
+		if !safeArchivePart(asset.Filename) || asset.Size < 0 || counts[asset.Filename] != 1 {
 			v.State = "damaged"
 		} else {
 			// openArchiveRegular pins every directory and final file using
@@ -69,8 +90,10 @@ func verifyArchive(base string) (ArchiveVerification, error) {
 						// Only hash the already-open descriptor. A concurrent
 						// rename cannot replace the bytes under this handle.
 						digest := sha256.New()
-						n, readErr := io.Copy(digest, io.LimitReader(file, maxArchiveMediaSize+1))
-						if readErr != nil || n != asset.Size ||
+						n, readErr := io.Copy(digest, io.LimitReader(sqliteContextReader{ctx: ctx, file: file}, maxArchiveMediaSize+1))
+						after, statErr := file.Stat()
+						if readErr != nil || statErr != nil || n != asset.Size ||
+							after.Size() != info.Size() || !after.ModTime().Equal(info.ModTime()) ||
 							!strings.EqualFold(hex.EncodeToString(digest.Sum(nil)), asset.SHA256) {
 							v.State = "damaged"
 						} else {
@@ -82,6 +105,9 @@ func verifyArchive(base string) (ArchiveVerification, error) {
 					v.State = "damaged"
 				}
 			}
+		}
+		if err := ctx.Err(); err != nil {
+			return ArchiveVerification{}, err
 		}
 		switch v.State {
 		case "missing":
@@ -95,8 +121,35 @@ func verifyArchive(base string) (ArchiveVerification, error) {
 		}
 		result.Items = append(result.Items, v)
 	}
-	result.Valid = result.Missing == 0 && result.Damaged == 0 && result.Unchecked == 0
+	if err := ctx.Err(); err != nil {
+		return ArchiveVerification{}, err
+	}
+	// A verifier must not certify media against a manifest that changed
+	// during the scan. Internal writers are excluded by the archive gate.
+	current, _, err := readArchiveManifestNoFollow(base)
+	if err != nil || !bytes.Equal(raw, current) {
+		return ArchiveVerification{}, errors.New("манифест изменился во время проверки")
+	}
+	result.Valid = result.HTMLState == "present" && result.Missing == 0 && result.Damaged == 0 && result.Unchecked == 0
 	return result, nil
+}
+
+// HTML is not hashed by legacy manifests. Report only structural presence,
+// never imply that its content was authenticated by a media digest.
+func verifyArchiveHTML(base string) string {
+	file, err := openArchiveRegular(base, "index.html")
+	if errors.Is(err, os.ErrNotExist) {
+		return "missing"
+	}
+	if err != nil {
+		return "damaged"
+	}
+	info, err := file.Stat()
+	closeErr := file.Close()
+	if err != nil || closeErr != nil || info.Size() <= 0 {
+		return "damaged"
+	}
+	return "present"
 }
 
 // Explicit user action: hashes can be expensive for multi-gigabyte archives.
@@ -117,9 +170,20 @@ func (a *App) verifyJob(w http.ResponseWriter, r *http.Request) {
 		fail(w, 404, "архив не найден")
 		return
 	}
-	result, err := verifyArchive(a.store.archiveDir(j.OwnerID, j.Author, j.PostID))
+	result, err := verifyArchiveContext(r.Context(), a.store.archiveDir(j.OwnerID, j.Author, j.PostID), j.Author, j.PostID)
+	if r.Context().Err() != nil {
+		return
+	}
 	if err != nil {
 		fail(w, 500, "не удалось проверить целостность архива")
+		return
+	}
+	// Soft deletion can revoke admission without acquiring the read gate.
+	// Do not disclose the verification result if the job is no longer owned.
+	current, ok := a.ownedJob(r)
+	if !ok || current.ID != j.ID || current.OwnerID != j.OwnerID ||
+		current.Author != j.Author || current.PostID != j.PostID || !current.CreatedAt.Equal(j.CreatedAt) {
+		fail(w, 404, "архив не найден")
 		return
 	}
 	reply(w, 200, result)

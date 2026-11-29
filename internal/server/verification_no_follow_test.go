@@ -1,7 +1,9 @@
 package server
 
 import (
+	"context"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -15,6 +17,9 @@ func TestArchiveVerificationPinsManifestAndMediaDescriptors(t *testing.T) {
 	base := filepath.Join(root, "library", "admin", "creator", "verified-post")
 	media := filepath.Join(base, "media")
 	if err := os.MkdirAll(media, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(base, "index.html"), []byte("archive HTML"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	clip := filepath.Join(media, "clip.bin")
@@ -138,5 +143,87 @@ func TestArchiveVerificationPinsManifestAndMediaDescriptors(t *testing.T) {
 	}
 	if _, err := verifyArchive(base); err == nil {
 		t.Fatal("verification followed a symlinked archive manifest")
+	}
+}
+
+func TestArchiveVerificationRejectsIncompleteStructure(t *testing.T) {
+	for _, mode := range []string{"complete", "missing HTML", "empty HTML", "symlink HTML", "duplicate media", "wrong post", "canceled"} {
+		t.Run(mode, func(t *testing.T) {
+			base := t.TempDir()
+			media := filepath.Join(base, "media")
+			if err := os.Mkdir(media, 0700); err != nil {
+				t.Fatal(err)
+			}
+			data := []byte("media bytes")
+			if err := os.WriteFile(filepath.Join(media, "clip.bin"), data, 0600); err != nil {
+				t.Fatal(err)
+			}
+			man := ArchiveManifest{Author: "author", PostID: "post", Assets: []ArchiveAsset{{
+				Filename: "clip.bin", Size: int64(len(data)), SHA256: fmt.Sprintf("%x", sha256.Sum256(data)),
+			}}}
+			html := filepath.Join(base, "index.html")
+			switch mode {
+			case "missing HTML":
+			case "empty HTML":
+				if err := os.WriteFile(html, nil, 0600); err != nil {
+					t.Fatal(err)
+				}
+			case "symlink HTML":
+				if err := os.Symlink(filepath.Join(media, "clip.bin"), html); err != nil {
+					t.Fatal(err)
+				}
+			default:
+				if err := os.WriteFile(html, []byte("HTML"), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if mode == "duplicate media" {
+				man.Assets = append(man.Assets, man.Assets[0])
+			}
+			if mode == "wrong post" {
+				man.PostID = "foreign"
+			}
+			if err := writeJSON(filepath.Join(base, "manifest.json"), man); err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			if mode == "canceled" {
+				cancel()
+			}
+			got, err := verifyArchiveContext(ctx, base, "author", "post")
+			if mode == "canceled" {
+				if !errors.Is(err, context.Canceled) || got.Total != 0 {
+					t.Fatalf("canceled verification returned results: %+v %v", got, err)
+				}
+				return
+			}
+			if mode == "wrong post" {
+				if err == nil {
+					t.Fatal("foreign manifest was accepted")
+				}
+				return
+			}
+			if err != nil || got.Valid != (mode == "complete") {
+				t.Fatalf("wrong verification result: %+v %v", got, err)
+			}
+			wantHTML := "present"
+			switch mode {
+			case "missing HTML":
+				wantHTML = "missing"
+			case "empty HTML", "symlink HTML":
+				wantHTML = "damaged"
+			}
+			if got.HTMLState != wantHTML {
+				t.Fatalf("HTML state: %q, want %q", got.HTMLState, wantHTML)
+			}
+			if mode == "duplicate media" {
+				if got.Damaged != 2 || got.Verified != 0 {
+					t.Fatalf("ambiguous media counted as verified: %+v", got)
+				}
+			} else if got.Verified != 1 {
+				t.Fatal("intact media was not verified")
+			}
+		})
 	}
 }
