@@ -283,7 +283,10 @@ restore_native() {
   mv -f "$BIN.rollback" "$BIN" || return 1
   if [[ -s /usr/local/bin/boosty-dbcheck.prev ]]; then
     install -m 0755 /usr/local/bin/boosty-dbcheck.prev /usr/local/bin/boosty-dbcheck.new || return 1
-    mv -f /usr/local/bin/boosty-dbcheck.new /usr/local/bin/boosty-dbcheck || return 1
+    mv -fT /usr/local/bin/boosty-dbcheck.new /usr/local/bin/boosty-dbcheck || return 1
+  elif [[ -f /usr/local/bin/boosty-dbcheck.prev-absent ]]; then
+    # Legacy installations may not have had an auxiliary binary.
+    rm -f -- /usr/local/bin/boosty-dbcheck || return 1
   fi
   systemctl restart boosty-downloader.service || return 1
   health
@@ -437,19 +440,29 @@ if [[ "$mode" == native ]];then
       { status failed "SHA-256 бинарника $asset не совпала.";exit 1; }
   done
   [[ -s "$BIN" ]] || { status failed 'Предыдущий бинарник отсутствует.';exit 1; }
+  # Prepare both binaries before changing the running version or its backup.
+  # An ENOSPC/permission failure during preparation must leave rollback intact.
+  if ! install -m 0755 "$work/$name" "$BIN.new" ||
+     ! install -m 0755 "$work/$checker" /usr/local/bin/boosty-dbcheck.new; then
+    rm -f -- "$BIN.new" /usr/local/bin/boosty-dbcheck.new || true
+    status failed 'Не удалось подготовить оба бинарника; текущая версия сохранена.'
+    exit 1
+  fi
   cp -p "$BIN" "$BIN.prev" || { status failed 'Не удалось сохранить предыдущий бинарник.';exit 1; }
   if [[ -s /usr/local/bin/boosty-dbcheck ]]; then
     cp -p /usr/local/bin/boosty-dbcheck /usr/local/bin/boosty-dbcheck.prev ||
       { status failed 'Не удалось сохранить предыдущий boosty-dbcheck.';exit 1; }
+    rm -f -- /usr/local/bin/boosty-dbcheck.prev-absent
   else
     rm -f -- /usr/local/bin/boosty-dbcheck.prev
+    touch /usr/local/bin/boosty-dbcheck.prev-absent
   fi
   remember_previous_release
-  install -m 0755 "$work/$name" "$BIN.new"
-  install -m 0755 "$work/$checker" /usr/local/bin/boosty-dbcheck.new
-  mv -f /usr/local/bin/boosty-dbcheck.new /usr/local/bin/boosty-dbcheck
-  mv -f "$BIN.new" "$BIN"
-  if ! systemctl restart boosty-downloader.service || ! health; then
+  # A failed rename after either publication is a deployment failure too.
+  if ! mv -fT /usr/local/bin/boosty-dbcheck.new /usr/local/bin/boosty-dbcheck ||
+     ! mv -fT "$BIN.new" "$BIN" ||
+     ! systemctl restart boosty-downloader.service || ! health; then
+    rm -f -- "$BIN.new" /usr/local/bin/boosty-dbcheck.new || true
     rollback_failed_update restore_native \
       'Проверка новой версии не прошла; выполнен откат.' \
       'Новая версия не запустилась, автоматический откат не удался.'

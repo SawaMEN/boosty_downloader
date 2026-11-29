@@ -181,6 +181,65 @@ esac
         self.assertEqual((result["state"], result["latest"]), ("held", release))
         self.assertEqual((self.root / "docker-builds").read_text(), "build\n")
 
+
+    def test_native_staging_failure_preserves_existing_rollback(self):
+        release = self.publish("b", b"first release\n")
+        self.assertEqual(self.run_updater()["installed"], release)
+        next_release = self.publish("c", b"second release\n")
+        self.stub("install", """
+if [[ "$*" == *"$FIXTURE/tools/boosty-dbcheck.new"* ]]; then exit 28; fi
+exec /usr/bin/install "$@"
+""")
+        result = self.run_updater(code=1)
+        self.assertEqual((result["state"], result["installed"], result["latest"]),
+                         ("failed", release, next_release))
+        self.assertEqual(self.server.read_bytes(), b"first release\n")
+        self.assertEqual((self.tools / "boosty-dbcheck").read_bytes(), b"first release\n")
+        self.assertEqual((self.root / "server.prev").read_text(), "original\n")
+        self.assertEqual((self.tools / "boosty-dbcheck.prev").read_text(), "original\n")
+        self.assertEqual((self.etc / "installed-release.prev").read_text().strip(), self.initial)
+        self.assertFalse((self.root / "server.new").exists())
+        self.assertFalse((self.tools / "boosty-dbcheck.new").exists())
+
+    def test_native_publication_failure_rolls_back_both_binaries(self):
+        for target in ("server.new", "tools/boosty-dbcheck.new"):
+            with self.subTest(target=target):
+                failed = self.publish("b", b"candidate\n")
+                self.stub("mv", """
+for arg in "$@"; do
+    if [[ "$arg" == "$FIXTURE/%s" ]]; then
+        if [[ ! -e "$FIXTURE/rename-failed" ]]; then
+            touch "$FIXTURE/rename-failed"
+            exit 1
+        fi
+    fi
+done
+exec /usr/bin/mv "$@"
+""" % target)
+                (self.root / "rename-failed").unlink(missing_ok=True)
+                result = self.run_updater("--apply", code=1)
+                self.assertEqual((result["state"], result["installed"], result["latest"]),
+                                 ("rolled_back", self.initial, failed))
+                self.assertEqual(self.server.read_text(), "original\n")
+                self.assertEqual((self.tools / "boosty-dbcheck").read_text(), "original\n")
+                self.assertFalse((self.root / "server.new").exists())
+                self.assertFalse((self.tools / "boosty-dbcheck.new").exists())
+                self.assertEqual(self.run_updater()["state"], "held")
+
+    def test_legacy_native_rollback_removes_new_helper(self):
+        (self.tools / "boosty-dbcheck").unlink()
+        self.publish("b", b"broken\n")
+        result = self.run_updater(code=1)
+        self.assertEqual((result["state"], result["installed"]), ("rolled_back", self.initial))
+        self.assertEqual(self.server.read_text(), "original\n")
+        self.assertFalse((self.tools / "boosty-dbcheck").exists())
+        self.assertTrue((self.tools / "boosty-dbcheck.prev-absent").exists())
+        self.publish("c", b"next\n")
+        self.assertEqual(self.run_updater()["state"], "updated")
+        self.assertEqual((self.tools / "boosty-dbcheck").read_text(), "next\n")
+        self.assertEqual(self.run_updater("--rollback")["state"], "rolled_back")
+        self.assertFalse((self.tools / "boosty-dbcheck").exists())
+
     def test_legacy_edge_release_matches_its_dev_commit(self):
         release = self.publish("e", b"working\n")
         self.run_updater()
