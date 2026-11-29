@@ -42,31 +42,23 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$CHECKED_SHA"
-          cd dist
-          for arch in amd64 arm64; do
-            test "$(wc -l < "SHA256SUMS-$arch")" -eq 1
-            sha256sum --strict -c "SHA256SUMS-$arch"
-            test ! -e "boosty-dbcheck-linux-$arch"
-          done
-          # Legacy native updaters recognize equal hashes as aliases and
-          # copy the already downloaded server; they never fetch these names.
-          # Keep virtual checksum aliases for seamless upgrades, not assets.
-          {
-            printf '# commit %s\n' "$CHECKED_SHA"
-            sha256sum boosty-downloader-linux-amd64 boosty-downloader-linux-arm64
-            printf '# compatibility aliases (not downloadable files); use --ignore-missing\n'
-            sha256sum boosty-downloader-linux-amd64 boosty-downloader-linux-arm64 | sed 's/  boosty-downloader-linux-/  boosty-dbcheck-linux-/'
-          } > SHA256SUMS
-          sha256sum --strict --ignore-missing -c SHA256SUMS
-          rm SHA256SUMS-amd64 SHA256SUMS-arm64
+          python3 tools/verify_release_assets.py prepare dist "$CHECKED_SHA"
+          (cd dist && sha256sum --strict --ignore-missing -c SHA256SUMS)
       - name: Publish only the current checked main commit
         env:
           GH_TOKEN: ${{ github.token }}
           CHECKED_SHA: ${{ github.event.workflow_run.head_sha }}
+          CHECKED_RUN: ${{ github.event.workflow_run.id }}
         run: |
           set -euo pipefail
           current=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
           if [[ "$current" != "$CHECKED_SHA" ]]; then
+            echo 'Skipping superseded CI run.'; exit 0
+          fi
+          # Reject superseded reruns, even when the commit itself is unchanged.
+          gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?branch=main&event=push&head_sha=$CHECKED_SHA&per_page=100" > "$RUNNER_TEMP/main-ci.json"
+          verified=$(python3 tests/release_gate.py "$RUNNER_TEMP/main-ci.json" "$CHECKED_SHA" "$GITHUB_REPOSITORY")
+          if [[ "$verified" != "Verified main CI run $CHECKED_RUN" ]]; then
             echo 'Skipping superseded CI run.'; exit 0
           fi
           if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/dev" >/dev/null 2>&1; then
@@ -76,10 +68,10 @@ jobs:
           fi
           notes="Development build from successful CI: $CHECKED_SHA. Database maintenance is built in: boosty-downloader dbcheck --help. Back up your data before upgrading."
           if gh release view dev --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload dev dist/* --clobber --repo "$GITHUB_REPOSITORY"
+            gh release upload dev dist/boosty-downloader-linux-amd64 dist/boosty-downloader-linux-arm64 dist/SHA256SUMS --clobber --repo "$GITHUB_REPOSITORY"
             gh release edit dev --title dev --notes "$notes" --prerelease --latest=false --draft=false --repo "$GITHUB_REPOSITORY"
           else
-            gh release create dev dist/* --verify-tag --title dev --notes "$notes" --prerelease --latest=false --repo "$GITHUB_REPOSITORY"
+            gh release create dev dist/boosty-downloader-linux-amd64 dist/boosty-downloader-linux-arm64 dist/SHA256SUMS --verify-tag --title dev --notes "$notes" --prerelease --latest=false --repo "$GITHUB_REPOSITORY"
           fi
           # Remove only the retired duplicate assets after the unified files
           # and their compatibility manifest have been uploaded.
@@ -88,19 +80,12 @@ jobs:
               gh release delete-asset dev "$asset" --yes --repo "$GITHUB_REPOSITORY"
             fi
           done
-          # Keep the requested single release and tag, but only after dev has all assets.
+          # Verify the actual uploaded bytes and exact dev asset inventory.
+          # Never delete any unrelated tag or release: stable tags must survive dev publication.
           gh release view dev --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' | sort > "$RUNNER_TEMP/dev-assets"
           printf '%s\n' SHA256SUMS boosty-downloader-linux-amd64 boosty-downloader-linux-arm64 | sort > "$RUNNER_TEMP/expected-assets"
           diff -u "$RUNNER_TEMP/expected-assets" "$RUNNER_TEMP/dev-assets"
-          gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select(.tag_name != "dev") | .id' > "$RUNNER_TEMP/old-releases"
-          while IFS= read -r id; do
-            gh api --method DELETE "repos/$GITHUB_REPOSITORY/releases/$id"
-          done < "$RUNNER_TEMP/old-releases"
-          gh api --paginate "repos/$GITHUB_REPOSITORY/tags?per_page=100" --jq '.[] | select(.name != "dev") | .name | @uri' > "$RUNNER_TEMP/old-tags"
-          while IFS= read -r tag; do
-            gh api --method DELETE "repos/$GITHUB_REPOSITORY/git/refs/tags/$tag"
-          done < "$RUNNER_TEMP/old-tags"
-          gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name' > "$RUNNER_TEMP/releases"
-          gh api --paginate "repos/$GITHUB_REPOSITORY/tags?per_page=100" --jq '.[].name' > "$RUNNER_TEMP/tags"
-          test "$(cat "$RUNNER_TEMP/releases")" = dev
-          test "$(cat "$RUNNER_TEMP/tags")" = dev
+          remote=$(mktemp -d "$RUNNER_TEMP/dev-verify.XXXXXX")
+          gh release download dev --repo "$GITHUB_REPOSITORY" --dir "$remote"
+          python3 tools/verify_release_assets.py compare dist "$remote"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/dev" --jq .object.sha)" = "$CHECKED_SHA"

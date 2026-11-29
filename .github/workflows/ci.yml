@@ -26,8 +26,8 @@ jobs:
         run: go mod download
       - name: Verify offline SQLite export and safety
         run: python3 -m unittest discover -s tests -p 'test_sqlite_migrate.py' -v
-      - name: Verify stable release gate
-        run: python3 -m unittest discover -s tests -p 'test_release_gate.py' -v
+      - name: Verify stable release gate and artifact integrity
+        run: python3 -m unittest discover -s tests -p 'test_release*.py' -v
       - name: Verify updater rollback suppression
         run: python3 tests/test_updater_rollback.py -v
       - name: Check interface scripts
