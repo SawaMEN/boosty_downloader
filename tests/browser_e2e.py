@@ -214,6 +214,50 @@ class BrowserE2E(unittest.TestCase):
         expect(page.locator("#loginScreen")).to_be_hidden()
         expect(page.locator("#userName")).to_have_text(ADMIN_USER)
 
+    def test_fresh_tab_opens_login_while_panel_assets_and_registration_are_pending(self):
+        page = self.page
+        pending = {}
+        account_requests = []
+        page.route("**/ui/admin.js", lambda route: pending.update(admin=route))
+        page.route("**/api/public-config", lambda route: pending.update(config=route))
+        page.on("request", lambda request: account_requests.append(request.url)
+                if request.url.endswith("/api/account") else None)
+
+        with page.expect_request("**/api/public-config"):
+            page.goto(self.url, wait_until="commit")
+        expect(page.locator("#loginScreen")).to_be_visible()
+        expect(page.locator("#sessionScreen")).to_be_hidden()
+        expect(page.locator("#submitLogin")).to_be_enabled()
+        self.assertCountEqual(pending, ["admin", "config"])
+        self.assertEqual(page.evaluate(
+            "performance.getEntriesByType('navigation')[0].domContentLoadedEventStart"), 0)
+        self.assertEqual(account_requests, [])
+
+        page.locator("#loginUser").fill(ADMIN_USER)
+        page.locator("#loginPass").fill(ADMIN_PASSWORD)
+        with page.expect_response(self.url + "/api/account") as result:
+            page.locator("#submitLogin").click()
+        self.assertEqual(result.value.status, 200)
+        expect(page.locator("#appScreen")).to_be_hidden()
+
+        pending["admin"].continue_()
+        pending["config"].continue_()
+        expect(page.locator("#appScreen")).to_be_visible()
+        self.assertEqual(account_requests, [self.url + "/api/account"])
+
+    def test_cross_site_link_restores_a_strict_session_cookie(self):
+        self.login()
+        page = self.page
+        another_site = self.url.replace("127.0.0.1", "localhost")
+        page.route(another_site + "/", lambda route: route.fulfill(
+            content_type="text/html", body=f'<a href="{self.url}/">Open panel</a>'))
+        page.goto(another_site)
+        with page.expect_response(lambda response: response.url == self.url + "/api/account") as result:
+            page.get_by_role("link", name="Open panel").click()
+        self.assertEqual(result.value.status, 200)
+        expect(page.locator("#appScreen")).to_be_visible()
+        expect(page.locator("#loginScreen")).to_be_hidden()
+
     def test_reloading_with_a_valid_session_never_displays_the_login_screen(self):
         self.login()
         page = self.page
@@ -437,7 +481,12 @@ class BrowserE2E(unittest.TestCase):
         expect(wordmark).to_be_focused()
         expect(wordmark).to_have_css("outline-style", "solid")
 
+        expect(page.get_by_role("heading", name="Архив Boosty", exact=True)).to_have_count(0)
+        expect(page.locator("#homeStats")).to_be_visible()
         page.locator('#navigation [data-page="settings"]').click()
+        expect(page.locator("#homeStats")).to_be_hidden()
+        expect(page.get_by_role("button", name="Загрузить с сервера")).to_have_count(0)
+        expect(page.locator("#adminSavePolicy")).to_be_enabled()
         page.evaluate("window.scrollTo(0, document.documentElement.scrollHeight)")
         self.assertGreater(page.evaluate("window.scrollY"), 0)
         self.assertAlmostEqual(page.locator(".topbar").bounding_box()["y"], 0, delta=1)
@@ -446,7 +495,8 @@ class BrowserE2E(unittest.TestCase):
         page.keyboard.press("Escape")
         wordmark.click()
         expect(page.locator("#page-home")).to_be_visible()
-        expect(page.locator("#page-home h2")).to_have_css("outline-style", "none")
+        expect(page.locator("#page-home h1")).to_have_css("outline-style", "none")
+        expect(page.locator("#homeStats")).to_be_visible()
 
     def test_mobile_navigation_on_real_ui(self):
         self.context.close()

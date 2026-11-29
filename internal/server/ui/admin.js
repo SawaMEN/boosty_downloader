@@ -532,7 +532,6 @@ function adminEvents(){
   $('adminVideoArchive').onchange=selectAdminVideoArchive;
   $('adminVideoConvert').onclick=enqueueAdminVideo;
   $('adminSavePolicy').onclick=savePolicy;
-  $('adminReloadPolicy').onclick=loadAdminPanel;
   $('adminUserPicker').onchange=selectPolicyUser;
   $('saveUserRights').onclick=saveUserRights;
 }

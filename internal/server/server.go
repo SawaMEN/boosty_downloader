@@ -8,7 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/SawaMEN/boosty_downloader/internal/boosty"
+	"html/template"
 	"io"
 	"net/http"
 	"net/url"
@@ -19,10 +19,26 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/SawaMEN/boosty_downloader/internal/boosty"
 )
 
 //go:embed ui/*
 var ui embed.FS
+
+var sessionIndex, guestIndex = renderIndexPages()
+
+func renderIndexPages() (string, string) {
+	index := template.Must(template.ParseFS(ui, "ui/index.html"))
+	render := func(guest bool) string {
+		var page strings.Builder
+		if err := index.Execute(&page, guest); err != nil {
+			panic(err)
+		}
+		return page.String()
+	}
+	return render(false), render(true)
+}
 
 type Config struct {
 	Address       string
@@ -365,13 +381,15 @@ func (a *App) Handler() http.Handler {
 		}
 		w.Header().Set("Content-Security-Policy", "default-src 'self'; connect-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; media-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'")
 		w.Header().Set("Cache-Control", "no-store")
-		b, e := ui.ReadFile("ui/index.html")
-		if e != nil {
-			http.Error(w, "UI unavailable", 500)
-			return
+		page := sessionIndex
+		site := r.Header.Get("Sec-Fetch-Site")
+		// Cross-site navigations may omit a valid SameSite=Strict cookie.
+		// In that case, let the same-origin account request check the session.
+		if sessionToken(r) == "" && (site == "none" || site == "same-origin") {
+			page = guestIndex
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		_, _ = w.Write(b)
+		_, _ = io.WriteString(w, page)
 	})
 	public.HandleFunc("GET /ui/{asset}", func(w http.ResponseWriter, r *http.Request) {
 		name := r.PathValue("asset")

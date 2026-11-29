@@ -65,6 +65,12 @@ async function publicConfig() {
   }
 }
 
+function showLogin() {
+  $('sessionScreen').hidden = true;
+  $('loginScreen').hidden = false;
+  publicConfig();
+}
+
 async function init() {
   if (sessionCheckPending) return;
   sessionCheckPending = true;
@@ -75,9 +81,7 @@ async function init() {
   } catch (error) {
     $('sessionLoading').hidden = true;
     if (error.status === 401) {
-      $('sessionScreen').hidden = true;
-      $('loginScreen').hidden = false;
-      publicConfig();
+      showLogin();
     } else {
       $('sessionError').textContent = error.message;
       $('sessionFailure').hidden = false;
@@ -93,12 +97,13 @@ async function init() {
   } catch {
     // Storage can be blocked by browser privacy settings.
   }
+  await appReady;
   enterApp({page});
 }
 async function onLogin(event){event.preventDefault();$('authError').textContent='';$('submitLogin').disabled=true;
  try{const method=state.authMode==='register'?'register':'login';await api(`/api/account/${method}`,{method:'POST',body:{username:$('loginUser').value.trim(),password:$('loginPass').value}});
   try{state.user=await api('/api/account', {signal: AbortSignal.timeout(12000)})}catch(e){if(e.status===401)throw new Error('Пароль принят, но браузер не сохранил сессию. Разрешите cookies для HTTPS-адреса панели и повторите вход.');throw e}
-  $('loginPass').value='';enterApp({focus: true})}
+  $('loginPass').value='';await appReady;enterApp({focus: true})}
  catch(e){$('authError').textContent=e.message}finally{$('submitLogin').disabled=false}}
 function enterApp({focus = false, page = 'home'} = {}) {
   $('sessionScreen').hidden = true;
@@ -109,7 +114,8 @@ function enterApp({focus = false, page = 'home'} = {}) {
   $('userRole').textContent = state.user.admin ? 'Администратор' : 'Участник';
   updatePermissionUI();
   if (!nav(page, {focus})) nav('home', {focus});
-  refreshAll();
+  refreshJobs();
+  if (state.page !== 'boosty') refreshBoosty();
   if (state.user.admin) loadAdminUpdates();
 }
 function toggleSidebar(open) {
@@ -122,6 +128,7 @@ function nav(page, {focus = true} = {}) {
   if (!button || button.hidden) return;
   const previous = state.page;
   state.page = page;
+  $('homeStats').hidden = page !== 'home';
   try {
     sessionStorage.setItem('boosty-page:' + state.user.id, page);
   } catch {
@@ -137,7 +144,7 @@ function nav(page, {focus = true} = {}) {
   toggleSidebar(false);
 
   if (focus && (page !== previous || menuWasOpen)) {
-    const title = $(`page-${page}`).querySelector('.page-heading h2');
+    const title = $(`page-${page}`).querySelector('.page-heading h1');
     title.tabIndex = -1;
     title.focus({preventScroll:true});
     if (title.getBoundingClientRect().top < document.querySelector('.topbar').getBoundingClientRect().bottom) {
@@ -294,18 +301,13 @@ async function refreshBoosty() {
     const {connected} = await api('/api/auth');
     if (state.user?.id !== user.id) return;
     state.boosty = connected;
-    $('boostyDot').classList.toggle('connected', connected);
-    $('topBoosty').textContent = connected ? 'Boosty подключён' : 'Boosty не подключён';
     $('connectionText').textContent = connected ? 'Аккаунт Boosty подключён' : 'Подключите аккаунт Boosty';
     $('connectionDetail').textContent = connected ? 'Доступны публикации, открытые вашей подпиской.' : 'Для закрытых публикаций нужен аккаунт с подпиской.';
     $('disconnectBoosty').hidden = !connected || !permissionValue('connectBoosty');
     $('openBoostyEntry').hidden = !permissionValue('connectBoosty');
     $('openBoostyEntry').textContent = connected ? 'Обновить подключение' : 'Подключить';
-    $('statAccount').textContent = connected ? 'Подключён' : 'Гость';
+    $('statAccount').textContent = connected ? 'Подключён' : 'Не подключён';
   } catch (error) { toast(error.message, true); }
-}
-async function refreshAll() {
-  await Promise.all([refreshJobs(), refreshBoosty()]);
 }
 function urlParams(url){return encodeURIComponent(url)}
 function streamUrl(url,index,inline=false,quality=''){return `/api/stream?url=${urlParams(url)}&index=${index}${inline?'&inline=1':''}${quality?'&quality='+encodeURIComponent(quality):''}`}
@@ -382,9 +384,6 @@ async function connectBoosty(method) {
 }
 
 function events(){
- $('loginForm').addEventListener('submit',onLogin);
- $('switchAuth').onclick=()=>switchAuth(state.authMode==='login'?'register':'login');
- $('retrySession').onclick=init;
  $('logout').onclick=async()=>{
    try { await api('/api/account/logout', {method:'POST'}); }
    catch (error) { toast(error.message, true); return; }
@@ -479,4 +478,16 @@ function events(){
  setInterval(updateVisibleJobs, 15000);
  document.addEventListener('visibilitychange', updateVisibleJobs);
 }
-document.addEventListener('DOMContentLoaded',()=>{events();init()});
+const appReady = new Promise(resolve => {
+  document.addEventListener('DOMContentLoaded', () => {
+    events();
+    resolve();
+  }, {once:true});
+});
+
+$('loginForm').addEventListener('submit', onLogin);
+$('switchAuth').onclick = () => switchAuth(state.authMode === 'login' ? 'register' : 'login');
+$('retrySession').onclick = init;
+$('submitLogin').disabled = false;
+if ($('sessionScreen').hidden) showLogin();
+else init();
