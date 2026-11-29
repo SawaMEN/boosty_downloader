@@ -3,10 +3,12 @@ package server
 import (
 	"bytes"
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestStorageUsageCountsOwnerOnlyAndTemporary(t *testing.T) {
@@ -131,5 +133,92 @@ func TestGuardedCopyCanceledEmptySource(t *testing.T) {
 	var out bytes.Buffer
 	if n, err := guardedCopy(ctx, &out, strings.NewReader("")); n != 0 || err != context.Canceled {
 		t.Fatalf("canceled empty copy: n=%d err=%v", n, err)
+	}
+}
+
+func TestBudgetedArchiveMetadataPreservesPreviousHardlink(t *testing.T) {
+	root := t.TempDir()
+	parent := filepath.Join(root, "library", "alice")
+	live, stage := filepath.Join(parent, "post"), filepath.Join(parent, "stage")
+	for _, dir := range []string{live, stage} {
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	original, target := filepath.Join(live, "post.json"), filepath.Join(stage, "post.json")
+	if err := os.WriteFile(original, []byte("old"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Link(original, target); err != nil {
+		t.Fatal(err)
+	}
+	ctx := withStorageBudget(context.Background(), root, "alice", 0, 1)
+	b := ctx.Value(storageBudgetKey{}).(*storageBudget)
+	b.maxUser = 9
+	if err := reconcileArchiveStorageBudget(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeBudgetedArchiveFile(ctx, target, []byte("four")); !errors.Is(err, errStorageUserQuota) {
+		t.Fatalf("atomic replacement peak not checked: %v", err)
+	}
+	if b.used != 6 {
+		t.Fatal("rejected write changed quota")
+	}
+	b.maxUser = 10
+	if err := writeBudgetedArchiveFile(ctx, target, []byte("four")); err != nil {
+		t.Fatal(err)
+	}
+	if b.used != 7 {
+		t.Fatalf("replacement accounting: %d", b.used)
+	}
+	if err := removeBudgetedArchiveFile(ctx, target); err != nil {
+		t.Fatal(err)
+	}
+	if err := removeBudgetedArchiveFile(ctx, target); err != nil || b.used != 3 {
+		t.Fatalf("duplicate removal credited quota: %d %v", b.used, err)
+	}
+	if got, err := os.ReadFile(original); err != nil || string(got) != "old" {
+		t.Fatal("metadata operation changed live archive", err)
+	}
+}
+
+func TestBudgetedArchiveMetadataRejectsLowReserveAndCancellation(t *testing.T) {
+	root := t.TempDir()
+	_, free, err := filesystemBytes(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := withStorageBudget(context.Background(), root, "alice", 1, 0)
+	b := ctx.Value(storageBudgetKey{}).(*storageBudget)
+	b.minFree = free
+	path := filepath.Join(root, "metadata.json")
+	if err := writeArchiveJSONWithBudget(ctx, path, "payload", 0); !errors.Is(err, errStorageFreeReserve) {
+		t.Fatalf("metadata bypassed free reserve: %v", err)
+	}
+	canceled, cancel := context.WithCancel(ctx)
+	cancel()
+	if err := writeBudgetedArchiveFile(canceled, path, []byte("data")); !errors.Is(err, context.Canceled) {
+		t.Fatalf("metadata ignored cancellation: %v", err)
+	}
+	if _, err := os.Lstat(path); !os.IsNotExist(err) {
+		t.Fatal("failed metadata write left a file", err)
+	}
+}
+
+func TestBudgetedArchiveMetadataSharesMediaDiskGate(t *testing.T) {
+	root := t.TempDir()
+	release, err := acquireMediaDiskWrite(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	path := filepath.Join(root, "index.html")
+	if err := writeBudgetedArchiveFile(ctx, path, []byte("html")); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("metadata bypassed disk gate: %v", err)
+	}
+	if _, err := os.Lstat(path); !os.IsNotExist(err) {
+		t.Fatal("metadata written while another writer held gate", err)
 	}
 }

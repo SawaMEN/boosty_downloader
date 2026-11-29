@@ -474,9 +474,14 @@ func (a *App) archive(ctx context.Context, j *Job) error {
 	if e = os.MkdirAll(mediaFolder, 0700); e != nil {
 		return e
 	}
+	// The new stage may contain hardlinks to the previous archive. Count
+	// their logical bytes before any raw payload or HTML is replaced.
+	if err := reconcileArchiveStorageBudget(ctx); err != nil {
+		return fmt.Errorf("квота перед записью метаданных: %w", err)
+	}
 	compressionPolicy := a.accounts.policy()
 	man := ArchiveManifest{Title: p.Title, Author: j.Author, PostID: j.PostID, Source: j.URL, CapturedAt: time.Now().UTC(), CommentsStatus: "не запрашивались", CommentExpected: p.Count.Comments, Subscription: j.Subscription, RequiredTier: j.RequiredTier}
-	if e = writeArchiveJSON(filepath.Join(folder, "post.json"), json.RawMessage(p.Raw), compressionPolicy.CompressionLevel); e != nil {
+	if e = writeArchiveJSONWithBudget(ctx, filepath.Join(folder, "post.json"), json.RawMessage(p.Raw), compressionPolicy.CompressionLevel); e != nil {
 		return e
 	}
 	var comments boosty.CommentResult
@@ -490,11 +495,11 @@ func (a *App) archive(ctx context.Context, j *Job) error {
 			man.CommentsNote = redactNetError(e)
 			man.Failures = append(man.Failures, "Комментарии: "+man.CommentsNote)
 		} else {
-			if e = writeArchiveJSON(filepath.Join(folder, "comments.json"), comments, compressionPolicy.CompressionLevel); e != nil {
+			if e = writeArchiveJSONWithBudget(ctx, filepath.Join(folder, "comments.json"), comments, compressionPolicy.CompressionLevel); e != nil {
 				return e
 			}
 			if len(comments.Raw) > 0 {
-				if e = writeArchiveJSON(filepath.Join(folder, "comments-raw.json"), json.RawMessage(comments.Raw), compressionPolicy.CompressionLevel); e != nil {
+				if e = writeArchiveJSONWithBudget(ctx, filepath.Join(folder, "comments-raw.json"), json.RawMessage(comments.Raw), compressionPolicy.CompressionLevel); e != nil {
 					return e
 				}
 			}
@@ -625,14 +630,18 @@ func (a *App) archive(ctx context.Context, j *Job) error {
 	if err := a.store.guardArchiveFileMutation(*j); err != nil {
 		return fmt.Errorf("unsafe archive generation before publishing manifest: %w", err)
 	}
-	if e = writeJSON(filepath.Join(folder, "manifest.json"), man); e != nil {
+	manifestBytes, e := json.MarshalIndent(man, "", "  ")
+	if e != nil {
+		return e
+	}
+	if e = writeBudgetedArchiveFile(ctx, filepath.Join(folder, "manifest.json"), manifestBytes); e != nil {
 		return e
 	}
 	var html bytes.Buffer
 	if e = pageTemplate.Execute(&html, renderData{ArchiveManifest: man, Blocks: blocks, Comments: cv}); e != nil {
 		return e
 	}
-	if e = writeAtomic(filepath.Join(folder, "index.html"), html.Bytes()); e != nil {
+	if e = writeBudgetedArchiveFile(ctx, filepath.Join(folder, "index.html"), html.Bytes()); e != nil {
 		return e
 	}
 	// Include manifest, HTML, deduplication and temporary files that were
