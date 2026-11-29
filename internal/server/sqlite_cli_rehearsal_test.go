@@ -130,13 +130,15 @@ func TestSQLiteCLIRecoveryRehearsal(t *testing.T) {
 	root := filepath.Join(scratch, "detached")
 	bundle := filepath.Join(scratch, "cutover")
 	rollback := filepath.Join(scratch, "rollback")
+	secondBundle := filepath.Join(scratch, "second-cutover")
+	secondRollback := filepath.Join(scratch, "second-rollback")
 	run(0, "--data-dir", source, "--pin-json-backend")
 	run(0, "--data-dir", source, "--prepare-sqlite-bundle-dir", original)
 	run(0, "--verify-backup-dir", filepath.Join(original, "metadata"))
 	run(0, "--verify-full-snapshot-dir", filepath.Join(original, "full"))
 	run(0, "--restore-full-snapshot-dir", filepath.Join(original, "full"), "--restore-to", root)
 	run(1, "--restore-full-snapshot-dir", filepath.Join(original, "full"), "--restore-to", root)
-	t.Log("1/5: original recovery bundle verified and restored to a new directory")
+	t.Log("1/7: original recovery bundle verified and restored to a new directory")
 
 	run(0, "--data-dir", root, "--prepare-sqlite-bundle-dir", bundle)
 	backup, full := filepath.Join(bundle, "metadata"), filepath.Join(bundle, "full")
@@ -210,7 +212,7 @@ func TestSQLiteCLIRecoveryRehearsal(t *testing.T) {
 	assertImport(app, 1, "", "SQLite import")
 	run(1, "--data-dir", root, "--full-snapshot-dir", filepath.Join(scratch, "busy"))
 	app.Close()
-	t.Log("2/5: SQLite activated, grants enforced, busy offline snapshot refused")
+	t.Log("2/7: SQLite activated, grants enforced, busy offline snapshot refused")
 
 	crash("TestSQLiteCLIRehearsalCrashWorker", "BD_TEST_CLI_REHEARSAL_CRASH=1",
 		"BD_TEST_CLI_REHEARSAL_ROOT="+root, "BD_TEST_CLI_REHEARSAL_JOB="+job.ID)
@@ -239,7 +241,7 @@ func TestSQLiteCLIRecoveryRehearsal(t *testing.T) {
 	if _, err := os.Lstat(filepath.Join(root, sqlitePrimaryTransactionName)); !os.IsNotExist(err) {
 		t.Fatal("commit journal not recovered", err)
 	}
-	t.Log("3/5: startup recovered committed ACL and import checkpoint after SIGKILL")
+	t.Log("3/7: startup recovered committed ACL and import checkpoint after SIGKILL")
 
 	run(0, "--data-dir", root, "--full-snapshot-dir", rollback)
 	run(1, "--data-dir", root, "--rollback-sqlite-to-json", "--rollback-full-snapshot-dir", full)
@@ -279,12 +281,106 @@ func TestSQLiteCLIRecoveryRehearsal(t *testing.T) {
 		}
 		app.Close()
 	}
-	t.Log("4/5: interrupted rollback recovered twice; JSON retained grants and import writes")
+	t.Log("4/7: interrupted rollback recovered twice; JSON retained grants and import writes")
 
-	for _, dir := range []string{filepath.Join(original, "full"), full, rollback} {
+	// Modify ACLs and metadata while JSON is authoritative. The retired
+	// database deliberately contains the old grant and import checkpoint.
+	app = open(false)
+	owner = testLogin(t, app, "admin", "strong-password-123")
+	alice = testLogin(t, app, "rehearsalalice", "strong-user-password-123")
+	bob = testLogin(t, app, "rehearsalbob", "strong-user-password-123")
+	testArchiveResponse(t, app, owner, "DELETE", api+"/shares", `{"username":"rehearsalbob"}`, 200)
+	assertAccess(app, alice, false)
+	assertAccess(app, bob, false)
+	updatedJob, ok := app.store.get(job.ID)
+	if !ok {
+		t.Fatal("archive missing after rollback")
+	}
+	updatedJob.Title = "Updated in JSON before second migration"
+	if err := app.store.upsert(updatedJob); err != nil {
+		t.Fatal(err)
+	}
+	app.Close()
+
+	// A new export, not the retired SQL file, is required for reactivation.
+	if _, err := os.Lstat(filepath.Join(root, "metadata.db")); !os.IsNotExist(err) {
+		t.Fatal("retired database still active", err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	out, err := exec.CommandContext(ctx, "python3", "../../tools/sqlite_migrate.py", "--data-dir", root,
+		"--output", filepath.Join(root, "metadata.db")).CombinedOutput()
+	cancel()
+	if err != nil {
+		t.Fatalf("fresh SQL export: %v: %s", err, out)
+	}
+	run(1, "--data-dir", root, "--activate-sqlite-primary", "--confirm-experimental-sqlite", "--recovery-dir", backup, "--cutover-full-snapshot-dir", full)
+	if mode, err := readSQLiteBackendSelection(root); err != nil || mode != "json" {
+		t.Fatal("stale recovery points changed backend", mode, err)
+	}
+	run(0, "--data-dir", root, "--prepare-sqlite-bundle-dir", secondBundle)
+	secondBackup, secondFull := filepath.Join(secondBundle, "metadata"), filepath.Join(secondBundle, "full")
+	run(0, "--data-dir", root, "--cutover-preflight", "--recovery-dir", secondBackup, "--cutover-full-snapshot-dir", secondFull)
+	run(0, "--data-dir", root, "--activate-sqlite-primary", "--confirm-experimental-sqlite", "--recovery-dir", secondBackup, "--cutover-full-snapshot-dir", secondFull)
+	t.Setenv("BD_SQLITE_PRIMARY", "1")
+	for i := 0; i < 2; i++ {
+		app = open(true)
+		owner = testLogin(t, app, "admin", "strong-password-123")
+		alice = testLogin(t, app, "rehearsalalice", "strong-user-password-123")
+		bob = testLogin(t, app, "rehearsalbob", "strong-user-password-123")
+		assertAccess(app, owner, true)
+		assertAccess(app, bob, false)
+		assertAccess(app, alice, i == 1)
+		got, ok := app.store.get(job.ID)
+		if !ok || got.Title != updatedJob.Title {
+			t.Fatal("fresh export lost JSON archive metadata")
+		}
+		if i == 0 {
+			updated := assertImport(app, 2, "recovered-checkpoint", "JSON import after rollback")
+			updated.Title = "Second SQLite generation"
+			if err := app.store.updateImport(updated); err != nil {
+				t.Fatal(err)
+			}
+			testArchiveResponse(t, app, owner, "POST", api+"/shares", `{"username":"rehearsalalice"}`, 200)
+			assertAccess(app, alice, true)
+		} else {
+			assertImport(app, 2, "recovered-checkpoint", "Second SQLite generation")
+		}
+		app.Close()
+	}
+	t.Log("5/7: fresh export reactivated SQLite with current JSON ACLs and import metadata")
+
+	run(0, "--data-dir", root, "--full-snapshot-dir", secondRollback)
+	secondHash, _, err := backupFileDigest(root, "metadata.db")
+	if err != nil || secondHash == hash {
+		t.Fatal("second SQL generation was not distinct", err)
+	}
+	run(0, "--data-dir", root, "--rollback-sqlite-to-json", "--rollback-full-snapshot-dir", secondRollback)
+	t.Setenv("BD_SQLITE_PRIMARY", "0")
+	app = open(false)
+	owner = testLogin(t, app, "admin", "strong-password-123")
+	alice = testLogin(t, app, "rehearsalalice", "strong-user-password-123")
+	bob = testLogin(t, app, "rehearsalbob", "strong-user-password-123")
+	assertAccess(app, owner, true)
+	assertAccess(app, alice, true)
+	assertAccess(app, bob, false)
+	assertImport(app, 2, "recovered-checkpoint", "Second SQLite generation")
+	got, ok := app.store.get(job.ID)
+	if !ok || got.Title != updatedJob.Title {
+		t.Fatal("second rollback lost archive metadata")
+	}
+	app.Close()
+	for _, digest := range []string{hash, secondHash} {
+		actual, _, err := backupFileDigest(root, "metadata.retired-"+digest+".db")
+		if err != nil || actual != digest {
+			t.Fatal("retired SQL generation was modified", err)
+		}
+	}
+	t.Log("6/7: second rollback preserved both retired databases and latest ACLs")
+
+	for _, dir := range []string{filepath.Join(original, "full"), full, rollback, secondFull, secondRollback} {
 		run(0, "--verify-full-snapshot-dir", dir)
 	}
-	for _, dir := range []string{filepath.Join(original, "metadata"), backup} {
+	for _, dir := range []string{filepath.Join(original, "metadata"), backup, secondBackup} {
 		run(0, "--verify-backup-dir", dir)
 	}
 	run(0, "--data-dir", source, "--cutover-preflight", "--recovery-dir", filepath.Join(original, "metadata"),
@@ -292,5 +388,5 @@ func TestSQLiteCLIRecoveryRehearsal(t *testing.T) {
 	if mode, err := readSQLiteBackendSelection(source); err != nil || mode != "json" {
 		t.Fatal("original fixture changed backend", mode, err)
 	}
-	t.Log("5/5: all backups verified; source data and backend unchanged")
+	t.Log("7/7: all backups verified; source data and backend unchanged")
 }
