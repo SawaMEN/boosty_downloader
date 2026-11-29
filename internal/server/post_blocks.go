@@ -69,6 +69,10 @@ func postContentBlocks(post *boosty.Post) []sourceBlock {
 			}
 		case "ok_video", "audio_file", "image", "file":
 			flushParagraph()
+			if _, ok := boosty.ParseMediaBlock(raw); !ok {
+				out = append(out, unsupportedSourceBlock(raw))
+				continue
+			}
 			out = append(out, sourceBlock{Type: header.Type, Index: mediaIndex})
 			mediaIndex++
 		default:
@@ -78,6 +82,22 @@ func postContentBlocks(post *boosty.Post) []sourceBlock {
 	}
 	flushParagraph()
 	return out
+}
+
+// Reject ambiguous or unsafe filenames instead of allowing two different
+// source blocks to overwrite or reuse the same local asset. Compare all
+// source media, even excluded types, so rendering and capture agree.
+func archiveMediaConflicts(media []boosty.Media) map[string]bool {
+	seen := make(map[string]bool)
+	conflicts := make(map[string]bool)
+	for i, m := range media {
+		name := boosty.MediaName(m, i)
+		if seen[name] || !safeArchivePart(name) {
+			conflicts[name] = true
+		}
+		seen[name] = true
+	}
+	return conflicts
 }
 
 type archiveBlock struct {
@@ -101,16 +121,19 @@ func archiveContentBlocks(post *boosty.Post, captured []ArchiveAsset) []archiveB
 		}
 	}
 	media := boosty.ExtractMedia(post)
+	conflicts := archiveMediaConflicts(media)
 	out := make([]archiveBlock, 0, len(post.Data))
 	for _, b := range postContentBlocks(post) {
 		block := archiveBlock{Type: b.Type, Text: b.Text, Runs: b.Runs, Digest: b.Digest}
 		switch b.Type {
 		case "ok_video", "audio_file", "image", "file":
 			if b.Index >= len(media) {
+				block.Missing = true
+				out = append(out, block)
 				continue
 			}
 			name := boosty.MediaName(media[b.Index], b.Index)
-			if a, ok := available[name]; ok && a.Type == b.Type {
+			if a, ok := available[name]; ok && a.Type == b.Type && !conflicts[name] {
 				copied := a
 				if b.Type == "ok_video" {
 					if alt, ok := derived[name]; ok && alt.SourceSHA256 == a.SHA256 {

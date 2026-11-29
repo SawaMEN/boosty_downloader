@@ -72,3 +72,74 @@ func TestArchivedBlocksEscapeUntrustedText(t *testing.T) {
 		t.Fatal("HTML injection")
 	}
 }
+
+func TestMalformedMediaDoesNotShiftFollowingBlockIndices(t *testing.T) {
+	post := &boosty.Post{Data: []json.RawMessage{
+		json.RawMessage(`{"type":"image","id":"broken","size":"not-a-number"}`),
+		json.RawMessage(`{"type":"image","id":"valid","title":"First"}`),
+		json.RawMessage(`{"type":"ok_video","id":"broken-video","playerUrls":"invalid"}`),
+		json.RawMessage(`{"type":"audio_file","id":"audio","title":"Second"}`),
+		json.RawMessage(`{"type":"file","id":"bad-size","size":-1}`),
+		json.RawMessage(`{"type":"file","id":"doc","title":"report.pdf"}`),
+	}}
+	media := boosty.ExtractMedia(post)
+	blocks := postContentBlocks(post)
+	if len(media) != 3 || len(blocks) != 6 {
+		t.Fatalf("unexpected inventory: %d media, %d blocks", len(media), len(blocks))
+	}
+	for i := range media {
+		if blocks[2*i].Type != "unsupported" || blocks[2*i].Digest == "" ||
+			blocks[2*i+1].Index != i || blocks[2*i+1].Type != media[i].Type {
+			t.Fatalf("source block/media mismatch: %+v", blocks)
+		}
+	}
+	offline := archiveContentBlocks(post, []ArchiveAsset{
+		{Type: "image", Filename: "valid.jpg"},
+		{Type: "audio_file", Filename: "audio.mp3"},
+		{Type: "file", Filename: "doc.pdf"},
+	})
+	for i := range media {
+		if offline[2*i+1].Missing || offline[2*i+1].Asset == nil {
+			t.Fatalf("valid media lost at index %d", i)
+		}
+	}
+	var man ArchiveManifest
+	recordUnsupportedPostBlocks(&man, offline)
+	if len(man.Failures) != 1 || !strings.Contains(man.Failures[0], "3;") {
+		t.Fatalf("malformed blocks not reported: %+v", man.Failures)
+	}
+}
+
+func TestArchiveMediaFilenameCollisionsNeverReuseAnAsset(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		first string
+		last  string
+		file  string
+	}{
+		{name: "same ID", first: `{"type":"image","id":"same"}`, last: `{"type":"image","id":"same"}`, file: "same.jpg"},
+		{name: "sanitized ID", first: `{"type":"image","id":"a.b"}`, last: `{"type":"image","id":"ab"}`, file: "ab.jpg"},
+		{name: "fallback ID", first: `{"type":"image"}`, last: `{"type":"image","id":"0"}`, file: "0.jpg"},
+		{name: "different media types", first: `{"type":"image","id":"same"}`, last: `{"type":"file","id":"same","title":"attachment.jpg"}`, file: "same.jpg"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			post := &boosty.Post{Data: []json.RawMessage{
+				json.RawMessage(tc.first), json.RawMessage(tc.last),
+				json.RawMessage(`{"type":"image","id":"other"}`),
+			}}
+			conflicts := archiveMediaConflicts(boosty.ExtractMedia(post))
+			if !conflicts[tc.file] || conflicts["other.jpg"] {
+				t.Fatalf("wrong collision inventory: %+v", conflicts)
+			}
+			blocks := archiveContentBlocks(post, []ArchiveAsset{
+				{Type: "image", Filename: tc.file},
+				{Type: "image", Filename: "other.jpg"},
+			})
+			if len(blocks) != 3 || !blocks[0].Missing || !blocks[1].Missing ||
+				blocks[0].Asset != nil || blocks[1].Asset != nil ||
+				blocks[2].Missing || blocks[2].Asset == nil {
+				t.Fatalf("ambiguous local asset reused: %+v", blocks)
+			}
+		})
+	}
+}

@@ -494,6 +494,7 @@ func (a *App) archive(ctx context.Context, j *Job) error {
 		return fmt.Errorf("квота перед загрузкой медиа: %w", err)
 	}
 	rawMedia := boosty.ExtractMedia(p)
+	conflicts := archiveMediaConflicts(rawMedia)
 	for _, m := range rawMedia {
 		if m.Type == "file" && !j.IncludeFiles || m.Type == "ok_video" && !j.IncludeVideos || m.Type == "audio_file" && !j.IncludeAudio {
 			continue
@@ -516,6 +517,10 @@ func (a *App) archive(ctx context.Context, j *Job) error {
 			return fmt.Errorf("unsafe archive generation before media write: %w", err)
 		}
 		name := boosty.MediaName(m, i)
+		if conflicts[name] {
+			man.Failures = append(man.Failures, fmt.Sprintf("%s: неоднозначное или недопустимое имя файла (медиа %d)", m.Type, i+1))
+			continue
+		}
 		dest := filepath.Join(mediaFolder, name)
 		if previous, known := prior[name]; known && previous.Type == m.Type {
 			valid, err := verifyAsset(dest, previous)

@@ -445,15 +445,25 @@ func countComments(arr []Comment) (n int, truncated bool) {
 	return n, truncated || limited
 }
 
+// ParseMediaBlock is shared by the downloader and ordered content renderer.
+// A malformed media record must not consume an index in only one of them.
+func ParseMediaBlock(raw json.RawMessage) (Media, bool) {
+	var m Media
+	if json.Unmarshal(raw, &m) != nil || m.Size < 0 {
+		return Media{}, false
+	}
+	switch m.Type {
+	case "ok_video", "audio_file", "file", "image":
+		return m, true
+	default:
+		return Media{}, false
+	}
+}
+
 func ExtractMedia(p *Post) []Media {
 	out := make([]Media, 0)
 	for _, raw := range p.Data {
-		var m Media
-		if json.Unmarshal(raw, &m) != nil {
-			continue
-		}
-		switch m.Type {
-		case "ok_video", "audio_file", "file", "image":
+		if m, ok := ParseMediaBlock(raw); ok {
 			out = append(out, m)
 		}
 	}
