@@ -136,6 +136,28 @@ func BenchmarkSQLPrimaryLibraryGuard(b *testing.B) {
 					}
 				}
 			})
+			if n == 100000 {
+				// Reuse the large SQL fixture instead of populating another
+				// database just to compare catalog projections.
+				filter := catalogFilter{viewer: "owner", scope: "mine"}
+				for _, mode := range []string{"snapshot", "verified"} {
+					b.Run("deep-catalog/"+mode, func(b *testing.B) {
+						b.ReportAllocs()
+						b.ResetTimer()
+						for i := 0; i < b.N; i++ {
+							var result catalogPage
+							if mode == "snapshot" {
+								result = detachedCatalogPage(s, filter, 1000, 20)
+							} else {
+								result, _ = s.catalogJSONPage(filter, newCatalogSelection(1000, 20, "title", "asc"))
+							}
+							if len(result.Items) != 20 || result.Total != n {
+								b.Fatal("invalid SQL catalog result")
+							}
+						}
+					})
+				}
+			}
 		})
 	}
 }

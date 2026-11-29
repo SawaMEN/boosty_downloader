@@ -56,17 +56,17 @@ func (f catalogFilter) item(job Job) (catalogItem, bool) {
 	return catalogItem{Job: job, OwnerName: owner}, true
 }
 
-// JSON-only selection. The map and borrowed references stay under
-// Storage.mu throughout scanning/ranking. Only detached result rows leave
-// this method; neither callbacks nor account locks run here. SQL-primary
-// retains the existing guarded read path.
+// Select directly from the authoritative map, including SQL-primary
+// only after full SQL/ACL parity validation. The map and all borrowed
+// references stay under Storage.mu throughout scanning and ranking.
+// Only detached rows leave this method; account locks are not acquired.
+// The historical name is retained for existing JSON benchmark callers.
 func (s *Storage) catalogJSONPage(filter catalogFilter, selection *catalogSelection) (catalogPage, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.primary != nil {
-		return catalogPage{}, false
-	}
-	if s.primaryFatal != nil {
+	if err := s.sqlitePrimaryGuardMutationLocked(); err != nil {
+		// Preserve the fail-closed empty catalog contract of Storage.all.
+		// Never fall back to an older JSON generation after SQL drift.
 		return selection.result(), true
 	}
 	if selection.limit == 0 {

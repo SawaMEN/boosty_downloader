@@ -152,3 +152,68 @@ func BenchmarkSQLPrimaryPointProjection(b *testing.B) {
 		})
 	}
 }
+
+func TestSQLPrimaryCatalogVerifiedPageParity(t *testing.T) {
+	s, _, _ := sqlFirstStorageFixture(t)
+	for _, scope := range []string{"mine", "shared"} {
+		for _, order := range []string{"updated", "created", "title", "author"} {
+			for _, direction := range []string{"asc", "desc"} {
+				for _, page := range []int{1, 1000} {
+					filter := catalogFilter{viewer: "first", scope: scope, ownerNames: map[string]string{"second": "Second"}}
+					input := make([]catalogItem, 0)
+					for _, job := range s.all() {
+						if item, ok := filter.item(job); ok {
+							input = append(input, item)
+						}
+					}
+					want := referenceCatalogPage(input, page, 20, order, direction)
+					got, ok := s.catalogJSONPage(filter, newCatalogSelection(page, 20, order, direction))
+					if !ok || !reflect.DeepEqual(got, want) {
+						t.Fatalf("verified catalog differs: %s %s %s %d", scope, order, direction, page)
+					}
+					for _, item := range got.Items {
+						if scope == "shared" && (item.OwnerID != "" || item.Subscription != nil || item.SharedWith != nil || item.Error != "") {
+							t.Fatal("shared catalog exposed private metadata")
+						}
+						if len(item.SharedWith) != 0 {
+							original := s.jobs[item.ID].SharedWith[0]
+							item.SharedWith[0] = "forged"
+							if s.jobs[item.ID].SharedWith[0] != original {
+								t.Fatal("catalog aliases authoritative grants")
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
+func TestSQLPrimaryCatalogVerifiedPageQuarantinesUnrelatedDrift(t *testing.T) {
+	for _, mode := range []string{"archive", "grant", "import", "closed"} {
+		for _, page := range []int{1, 1000} {
+			t.Run(fmt.Sprintf("%s/page-%d", mode, page), func(t *testing.T) {
+				s, meta, _ := sqlFirstStorageFixture(t)
+				var err error
+				switch mode {
+				case "archive":
+					_, err = meta.db.Exec("UPDATE owner_archives SET title='forged' WHERE archive_id=?", strings.Repeat("2", 24))
+				case "grant":
+					_, err = meta.db.Exec("INSERT INTO archive_grants(archive_id,grantee_owner_id,created_at) VALUES(?,?,?)", strings.Repeat("2", 24), "forged", sqliteDate(time.Now()))
+				case "import":
+					_, err = meta.db.Exec("UPDATE author_imports SET job_state='canceled' WHERE import_id=?", strings.Repeat("a", 24))
+				case "closed":
+					err = meta.close()
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+				filter := catalogFilter{viewer: "first", scope: "mine"}
+				got, ok := s.catalogJSONPage(filter, newCatalogSelection(page, 20, "title", "asc"))
+				if !ok || len(got.Items) != 0 || got.Total != 0 || s.primaryFatal == nil {
+					t.Fatal("verified catalog did not fail closed on unrelated SQL drift")
+				}
+			})
+		}
+	}
+}
