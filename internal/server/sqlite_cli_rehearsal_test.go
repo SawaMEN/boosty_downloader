@@ -3,6 +3,7 @@ package server
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"os"
@@ -389,4 +390,49 @@ func TestSQLiteCLIRecoveryRehearsal(t *testing.T) {
 		t.Fatal("original fixture changed backend", mode, err)
 	}
 	t.Log("7/7: all backups verified; source data and backend unchanged")
+
+	// Run the real operator tool against the verified original snapshot.
+	// The workspace is separate from both the source and prior rehearsal.
+	pilotWorkspace := filepath.Join(scratch, "operator-pilot")
+	ctx, cancel = context.WithTimeout(context.Background(), 90*time.Second)
+	out, err = exec.CommandContext(ctx, "python3", "../../tools/sqlite_pilot.py",
+		"--snapshot", filepath.Join(original, "full"), "--workspace", pilotWorkspace,
+		"--binary", binary, "--timeout", "30").CombinedOutput()
+	cancel()
+	if err != nil {
+		t.Fatalf("operator pilot: %v: %s", err, out)
+	}
+	raw, err := os.ReadFile(filepath.Join(pilotWorkspace, "report.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var report struct {
+		Status           string `json:"status"`
+		LiveVPSConfirmed bool   `json:"live_vps_confirmed"`
+		Steps            []struct {
+			Status string `json:"status"`
+		} `json:"steps"`
+	}
+	if err := json.Unmarshal(raw, &report); err != nil || report.Status != "ok" || report.LiveVPSConfirmed || len(report.Steps) != 11 {
+		t.Fatalf("invalid operator pilot report: %s (%v)", raw, err)
+	}
+	for _, step := range report.Steps {
+		if step.Status != "ok" {
+			t.Fatal("operator pilot reported incomplete step")
+		}
+	}
+	// Existing workspaces and paths within the input snapshot are refused.
+	for _, path := range []string{pilotWorkspace, filepath.Join(original, "full", "forbidden")} {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		cmd := exec.CommandContext(ctx, "python3", "../../tools/sqlite_pilot.py",
+			"--snapshot", filepath.Join(original, "full"), "--workspace", path, "--binary", binary)
+		err := cmd.Run()
+		cancel()
+		var exit *exec.ExitError
+		if !errors.As(err, &exit) || exit.ExitCode() != 1 {
+			t.Fatal("operator pilot accepted an unsafe workspace", err)
+		}
+	}
+	run(0, "--verify-full-snapshot-dir", filepath.Join(original, "full"))
+	t.Log("operator pilot: detached roundtrip and unsafe workspace rejection verified")
 }
