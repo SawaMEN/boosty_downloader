@@ -97,8 +97,10 @@ func TestSQLPrimaryConcurrentArchiveHTTP(t *testing.T) {
 	testArchiveResponse(t, app, member, "GET", media, "", 404)
 	testArchiveResponse(t, app, owner, "POST", restore, "", 409)
 	finish()
-	if paused.Code != 200 || !bytes.Equal(paused.Body.Bytes(), original) {
-		t.Fatal("already-authorized stream did not retain original bytes")
+	// Headers were already being sent, but no media body may be sent
+	// after the committed revocation at this deterministic checkpoint.
+	if paused.Code != 200 || paused.Body.Len() != 0 {
+		t.Fatalf("revoked stream continued: status=%d bytes=%d", paused.Code, paused.Body.Len())
 	}
 	testArchiveResponse(t, app, owner, "POST", restore, "", 200)
 	if got := testArchiveResponse(t, app, owner, "GET", media, "", 200); !bytes.Equal(got, original) {

@@ -1,6 +1,7 @@
 package server
 
 import (
+	"archive/zip"
 	"bytes"
 	"net/http"
 	"net/http/httptest"
@@ -11,8 +12,8 @@ import (
 	"time"
 )
 
-// Removing a job from the library revokes future access immediately, but must
-// not unlink an archive while an already-authorized ZIP response is streaming.
+// Trash revokes ongoing and future access, but must not physically unlink
+// an archive until its active streaming handler releases the read gate.
 func TestPurgeTrashedArchiveWaitsForActiveZIP(t *testing.T) {
 	media := bytes.Repeat([]byte{'B'}, 256<<10)
 	app, owner, clip, zipPath, _ := hashedZIPFixture(t, media)
@@ -44,7 +45,7 @@ func TestPurgeTrashedArchiveWaitsForActiveZIP(t *testing.T) {
 		<-finished
 		t.Fatal("ZIP never began streaming media")
 	}
-	// Trash only changes metadata, not the bytes the existing stream uses.
+	// Trash revokes the stream without changing the pinned physical files.
 	testArchiveResponse(t, app, owner, "DELETE", "/api/jobs/"+id, "", http.StatusOK)
 	denied := httptest.NewRecorder()
 	app.Handler().ServeHTTP(denied, reqAs("DELETE", "/api/trash/"+id, "", owner))
@@ -81,8 +82,11 @@ func TestPurgeTrashedArchiveWaitsForActiveZIP(t *testing.T) {
 	case <-time.After(15 * time.Second):
 		t.Fatal("ZIP did not finish after rejected purge")
 	}
-	if got := zipMediaPayload(t, paused.Body.Bytes()); !bytes.Equal(got, media) {
-		t.Fatal("ZIP lost bytes during attempted purge")
+	if _, err := zip.NewReader(bytes.NewReader(paused.Body.Bytes()), int64(paused.Body.Len())); err == nil {
+		t.Fatal("revoked ZIP was finalized after trash")
+	}
+	if raw, err := os.ReadFile(clip); err != nil || !bytes.Equal(raw, media) {
+		t.Fatal("revocation changed the archive bytes", err)
 	}
 	// A fresh stream cannot start after soft deletion and the same purge
 	// succeeds as soon as the previously authorized reader releases its gate.
