@@ -143,6 +143,9 @@ func TestVerifyArchiveChecksSHA256AndMissing(t *testing.T) {
 	if err := os.WriteFile(path, []byte("video"), 0600); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(filepath.Join(dir, "index.html"), []byte("archive HTML"), 0600); err != nil {
+		t.Fatal(err)
+	}
 	manifest := ArchiveManifest{Assets: []ArchiveAsset{{Filename: "a.mp4", Size: 5, SHA256: shaText("video")}, {Filename: "b.mp4", Size: 2, SHA256: shaText("ok")}}}
 	if err := writeJSON(filepath.Join(dir, "manifest.json"), manifest); err != nil {
 		t.Fatal(err)

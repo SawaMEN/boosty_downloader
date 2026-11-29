@@ -26,20 +26,42 @@ type mediaFetcher func(context.Context, string, string, string) (*http.Response,
 type partialMedia struct {
 	Validator string `json:"validator"`
 	Total     int64  `json:"total"`
+	URLSHA256 string `json:"urlSha256"`
 }
 
 func usableValidator(h http.Header) string {
+	// Only a strong entity tag can establish byte identity. Last-Modified
+	// has insufficient resolution for a changed object of the same size.
 	tag := strings.TrimSpace(h.Get("ETag"))
-	if strings.HasPrefix(tag, "\"") && strings.HasSuffix(tag, "\"") && len(tag) > 2 && !strings.ContainsAny(tag, "\r\n") {
-		return tag // Weak ETags are not suitable for byte-for-byte resume.
+	if len(tag) < 3 || len(tag) > 1024 || tag[0] != '"' || tag[len(tag)-1] != '"' {
+		return ""
 	}
-	modified := h.Get("Last-Modified")
-	if modified != "" && !strings.ContainsAny(modified, "\r\n") {
-		if _, err := http.ParseTime(modified); err == nil {
-			return modified
+	for i := 1; i < len(tag)-1; i++ {
+		if tag[i] < 0x21 || tag[i] == '"' || tag[i] == 0x7f {
+			return ""
 		}
 	}
-	return ""
+	return tag
+}
+
+func partialMediaURLHash(raw string) string {
+	sum := sha256.Sum256([]byte(raw))
+	return hex.EncodeToString(sum[:])
+}
+
+func readPartialMedia(path string) (partialMedia, error) {
+	var state partialMedia
+	f, err := openArchiveRegular(filepath.Dir(path), filepath.Base(path))
+	if err != nil {
+		return state, err
+	}
+	defer f.Close()
+	raw, err := io.ReadAll(io.LimitReader(f, 4097))
+	if err != nil || len(raw) > 4096 {
+		return state, errors.New("неверные метаданные частичного файла")
+	}
+	err = json.Unmarshal(raw, &state)
+	return state, err
 }
 
 func parseByteRange(s string) (start, end, total int64, err error) {
@@ -123,20 +145,39 @@ func downloadFile(ctx context.Context, clientMedia mediaFetcher, raw, dest strin
 		return 0, "", errors.New("медиа превышает предел 10 ГиБ")
 	}
 	tmp, sidecar := dest+".part", dest+".part.meta"
+	urlHash := partialMediaURLHash(raw)
 	var state partialMedia
 	var existing int64
+	resetPartial := func() error {
+		if err := discardMediaPartial(ctx, tmp); err != nil {
+			return err
+		}
+		if err := os.Remove(sidecar); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+		return nil
+	}
+	retryFresh := func(reason string) (int64, string, error) {
+		if err := resetPartial(); err != nil {
+			return 0, "", err
+		}
+		return 0, "", fmt.Errorf("%w: %s", errMediaIncomplete, reason)
+	}
 	if info, err := os.Lstat(tmp); err == nil {
 		if !info.Mode().IsRegular() {
 			return 0, "", errors.New("необычный тип частичного файла")
 		}
 		existing = info.Size()
-		b, metaErr := os.ReadFile(sidecar)
-		if metaErr != nil || json.Unmarshal(b, &state) != nil || state.Validator == "" || state.Total <= existing || existing < 0 || existing >= maxArchiveMediaSize {
+		var metaErr error
+		state, metaErr = readPartialMedia(sidecar)
+		h := http.Header{"Etag": []string{state.Validator}}
+		if metaErr != nil || usableValidator(h) != state.Validator || state.Validator == "" ||
+			state.URLSHA256 != urlHash || state.Total <= existing || state.Total > maxArchiveMediaSize ||
+			existing <= 0 || (expected > 0 && state.Total != expected) {
 			existing = 0
-			if err := discardMediaPartial(ctx, tmp); err != nil {
+			if err := resetPartial(); err != nil {
 				return 0, "", err
 			}
-			_ = os.Remove(sidecar)
 		}
 	} else if !os.IsNotExist(err) {
 		return 0, "", err
@@ -152,6 +193,9 @@ func downloadFile(ctx context.Context, clientMedia mediaFetcher, raw, dest strin
 		return 0, "", err
 	}
 	defer res.Body.Close()
+	if existing > 0 && res.StatusCode == http.StatusRequestedRangeNotSatisfiable {
+		return retryFresh("CDN отклонил сохранённый диапазон")
+	}
 	if res.StatusCode != http.StatusOK && res.StatusCode != http.StatusPartialContent {
 		return 0, "", &mediaHTTPError{status: res.StatusCode}
 	}
@@ -165,26 +209,26 @@ func downloadFile(ctx context.Context, clientMedia mediaFetcher, raw, dest strin
 		return 0, "", errors.New("CDN вернул страницу вместо видео")
 	}
 
-	total := int64(-1)
+	encoding := strings.TrimSpace(res.Header.Get("Content-Encoding"))
+	if res.Uncompressed || (encoding != "" && !strings.EqualFold(encoding, "identity")) {
+		return retryFresh("CDN вернул закодированное представление")
+	}
+	total, responseBytes := int64(-1), res.ContentLength
 	if res.StatusCode == http.StatusPartialContent {
+		if existing == 0 {
+			return retryFresh("CDN вернул незапрошенный диапазон")
+		}
 		var start, end int64
 		start, end, total, err = parseByteRange(res.Header.Get("Content-Range"))
-		if err != nil {
-			return 0, "", err
+		if err != nil || start != existing {
+			return retryFresh("CDN вернул неверный Content-Range")
 		}
-		if start != existing {
-			return 0, "", errors.New("CDN вернул неправильное начало диапазона")
+		responseBytes = end - start + 1
+		if res.ContentLength >= 0 && res.ContentLength != responseBytes {
+			return retryFresh("CDN вернул неверный Content-Length диапазона")
 		}
-		if res.ContentLength >= 0 && res.ContentLength != end-start+1 {
-			return 0, "", errors.New("CDN вернул неверный Content-Length диапазона")
-		}
-		if existing > 0 && state.Total > 0 && state.Total != total {
-			return 0, "", errors.New("медиа изменилось между запросами")
-		}
-		if existing > 0 {
-			if validator := usableValidator(res.Header); validator != "" && validator != state.Validator {
-				return 0, "", errors.New("изменился ETag/Last-Modified медиа")
-			}
+		if state.Total != total || usableValidator(res.Header) != state.Validator {
+			return retryFresh("CDN не подтвердил прежний размер и сильный ETag")
 		}
 	} else {
 		// An ignored If-Range means the server sent a fresh complete object.
@@ -202,11 +246,10 @@ func downloadFile(ctx context.Context, clientMedia mediaFetcher, raw, dest strin
 	if existing == 0 {
 		// Never truncate a previously charged partial in place. Discard
 		// it first and credit only bytes charged by this recovery scope.
-		if err := discardMediaPartial(ctx, tmp); err != nil {
+		if err := resetPartial(); err != nil {
 			return 0, "", err
 		}
-		_ = os.Remove(sidecar)
-		state = partialMedia{Validator: usableValidator(res.Header), Total: total}
+		state = partialMedia{Validator: usableValidator(res.Header), Total: total, URLSHA256: urlHash}
 		if state.Validator != "" && state.Total > 0 {
 			if err := writeJSON(sidecar, state); err != nil {
 				return 0, "", err
@@ -224,9 +267,22 @@ func downloadFile(ctx context.Context, clientMedia mediaFetcher, raw, dest strin
 		return 0, "", err
 	}
 	// Read one additional byte to reject a response larger than the limit.
-	n, copyErr := guardedCopy(ctx, f, io.LimitReader(res.Body, maxArchiveMediaSize-existing+1))
+	limit := maxArchiveMediaSize - existing
+	if responseBytes >= 0 {
+		limit = min(limit, responseBytes)
+	}
+	n, copyErr := guardedCopy(ctx, f, io.LimitReader(res.Body, limit+1))
 	syncErr := f.Sync()
 	closeErr := f.Close()
+	if n > limit {
+		if err := resetPartial(); err != nil {
+			return 0, "", err
+		}
+		if copyErr != nil && fatalArchiveMediaError(copyErr) {
+			return 0, "", copyErr
+		}
+		return 0, "", fmt.Errorf("%w: CDN передал больше байтов, чем объявлено", errMediaIncomplete)
+	}
 	if copyErr != nil {
 		return 0, "", copyErr
 	}
@@ -242,7 +298,7 @@ func downloadFile(ctx context.Context, clientMedia mediaFetcher, raw, dest strin
 		_ = os.Remove(sidecar)
 		return 0, "", errors.New("медиа превышает предел 10 ГиБ")
 	}
-	if res.ContentLength >= 0 && n != res.ContentLength {
+	if responseBytes >= 0 && n != responseBytes {
 		return 0, "", fmt.Errorf("%w: CDN передал неполный файл", errMediaIncomplete)
 	}
 	if total >= 0 && size != total {
