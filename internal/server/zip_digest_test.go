@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"io"
+	"math/rand"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -193,4 +194,67 @@ func TestZIPConcurrentInPlaceMutationCannotFinalize(t *testing.T) {
 	if got := zipMediaPayload(t, atomicRec.Body.Bytes()); !bytes.Equal(got, original) {
 		t.Fatal("atomic replacement changed a ZIP whose media descriptor was pinned")
 	}
+}
+
+func TestZIPOwnerManifestUsesValidatedSnapshot(t *testing.T) {
+	original := bytes.Repeat([]byte{'A'}, 128<<10)
+	app, cookie, clip, path, man := hashedZIPFixture(t, original)
+	// Force the HTML entry to reach the wire before the manifest entry.
+	html := make([]byte, 128<<10)
+	rand.New(rand.NewSource(42)).Read(html)
+	if err := os.WriteFile(filepath.Join(filepath.Dir(filepath.Dir(clip)), "index.html"), html, 0600); err != nil {
+		t.Fatal(err)
+	}
+	// Mutate the file on disk after the first ZIP bytes have left the
+	// handler. The owner must receive the manifest used for preflight.
+	manifestPath := filepath.Join(filepath.Dir(filepath.Dir(clip)), "manifest.json")
+	before, err := os.ReadFile(manifestPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Manifest sorts before media, so inject at the first network write
+	// (not the media-specific recorder used by corruption tests).
+	rec := &zipFirstWriteRecorder{ResponseRecorder: httptest.NewRecorder()}
+	rec.inject = func() error {
+		man.Title = "unverified replacement"
+		return writeJSON(manifestPath, man)
+	}
+	app.Handler().ServeHTTP(rec, reqAs("GET", path, "", cookie))
+	if !rec.fired || rec.err != nil {
+		t.Fatal("manifest mutation did not run", rec.err)
+	}
+	zr, err := zip.NewReader(bytes.NewReader(rec.Body.Bytes()), int64(rec.Body.Len()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, item := range zr.File {
+		if item.Name == "manifest.json" {
+			f, err := item.Open()
+			if err != nil {
+				t.Fatal(err)
+			}
+			raw, err := io.ReadAll(f)
+			_ = f.Close()
+			if err != nil || !bytes.Equal(raw, before) {
+				t.Fatal("ZIP exported a different manifest", err)
+			}
+			return
+		}
+	}
+	t.Fatal("manifest missing")
+}
+
+type zipFirstWriteRecorder struct {
+	*httptest.ResponseRecorder
+	inject func() error
+	fired  bool
+	err    error
+}
+
+func (w *zipFirstWriteRecorder) Write(p []byte) (int, error) {
+	if !w.fired {
+		w.fired = true
+		w.err = w.inject()
+	}
+	return w.ResponseRecorder.Write(p)
 }

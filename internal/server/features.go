@@ -2,6 +2,7 @@ package server
 
 import (
 	"archive/zip"
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -192,7 +193,7 @@ func (a *App) zipJob(w http.ResponseWriter, r *http.Request) {
 	}
 	base := a.store.archiveDir(j.OwnerID, j.Author, j.PostID)
 	// Never package raw Boosty responses containing signed CDN URLs.
-	_, manifest, err := readArchiveManifestNoFollow(base)
+	rawManifest, manifest, err := readArchiveManifestNoFollow(base)
 	if err != nil {
 		fail(w, 404, "манифест архива отсутствует или повреждён")
 		return
@@ -266,8 +267,10 @@ func (a *App) zipJob(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	transfer := a.archiveTransfer(w, r, j)
 	writer := zip.NewWriter(transfer)
+	buffer := acquireGuardedCopyBuffer()
+	defer releaseGuardedCopyBuffer(buffer)
 	for _, name := range files {
-		if r.Context().Err() != nil {
+		if !transfer.permitted() {
 			return
 		}
 		file, err := openArchiveRegular(base, name)
@@ -292,18 +295,24 @@ func (a *App) zipJob(w http.ResponseWriter, r *http.Request) {
 		}
 		entry, err := writer.CreateHeader(&zip.FileHeader{Name: name, Method: method})
 		if err == nil {
-			if name == "manifest.json" && j.OwnerID != principal(r).ID {
-				sanitized := manifest
-				sanitized.Subscription = nil
-				sanitized.ContentSHA256 = ""
-				err = json.NewEncoder(entry).Encode(sanitized)
+			if name == "manifest.json" {
+				if j.OwnerID != principal(r).ID {
+					sanitized := manifest
+					sanitized.Subscription = nil
+					sanitized.ContentSHA256 = ""
+					err = json.NewEncoder(entry).Encode(sanitized)
+				} else {
+					// Export the same manifest used to authorize the
+					// inventory and expected hashes, not a second version.
+					_, err = copyPortableZIPEntry(r.Context(), entry, bytes.NewReader(rawManifest), buffer[:archiveTransferChunk])
+				}
 			} else if expectedHash, known := declaredHashes[name]; known {
 				// Hash exactly the bytes copied into the ZIP, without a second
 				// disk read. If a concurrent in-place write changes the file
 				// without changing its size, refuse to finalize this ZIP.
 				digest := sha256.New()
 				var copied int64
-				copied, err = io.Copy(entry, io.TeeReader(file, digest))
+				copied, err = copyPortableZIPEntry(r.Context(), entry, io.TeeReader(file, digest), buffer[:archiveTransferChunk])
 				if err == nil {
 					if expectedSize, known := declaredSizes[name]; known && copied != expectedSize {
 						err = errors.New("archive media size changed during ZIP streaming")
@@ -313,7 +322,7 @@ func (a *App) zipJob(w http.ResponseWriter, r *http.Request) {
 				}
 			} else {
 				var copied int64
-				copied, err = io.Copy(entry, file)
+				copied, err = copyPortableZIPEntry(r.Context(), entry, file, buffer[:archiveTransferChunk])
 				if err == nil {
 					if expectedSize, known := declaredSizes[name]; known && copied != expectedSize {
 						err = errors.New("archive media size changed during ZIP streaming")

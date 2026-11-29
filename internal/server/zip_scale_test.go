@@ -3,6 +3,9 @@ package server
 import (
 	"archive/zip"
 	"bytes"
+	"context"
+	"crypto/sha256"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -126,5 +129,77 @@ func TestZIPThousandMediaEntries(t *testing.T) {
 		if len(body) != len("payload-0000") {
 			t.Fatalf("incomplete archived file %s", item.Name)
 		}
+	}
+}
+
+type zipCancelWriter struct {
+	cancel context.CancelFunc
+	sizes  []int
+}
+
+func (w *zipCancelWriter) Write(p []byte) (int, error) {
+	w.sizes = append(w.sizes, len(p))
+	w.cancel()
+	return len(p), nil
+}
+
+func TestPortableZIPCopyUsesBoundedBufferAndCancellation(t *testing.T) {
+	payload := bytes.Repeat([]byte("a"), 3*archiveTransferChunk)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	w := &zipCancelWriter{cancel: cancel}
+	// bytes.Reader implements WriterTo. The helper must still use the
+	// bounded buffer and stop after the first write canceled the request.
+	buffer := make([]byte, archiveTransferChunk)
+	n, err := copyPortableZIPEntry(ctx, w, bytes.NewReader(payload), buffer)
+	if !errors.Is(err, context.Canceled) || n != archiveTransferChunk || len(w.sizes) != 1 || w.sizes[0] != archiveTransferChunk {
+		t.Fatalf("copy bypassed bounded cancellation: %d %v %v", n, err, w.sizes)
+	}
+	var out bytes.Buffer
+	n, err = copyPortableZIPEntry(context.Background(), &out, bytes.NewReader(payload), buffer)
+	if err != nil || n != int64(len(payload)) || !bytes.Equal(out.Bytes(), payload) {
+		t.Fatal("bounded copy changed payload", err)
+	}
+}
+
+func BenchmarkPortableZIPStreaming(b *testing.B) {
+	// Synthetic 64 MiB media payload, split across 1024 entries. The
+	// sink discards bytes to measure packing/hashing, not network or disk.
+	payload := bytes.Repeat([]byte("media payload 12"), 4096)
+	for _, mode := range []string{"per-file", "reused"} {
+		b.Run(mode, func(b *testing.B) {
+			b.ReportAllocs()
+			b.SetBytes(int64(len(payload) * 1024))
+			for i := 0; i < b.N; i++ {
+				zw := zip.NewWriter(io.Discard)
+				var buffer *guardedCopyBuffer
+				if mode == "reused" {
+					buffer = acquireGuardedCopyBuffer()
+				}
+				for j := 0; j < 1024; j++ {
+					entry, err := zw.CreateHeader(&zip.FileHeader{Name: fmt.Sprintf("media/%04d.bin", j), Method: zip.Store})
+					if err != nil {
+						b.Fatal(err)
+					}
+					digest := sha256.New()
+					src := io.TeeReader(bytes.NewReader(payload), digest)
+					var copied int64
+					if buffer == nil {
+						copied, err = io.Copy(entry, src)
+					} else {
+						copied, err = copyPortableZIPEntry(context.Background(), entry, src, buffer[:archiveTransferChunk])
+					}
+					if err != nil || copied != int64(len(payload)) {
+						b.Fatal("copy failed", err)
+					}
+				}
+				if buffer != nil {
+					releaseGuardedCopyBuffer(buffer)
+				}
+				if err := zw.Close(); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
 	}
 }
