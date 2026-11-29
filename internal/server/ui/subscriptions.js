@@ -1,62 +1,152 @@
 'use strict';
 // The onboarding wizard is an explicit opt-in: connecting Boosty never starts downloads.
-let subscriptionItems=[];
-let importRefreshTimer=0;
+const subscriptionLimit = 20;
+let subscriptionItems = [];
+let subscriptionRequest = 0;
+let subscriptionPending = false;
+let importRefreshTimer = 0;
+let importRequest = 0;
 
-async function openSubscriptionWizard(){
-  if (!permissionValue('importAuthors')){toast('Импорт запрещён администратором',true);return;}
-  if (!state.boosty){toast('Сначала подключите аккаунт Boosty',true);nav('boosty');return;}
-  openDialog('subscriptionDialog');
-  $('subscriptionError').textContent='';
-  $('subscriptionStatus').textContent='Получаем список авторов из Boosty…';
-  try{const settings=await api('/api/settings');for(const option of $('subscriptionMaxPosts').options){if(option.value!=='0')option.disabled=Number(option.value)>settings.maxImportPosts;else option.textContent=`Все разрешённые (до ${settings.maxImportPosts})`;}if($('subscriptionMaxPosts').selectedOptions[0]?.disabled)$('subscriptionMaxPosts').value='0';}catch(e){}
-  $('subscriptionList').replaceChildren();
-  $('subscriptionSubmit').disabled=true;
-  try{
-    const data=await api('/api/subscriptions');
-    subscriptionItems=(Array.isArray(data.authors)?data.authors:[]).map(item=>({...item,selected:false}));
-    $('subscriptionStatus').textContent=subscriptionItems.length ? `Найдено авторов: ${subscriptionItems.length}${data.partial?' · список может быть неполным':''}` : 'Активные подписки и отслеживаемые блоги не найдены.';
-    renderSubscriptions();
-  }catch(e){subscriptionItems=[];$('subscriptionStatus').textContent='Не удалось прочитать подписки';$('subscriptionError').textContent=e.message;$('subscriptionList').replaceChildren();updateSubscriptionSelection();}
-}
-function renderSubscriptions(){
-  const node=$('subscriptionList');node.replaceChildren();
-  const query=$('subscriptionSearch').value.trim().toLowerCase();
-  for(const author of subscriptionItems){
-    if(query&&!`${author.title} ${author.blog}`.toLowerCase().includes(query))continue;
-    const label=el('label','subscription-row');
-    const checkbox=el('input','subscription-choice');checkbox.type='checkbox';checkbox.value=author.blog;checkbox.checked=Boolean(author.selected);checkbox.addEventListener('change',()=>{author.selected=checkbox.checked;updateSubscriptionSelection()});
-    const letter=text('span',author.title.slice(0,1).toUpperCase()||'B','subscription-avatar');
-    const body=el('span','subscription-info');body.append(text('strong',author.title));body.append(text('small',`boosty.to/${author.blog} · ${author.level|| (author.paid?'Платная подписка':'Подписка')}${author.paused?' · приостановлена':''}`));
-    label.append(checkbox,letter,body);node.append(label);
+async function openSubscriptionWizard() {
+  if (!permissionValue('importAuthors')) {
+    toast('Импорт запрещён администратором', true);
+    return;
   }
-  if(!node.children.length)node.append(empty('Нет подходящих авторов','Измените строку поиска или подключите другой аккаунт Boosty.'));
+  if (!state.boosty) {
+    nav('boosty');
+    toast('Сначала подключите аккаунт Boosty', true);
+    return;
+  }
+  if (subscriptionPending) return;
+
+  const dialog = $('subscriptionDialog');
+  const request = ++subscriptionRequest;
+  const isCurrent = () => dialog.open && request === subscriptionRequest;
+  subscriptionItems = [];
+  $('subscriptionSearch').value = '';
+  $('subscriptionError').textContent = '';
+  $('subscriptionStatus').textContent = 'Получаем список авторов из Boosty…';
+  $('subscriptionList').replaceChildren();
   updateSubscriptionSelection();
+  openDialog('subscriptionDialog');
+
+  try {
+    const [data, settings] = await Promise.all([
+      api('/api/subscriptions', {signal:AbortSignal.timeout(55000)}),
+      api('/api/settings', {signal:AbortSignal.timeout(10000)}).catch(() => null)
+    ]);
+    if (!isCurrent()) return;
+    if (settings) {
+      const maxPosts = $('subscriptionMaxPosts');
+      for (const option of maxPosts.options) {
+        if (option.value === '0') option.textContent = `Все разрешённые (до ${settings.maxImportPosts})`;
+        else option.disabled = Number(option.value) > settings.maxImportPosts;
+      }
+      if (maxPosts.selectedOptions[0]?.disabled) maxPosts.value = '0';
+    }
+    const authors = Array.isArray(data.authors) ? data.authors : [];
+    subscriptionItems = authors.map(item => ({...item, selected:false}));
+    $('subscriptionStatus').textContent = subscriptionItems.length
+      ? `Найдено авторов: ${subscriptionItems.length}${data.partial ? ' · список может быть неполным' : ''}`
+      : 'Активные подписки и отслеживаемые блоги не найдены.';
+    renderSubscriptions();
+  } catch (error) {
+    if (!isCurrent()) return;
+    $('subscriptionStatus').textContent = 'Не удалось прочитать подписки';
+    $('subscriptionError').textContent = error.message;
+  }
 }
-function updateSubscriptionSelection(){
-  const n=subscriptionItems.filter(a=>a.selected).length;
-  $('subscriptionSelected').textContent=`Выбрано: ${n} из ${subscriptionItems.length} · максимум 20 за один запуск`;
-  $('subscriptionSubmit').disabled=n===0||n>20;
+
+function visibleSubscriptions() {
+  const query = $('subscriptionSearch').value.trim().toLowerCase();
+  return subscriptionItems.filter(author => `${author.title} ${author.blog}`.toLowerCase().includes(query));
 }
-async function submitSubscriptionImport(){
-  const authors=subscriptionItems.filter(a=>a.selected).map(a=>a.blog);
-  if(!authors.length||authors.length>20)return;
-  const button=$('subscriptionSubmit');button.disabled=true;$('subscriptionError').textContent='';
-  try{
-    const body={authors,maxPosts:Number($('subscriptionMaxPosts').value),includeComments:$('optionComments').checked,includeFiles:$('optionFiles').checked,includeVideos:$('optionVideo').checked,includeAudio:$('optionAudio').checked,autoSync:$('optionSync').checked};
-    const r=await api('/api/subscriptions/import',{method:'POST',body});
-    $('subscriptionDialog').close();
-    nav('authors');await refreshImports();
-    const count=r.imports?.length||0;
-    toast(count?`Начат поиск публикаций у ${count} авторов. Архивы появятся в медиатеке.`:'Выбранные авторы уже обрабатываются.');
-  }catch(e){$('subscriptionError').textContent=e.message;toast(e.message,true)}
-  finally{updateSubscriptionSelection();}
+
+function renderSubscriptions() {
+  const list = $('subscriptionList');
+  const visible = visibleSubscriptions();
+  list.replaceChildren();
+  for (const author of visible) {
+    const title = author.title || author.blog;
+    const label = el('label', 'subscription-row');
+    const checkbox = el('input', 'subscription-choice', {type:'checkbox', value:author.blog});
+    checkbox.checked = author.selected;
+    checkbox.onchange = () => {
+      author.selected = checkbox.checked;
+      updateSubscriptionSelection();
+    };
+    const avatar = text('span', title.slice(0, 1).toUpperCase(), 'subscription-avatar');
+    avatar.setAttribute('aria-hidden', 'true');
+    const body = el('span', 'subscription-info');
+    const level = author.level || (author.paid ? 'Платная подписка' : 'Подписка');
+    body.append(text('strong', title),
+      text('small', `boosty.to/${author.blog} · ${level}${author.paused ? ' · приостановлена' : ''}`));
+    label.append(checkbox, avatar, body);
+    list.append(label);
+  }
+  if (!visible.length && subscriptionItems.length) {
+    list.append(empty('Нет подходящих авторов', 'Попробуйте другой запрос.'));
+  }
+  updateSubscriptionSelection(visible);
+}
+
+function updateSubscriptionSelection(visible = visibleSubscriptions()) {
+  const selected = subscriptionItems.filter(author => author.selected).length;
+  const disabled = subscriptionPending || !subscriptionItems.length;
+  const limitReached = selected >= subscriptionLimit;
+  $('subscriptionSearch').disabled = disabled;
+  $('subscriptionMaxPosts').disabled = disabled;
+  $('subscriptionSelectAll').disabled = disabled || limitReached || visible.every(author => author.selected);
+  $('subscriptionSelectNone').disabled = disabled || selected === 0;
+  $('subscriptionSubmit').disabled = disabled || selected === 0;
+  $('subscriptionSubmit').textContent = subscriptionPending ? 'Запускаем импорт…' : 'Создать выбранные архивы';
+  $('subscriptionSelected').textContent = subscriptionItems.length
+    ? `Выбрано: ${selected} из ${subscriptionLimit} за один запуск` : '';
+  for (const [index, checkbox] of [...$('subscriptionList').querySelectorAll('input')].entries()) {
+    checkbox.checked = visible[index].selected;
+    checkbox.disabled = disabled || (limitReached && !checkbox.checked);
+  }
+}
+
+async function submitSubscriptionImport() {
+  const authors = subscriptionItems.filter(author => author.selected).map(author => author.blog);
+  if (subscriptionPending || !authors.length || authors.length > subscriptionLimit) return;
+  subscriptionPending = true;
+  updateSubscriptionSelection();
+  $('subscriptionError').textContent = '';
+  try {
+    const body = {
+      authors, maxPosts:Number($('subscriptionMaxPosts').value),
+      includeComments:$('optionComments').checked, includeFiles:$('optionFiles').checked,
+      includeVideos:$('optionVideo').checked, includeAudio:$('optionAudio').checked,
+      autoSync:$('optionSync').checked
+    };
+    const result = await api('/api/subscriptions/import', {method:'POST', body});
+    if ($('subscriptionDialog').open) {
+      $('subscriptionDialog').close();
+      nav('authors');
+    } else if (state.page === 'authors') {
+      refreshImports();
+    }
+    const count = result.imports?.length || 0;
+    toast(count ? `Начат поиск публикаций у ${count} авторов. Архивы появятся в медиатеке.`
+      : 'Выбранные авторы уже обрабатываются.');
+  } catch (error) {
+    if ($('subscriptionDialog').open) $('subscriptionError').textContent = error.message;
+    else toast(error.message, true);
+  } finally {
+    subscriptionPending = false;
+    updateSubscriptionSelection();
+  }
 }
 async function refreshImports(){
-  if(!state.user)return;
-  const target=$('authorImports');if(!target)return;
-  try{
-    const items=await api('/api/imports');
+  clearTimeout(importRefreshTimer);
+  if (!state.user || state.page !== 'authors') return;
+  const request = ++importRequest;
+  const target = $('authorImports');
+  try {
+    const items = await api('/api/imports');
+    if (state.page !== 'authors' || request !== importRequest) return;
     target.replaceChildren();
     if(!items.length){target.append(empty('Импортов пока нет','Подключите Boosty и выберите авторов для создания копий.'));return;}
     for(const item of items.slice(0,50)){
@@ -65,7 +155,10 @@ async function refreshImports(){
       let status={queued:'Ожидает',running:'Поиск постов…',done:'Поиск завершён',failed:'Ошибка поиска',canceled:'Поиск остановлен'}[item.state]||item.state;
       if(item.limited)status+=' · достигнут выбранный лимит';
       info.append(text('div',`${status} · просмотрено ${item.scanned}, добавлено ${item.queued}, пропущено ${item.skipped}`,'muted small'));
-      info.append(text('div',`Последняя проверка: ${new Date(item.lastCheckedAt||item.updatedAt).toLocaleString('ru-RU')}`,'muted small'));
+      if (item.lastCheckedAt && !item.lastCheckedAt.startsWith('0001-')) {
+        const checked = new Date(item.lastCheckedAt).toLocaleString('ru-RU');
+        info.append(text('div', `Последняя проверка: ${checked}`, 'muted small'));
+      }
       if(item.autoSync)info.append(text('div','Автопроверка новых публикаций включена','muted small'));
       if(item.error)info.append(text('div',item.error,'error'));
       card.append(info);
@@ -83,27 +176,33 @@ async function refreshImports(){
       target.append(card);
     }
     if(items.some(i=>i.state==='queued'||i.state==='running')){
-      clearTimeout(importRefreshTimer);
       importRefreshTimer=setTimeout(refreshImports,3500);
     }
-  }catch(e){target.replaceChildren(text('p',e.message,'error'))}
+  } catch (error) {
+    if (state.page === 'authors' && request === importRequest) {
+      target.replaceChildren(text('p', error.message, 'error'));
+    }
+  }
 }
 function subscriptionEvents(){
   $('pickSubscriptions').addEventListener('click',openSubscriptionWizard);
   $('pickSubscriptionsFromBoosty').addEventListener('click',openSubscriptionWizard);
   $('closeSubscriptions').addEventListener('click',()=>{$('subscriptionDialog').close();});
-  $('subscriptionSearch').addEventListener('input',()=>{
-    // Preserve checked items even when temporarily filtered out.
-    const query=$('subscriptionSearch').value.trim().toLowerCase(),list=$('subscriptionList');list.replaceChildren();
-    for(const a of subscriptionItems){if(query&&!`${a.title} ${a.blog}`.toLowerCase().includes(query))continue;
-      const label=el('label','subscription-row'),box=el('input','subscription-choice');box.type='checkbox';box.value=a.blog;box.checked=Boolean(a.selected);box.onchange=()=>{a.selected=box.checked;updateSubscriptionSelection()};
-      const avatar=text('span',a.title.slice(0,1).toUpperCase(),'subscription-avatar');const info=el('span','subscription-info');info.append(text('strong',a.title));info.append(text('small',a.blog));label.append(box,avatar,info);list.append(label);
+  $('subscriptionSearch').addEventListener('input', renderSubscriptions);
+  $('subscriptionSelectAll').onclick = () => {
+    let remaining = subscriptionLimit - subscriptionItems.filter(author => author.selected).length;
+    for (const author of visibleSubscriptions()) {
+      if (!remaining) break;
+      if (author.selected) continue;
+      author.selected = true;
+      remaining--;
     }
     updateSubscriptionSelection();
-  });
-  $('subscriptionSelectAll').onclick=()=>{for(const a of subscriptionItems)a.selected=true;syncSubscriptionChecks();};
-  $('subscriptionSelectNone').onclick=()=>{for(const a of subscriptionItems)a.selected=false;syncSubscriptionChecks();};
-  $('subscriptionSubmit').onclick=submitSubscriptionImport;
-  $('refreshImports').onclick=refreshImports;
+  };
+  $('subscriptionSelectNone').onclick = () => {
+    for (const author of subscriptionItems) author.selected = false;
+    updateSubscriptionSelection();
+  };
+  $('subscriptionSubmit').onclick = submitSubscriptionImport;
+  $('refreshImports').onclick = refreshImports;
 }
-function syncSubscriptionChecks(){for(const box of document.querySelectorAll('.subscription-choice'))box.checked=Boolean(subscriptionItems.find(a=>a.blog===box.value)?.selected);updateSubscriptionSelection();}

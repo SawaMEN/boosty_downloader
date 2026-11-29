@@ -18,6 +18,7 @@ const capabilityLabels = {
   deleteArchives: ['Удаление архивов','Удаление поста или всех копий автора']
 };
 let currentPolicy=null;
+let policyLoading = false;
 let adminUserRows=[];
 let editedOverrides={};
 
@@ -66,9 +67,18 @@ function flagControl(key,value,change){
   line.append(checkbox,detail);return line;
 }
 async function loadAdminPanel(){
-  if(!state.user?.admin)return;
-  try{
-    const [p,users]=await Promise.all([api('/api/admin/policy'),api('/api/admin/users')]);
+  if (!state.user?.admin || policyLoading) return;
+  policyLoading = true;
+  const initialLoad = !currentPolicy;
+  if (initialLoad) {
+    $('adminPolicyStatus').textContent = 'Загрузка настроек…';
+    $('adminRetryPolicy').hidden = true;
+  }
+  const signal = AbortSignal.timeout(12000);
+  try {
+    const [p, users] = await Promise.all([
+      api('/api/admin/policy', {signal}), api('/api/admin/users', {signal})
+    ]);
     currentPolicy=p;adminUserRows=users;
     $('adminRegistration').checked=p.registrationOpen;
     $('adminSyncHours').value=String(p.syncIntervalHours);
@@ -121,8 +131,17 @@ async function loadAdminPanel(){
     for(const u of users){if(u.admin)continue;const opt=el('option');opt.value=u.id;opt.textContent=u.username;$('adminUserPicker').append(opt)}
     if(users.some(u=>u.id===selected&&!u.admin))$('adminUserPicker').value=selected;
     selectPolicyUser();
-    $('adminSavePolicy').disabled=false;
-  }catch(error){toast(error.message,true)}
+    $('adminSavePolicy').disabled = false;
+    $('adminSettingsLayout').hidden = false;
+    $('adminPolicyFeedback').hidden = true;
+  } catch (error) {
+    if (initialLoad) {
+      $('adminPolicyStatus').textContent = error.message;
+      $('adminRetryPolicy').hidden = false;
+    } else toast(error.message, true);
+  } finally {
+    policyLoading = false;
+  }
 }
 function selectPolicyUser(){
   const id=$('adminUserPicker').value;
@@ -532,6 +551,7 @@ function adminEvents(){
   $('adminVideoArchive').onchange=selectAdminVideoArchive;
   $('adminVideoConvert').onclick=enqueueAdminVideo;
   $('adminSavePolicy').onclick=savePolicy;
+  $('adminRetryPolicy').onclick = loadAdminPanel;
   $('adminUserPicker').onchange=selectPolicyUser;
   $('saveUserRights').onclick=saveUserRights;
 }

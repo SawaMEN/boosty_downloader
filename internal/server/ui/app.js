@@ -1,8 +1,9 @@
 'use strict';
 const $ = id => document.getElementById(id);
-const state = {user:null, post:null, jobs:[], boosty:false, feedAuthor:'', nextOffset:'', canMore:false, authMode:'login', toastTimer:0};
+const state = {user:null, post:null, jobs:[], boosty:false, feedAuthor:'', nextOffset:'', authMode:'login', toastTimer:0};
 let jobsRequest;
 let postRequest = 0;
+let feedRequest = 0;
 let sessionCheckPending = false;
 const optionNames=['Comments','Files','Video','Audio','Sync'];
 const text = (tag,value,cls) => {const node=document.createElement(tag);node.textContent=String(value??'');if(cls)node.className=cls;return node};
@@ -44,12 +45,19 @@ async function api(path,opts={}){
   if(!resp.ok){const error=new Error(result?.error||`HTTP ${resp.status}`);error.status=resp.status;throw error;}
   return result;
 }
+function setPasswordVisibility(visible) {
+  $('loginPass').type = visible ? 'text' : 'password';
+  $('togglePassword').textContent = visible ? 'Скрыть' : 'Показать';
+  $('togglePassword').setAttribute('aria-label', visible ? 'Скрыть пароль' : 'Показать пароль');
+}
+
 function switchAuth(mode) {
   state.authMode = mode;
   const register = mode === 'register';
   $('authTitle').textContent = register ? 'Создать аккаунт' : 'Войти';
   $('submitLoginLabel').textContent = register ? 'Зарегистрироваться' : 'Войти';
   $('loginPass').autocomplete = register ? 'new-password' : 'current-password';
+  setPasswordVisibility(false);
   $('switchAuth').textContent = register ? 'У меня есть аккаунт' : 'Создать аккаунт';
   $('registrationMessage').hidden = register;
   $('authError').textContent = '';
@@ -103,7 +111,7 @@ async function init() {
 async function onLogin(event){event.preventDefault();$('authError').textContent='';$('submitLogin').disabled=true;
  try{const method=state.authMode==='register'?'register':'login';await api(`/api/account/${method}`,{method:'POST',body:{username:$('loginUser').value.trim(),password:$('loginPass').value}});
   try{state.user=await api('/api/account', {signal: AbortSignal.timeout(12000)})}catch(e){if(e.status===401)throw new Error('Пароль принят, но браузер не сохранил сессию. Разрешите cookies для HTTPS-адреса панели и повторите вход.');throw e}
-  $('loginPass').value='';await appReady;enterApp({focus: true})}
+  $('loginPass').value='';setPasswordVisibility(false);await appReady;enterApp({focus: true})}
  catch(e){$('authError').textContent=e.message}finally{$('submitLogin').disabled=false}}
 function enterApp({focus = false, page = 'home'} = {}) {
   $('sessionScreen').hidden = true;
@@ -119,16 +127,26 @@ function enterApp({focus = false, page = 'home'} = {}) {
   if (state.user.admin) loadAdminUpdates();
 }
 function toggleSidebar(open) {
-  $('sidebar').classList.toggle('open', open);
+  const sidebar = $('sidebar');
+  sidebar.classList.toggle('open', open);
   $('sidebarBackdrop').hidden = !open;
   $('mobileMenu').setAttribute('aria-expanded', String(open));
+  $('mainContent').inert = open;
+  document.querySelector('.topbar').inert = open;
+  if (open) {
+    sidebar.setAttribute('role', 'dialog');
+    sidebar.setAttribute('aria-modal', 'true');
+    $('closeSidebar').focus();
+  } else {
+    sidebar.removeAttribute('role');
+    sidebar.removeAttribute('aria-modal');
+  }
 }
 function nav(page, {focus = true} = {}) {
   const button = [...$('navigation').querySelectorAll('[data-page]')].find(node => node.dataset.page === page);
   if (!button || button.hidden) return;
   const previous = state.page;
   state.page = page;
-  $('homeStats').hidden = page !== 'home';
   try {
     sessionStorage.setItem('boosty-page:' + state.user.id, page);
   } catch {
@@ -354,10 +372,54 @@ async function openPost(url){if(!url)throw new Error('Укажите ссылк�
 function showComment(c){const d=el('details','comment-item');d.open=true;const s=el('summary');s.textContent=c.author||'Пользователь';d.append(s);if(c.createdAt){const dt=Number(c.createdAt)>1e12?Number(c.createdAt):Number(c.createdAt)*1000;d.append(text('small',new Date(dt).toLocaleString('ru-RU')))}if(c.text)d.append(text('p',c.text));if(c.replies?.length){const wrap=el('div','comment-nested');c.replies.forEach(ch=>wrap.append(showComment(ch)));d.append(wrap)}return d}
 async function loadComments(){const p=state.post;if(!p)return;const area=$('commentsArea');area.replaceChildren(text('p','Загружаем комментарии…','muted'));
  try{const r=await api('/api/comments?url='+urlParams(p.source));if(state.post!==p)return;area.replaceChildren();area.append(text('h3',`Комментарии — ${r.received} ${r.partial?'(частично)':''}`));if(r.partial)area.append(text('p',r.reason||'Boosty ограничил количество доступных ответов','muted'));if(!r.comments?.length)area.append(empty('Комментариев пока нет'));else r.comments.forEach(c=>area.append(showComment(c)))}catch(e){if(state.post===p)area.replaceChildren(text('p',e.message,'error'))}}
-async function loadFeed(reset=false){const author=$('feedAuthor').value.trim();if(!author)throw new Error('Введите автора Boosty');const target=$('feedResults');if(reset){target.replaceChildren();state.feedAuthor=author;state.nextOffset='';$('pinFeedAuthor').hidden=false;loadAuthors()}
- const r=await api('/api/feed?author='+encodeURIComponent(author)+(state.nextOffset?'&offset='+encodeURIComponent(state.nextOffset):''));state.nextOffset=r.nextOffset||'';state.canMore=r.hasMore;$('feedMore').hidden=!r.hasMore;
- if(!r.posts?.length&&!target.children.length){target.append(empty('Публикации не найдены','Убедитесь, что имя автора указано правильно.'));return}
- for(const p of r.posts||[]){const item=el('button','feed-card');item.append(text('span',p.hasAccess?'● Доступен':'○ Закрытый','eyebrow'));item.append(text('h3',p.title||'Публикация'));item.append(text('div',`${new Date(p.publishTime*1000).toLocaleDateString('ru-RU')} · ${p.mediaCount} медиа · ${p.comments} комментариев`,'meta'));item.onclick=()=>openPost(p.url).catch(e=>toast(e.message,true));target.append(item)}
+async function loadFeed(reset = false) {
+  const author = reset ? $('feedAuthor').value.trim() : state.feedAuthor;
+  const more = $('feedMore');
+  if (!author || (!reset && (!state.nextOffset || more.disabled))) return;
+
+  const request = ++feedRequest;
+  const target = $('feedResults');
+  const status = $('feedStatus');
+  if (reset) {
+    target.replaceChildren();
+    state.feedAuthor = '';
+    state.nextOffset = '';
+    $('pinFeedAuthor').hidden = true;
+    more.hidden = true;
+  }
+  more.disabled = true;
+  const query = new URLSearchParams({author});
+  if (state.nextOffset) query.set('offset', state.nextOffset);
+  status.textContent = 'Загружаем публикации…';
+
+  try {
+    const result = await api('/api/feed?' + query);
+    if (request !== feedRequest) return;
+    state.nextOffset = result.hasMore ? result.nextOffset || '' : '';
+    more.hidden = !state.nextOffset;
+    status.textContent = '';
+    if (reset) {
+      state.feedAuthor = author;
+      loadAuthors();
+    }
+    if (!result.posts?.length && !target.children.length) {
+      target.append(empty('Публикации не найдены', 'Проверьте имя автора Boosty.'));
+    }
+    for (const post of result.posts || []) {
+      const item = el('button', 'feed-card', {type:'button'});
+      const access = text('span', post.hasAccess ? 'Доступен' : 'Закрытый',
+        'status-badge ' + (post.hasAccess ? 'done' : 'queued'));
+      item.append(access, text('strong', post.title || 'Публикация', 'feed-title'));
+      const date = new Date(post.publishTime * 1000).toLocaleDateString('ru-RU');
+      item.append(text('span', `${date} · ${post.mediaCount} медиа · ${post.comments} комментариев`, 'meta'));
+      item.onclick = () => openPost(post.url).catch(error => toast(error.message, true));
+      target.append(item);
+    }
+  } catch (error) {
+    if (request === feedRequest) status.textContent = error.message;
+  } finally {
+    if (request === feedRequest) more.disabled = false;
+  }
 }
 function showArchiveDialog() {if(!permissionValue('createArchives')){toast('Архивация отключена администратором',true);return}if(!state.post||!state.post.hasAccess){toast('Сначала откройте доступную публикацию',true);return}for(const key of optionNames){const source=$('option'+key),target=$('archive'+key);target.checked=source.checked}$('archiveDialogTitle').textContent='Сохранить «'+(state.post.title||'публикацию')+'»';openDialog('archiveDialog')}
 async function submitArchive(){const url=state.post?.source;if(!url)return;const button=$('confirmArchive');button.disabled=true;try{const body={url,includeComments:$('archiveComments').checked,includeFiles:$('archiveFiles').checked,includeVideos:$('archiveVideo').checked,includeAudio:$('archiveAudio').checked,autoSync:$('archiveSync').checked};await api('/api/jobs',{method:'POST',body});$('archiveDialog').close();toast('Публикация добавлена в очередь');openLibrary('');refreshJobs()}catch(e){toast(e.message,true)}finally{button.disabled=false}}
@@ -390,17 +452,34 @@ function events(){
    // Reinitialize the interface after ending the session.
    window.location.reload();
  };
- $('mobileMenu').onclick=()=>toggleSidebar(!$('sidebar').classList.contains('open'));
- $('sidebarBackdrop').onclick=()=>{toggleSidebar(false);$('mobileMenu').focus()};
+ $('mobileMenu').onclick = () => toggleSidebar(true);
+ function closeMobileMenu() {
+   toggleSidebar(false);
+   $('mobileMenu').focus();
+ }
+ $('closeSidebar').onclick = closeMobileMenu;
+ $('sidebarBackdrop').onclick = closeMobileMenu;
  matchMedia('(max-width: 760px)').addEventListener('change', ()=>toggleSidebar(false));
  document.addEventListener('keydown', event=>{
-   if(event.key!=='Escape')return;
-   if(document.querySelector('dialog[open]'))return;
+   if (document.querySelector('dialog[open]')) return;
+   if ($('sidebar').classList.contains('open')) {
+     if (event.key === 'Escape') closeMobileMenu();
+     if (event.key === 'Tab') {
+       const first = $('closeSidebar');
+       const last = [...$('navigation').querySelectorAll('button:not([hidden])')].at(-1);
+       const boundary = event.shiftKey ? first : last;
+       if (document.activeElement === boundary) {
+         event.preventDefault();
+         (event.shiftKey ? last : first).focus();
+       }
+     }
+     return;
+   }
+   if (event.key !== 'Escape') return;
    for (const details of document.querySelectorAll('.job-controls[open]')) {
      details.open = false;
      if (details.contains(document.activeElement)) details.querySelector('summary').focus();
    }
-   if($('sidebar').classList.contains('open')){toggleSidebar(false);$('mobileMenu').focus()}
  });
  for(const dialog of document.querySelectorAll('dialog')){
    dialog.addEventListener('close', ()=>{
@@ -440,8 +519,11 @@ function events(){
    }
  });
 
- $('feedForm').addEventListener('submit',e=>{e.preventDefault();loadFeed(true).catch(err=>toast(err.message,true))});
- $('feedMore').onclick=()=>loadFeed(false).catch(e=>toast(e.message,true));
+ $('feedForm').addEventListener('submit', event => {
+   event.preventDefault();
+   loadFeed(true);
+ });
+ $('feedMore').onclick = () => loadFeed();
  $('loadComments').onclick=loadComments;
  $('startArchive').onclick=showArchiveDialog;
  $('closeArchive').onclick=()=>$('archiveDialog').close();
@@ -486,6 +568,8 @@ const appReady = new Promise(resolve => {
 });
 
 $('loginForm').addEventListener('submit', onLogin);
+$('togglePassword').onclick = () => setPasswordVisibility($('loginPass').type === 'password');
+$('togglePassword').hidden = false;
 $('switchAuth').onclick = () => switchAuth(state.authMode === 'login' ? 'register' : 'login');
 $('retrySession').onclick = init;
 $('submitLogin').disabled = false;

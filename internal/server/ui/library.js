@@ -4,6 +4,8 @@ let activeShareId = '';
 let archiveFilter = '';
 let authorsCache = [];
 let sharedQuerySerial = 0;
+let catalogTimer;
+let searchTimer;
 
 let libraryQuerySerial = 0;
 let libraryCatalogPage = 1;
@@ -32,6 +34,7 @@ function catalogPageControls(prefix,page,pages) {
 }
 async function refreshLibraryCatalog(reset=false) {
   if(!state.user)return;
+  clearTimeout(catalogTimer);
   if(reset)libraryCatalogPage=1;
   const serial=++libraryQuerySerial;
   const qs=new URLSearchParams({scope:'mine',page:String(libraryCatalogPage),perPage:String(CATALOG_PAGE_SIZE),...catalogSort('archiveSort')});
@@ -46,9 +49,11 @@ async function refreshLibraryCatalog(reset=false) {
     const page=await api('/api/catalog?'+qs.toString());
     if(serial!==libraryQuerySerial)return;
     libraryCatalogPages=page.pages;
+    libraryCatalogPage = Math.min(page.page, page.pages || 1);
+    if (page.pages && page.page > page.pages) return refreshLibraryCatalog();
     renderInventory($('libraryJobs'), page.items, 'Архивы не найдены', 'Измените фильтры или сохраните публикацию.');
     $('archiveSearchStatus').textContent='Найдено: '+page.total;
-    catalogPageControls('archive',page.page,page.pages);
+    catalogPageControls('archive',libraryCatalogPage,page.pages);
     $('deleteAuthorArchives').disabled=!author;
     $('deleteAuthorArchives').hidden=!author||!permissionValue('deleteArchives');
   }catch(e){if(serial===libraryQuerySerial){$('archiveSearchStatus').textContent='Ошибка поиска';toast(e.message,true)}}
@@ -151,6 +156,7 @@ async function deleteAuthorArchives() {
 
 async function refreshShared(reset=false) {
   if(!state.user)return;
+  clearTimeout(searchTimer);
   if(reset)sharedCatalogPage=1;
   const serial=++sharedQuerySerial;
   const author=$('sharedAuthorSearch')?.value.trim()||'';
@@ -163,10 +169,12 @@ async function refreshShared(reset=false) {
     const page=await api('/api/catalog?'+qs.toString());
     if(serial!==sharedQuerySerial)return;
     sharedCatalogPages=page.pages;
+    sharedCatalogPage = Math.min(page.page, page.pages || 1);
+    if (page.pages && page.page > page.pages) return refreshShared();
     renderInventory($('sharedJobs'), page.items, 'Архивы не найдены',
       'Уточните автора или название публикации.', {shared:true});
     $('sharedSearchStatus').textContent='Найдено: '+page.total;
-    catalogPageControls('shared',page.page,page.pages);
+    catalogPageControls('shared',sharedCatalogPage,page.pages);
   }catch(e){if(serial===sharedQuerySerial){$('sharedSearchStatus').textContent='Ошибка загрузки';toast(e.message,true)}}
 }
 async function openShareDialog(job) {
@@ -281,8 +289,11 @@ function libraryEvents() {
     $('deleteAuthorArchives').disabled=true;
     refreshLibraryCatalog(true);
   });
-  let catalogTimer;
-  $('archiveTextSearch').addEventListener('input',()=>{clearTimeout(catalogTimer);catalogTimer=setTimeout(()=>refreshLibraryCatalog(true),300)});
+  $('archiveTextSearch').addEventListener('input', () => {
+    libraryQuerySerial++;
+    clearTimeout(catalogTimer);
+    catalogTimer = setTimeout(() => refreshLibraryCatalog(true), 300);
+  });
   for(const id of ['archiveStateFilter','archiveSort'])$(id).addEventListener('change',()=>refreshLibraryCatalog(true));
   $('archivePrev').addEventListener('click',()=>{if(libraryCatalogPage>1){libraryCatalogPage--;refreshLibraryCatalog()}});
   $('archiveNext').addEventListener('click',()=>{if(libraryCatalogPage<libraryCatalogPages){libraryCatalogPage++;refreshLibraryCatalog()}});
@@ -304,10 +315,15 @@ function libraryEvents() {
     } finally { button.disabled=false; }
   });
   $('pinFeedAuthor').addEventListener('click',()=>pinAuthor(state.feedAuthor));
-  $('refreshShared').addEventListener('click',refreshShared);
+  $('refreshShared').addEventListener('click', () => refreshShared());
   $('sharedSearchForm').addEventListener('submit',e=>{e.preventDefault();refreshShared(true)});
-  let searchTimer;
-  for(const id of ['sharedAuthorSearch','sharedTextSearch'])$(id).addEventListener('input',()=>{clearTimeout(searchTimer);searchTimer=setTimeout(()=>refreshShared(true),320)});
+  for (const id of ['sharedAuthorSearch', 'sharedTextSearch']) {
+    $(id).addEventListener('input', () => {
+      sharedQuerySerial++;
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(() => refreshShared(true), 320);
+    });
+  }
   $('resetSharedSearch').addEventListener('click',()=>{$('sharedAuthorSearch').value='';$('sharedTextSearch').value='';refreshShared(true)});
   $('sharedSort').addEventListener('change',()=>refreshShared(true));
   $('sharedPrev').addEventListener('click',()=>{if(sharedCatalogPage>1){sharedCatalogPage--;refreshShared()}});

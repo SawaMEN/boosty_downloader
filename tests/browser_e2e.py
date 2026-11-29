@@ -20,6 +20,7 @@ import time
 import unittest
 import zipfile
 from urllib.error import URLError
+from urllib.parse import parse_qs, urlsplit
 from urllib.request import urlopen
 
 from playwright.sync_api import expect, sync_playwright
@@ -293,6 +294,19 @@ class BrowserE2E(unittest.TestCase):
         expect(page.locator("#appScreen")).to_be_visible()
         expect(page.locator("#sessionScreen")).to_be_hidden()
 
+    def test_login_password_visibility_toggle(self):
+        page = self.page
+        page.goto(self.url, wait_until="domcontentloaded")
+        password = page.locator("#loginPass")
+        toggle = page.locator("#togglePassword")
+        password.fill(ADMIN_PASSWORD)
+        toggle.click()
+        expect(password).to_have_attribute("type", "text")
+        expect(toggle).to_have_accessible_name("Скрыть пароль")
+        toggle.click()
+        expect(password).to_have_attribute("type", "password")
+        expect(password).to_have_value(ADMIN_PASSWORD)
+
     def test_login_with_blocked_local_storage(self):
         self.context.add_init_script("""
             Object.defineProperty(window, 'localStorage', {
@@ -514,6 +528,135 @@ class BrowserE2E(unittest.TestCase):
         expect(page.locator("#page-authors")).to_be_visible()
         expect(page.locator("#sidebar")).not_to_have_class(re.compile(r"(^| )open( |$)"))
 
+
+    def test_mobile_drawer_focus_and_all_sections_at_narrow_width(self):
+        page = self.page
+        page.set_viewport_size({"width": 320, "height": 740})
+        self.login()
+        menu = page.locator("#mobileMenu")
+        menu.click()
+        expect(page.locator("#closeSidebar")).to_be_focused()
+        self.assertTrue(page.locator("#mainContent").evaluate("(node) => node.inert"))
+        page.keyboard.press("Shift+Tab")
+        expect(page.locator('[data-page="settings"]')).to_be_focused()
+        page.keyboard.press("Tab")
+        expect(page.locator("#closeSidebar")).to_be_focused()
+        page.keyboard.press("Escape")
+        expect(menu).to_be_focused()
+        self.assertFalse(page.locator("#mainContent").evaluate("(node) => node.inert"))
+
+        for section in ("home", "library", "browse", "authors", "shared", "boosty", "settings"):
+            with self.subTest(section=section):
+                menu.click()
+                page.locator(f'[data-page="{section}"]').click()
+                heading = page.locator(f"#page-{section} h1")
+                expect(heading).to_be_focused()
+                self.assertTrue(page.evaluate("document.documentElement.scrollWidth === innerWidth"))
+
+    def test_feed_keeps_the_latest_author_and_pages_the_loaded_results(self):
+        self.login()
+        page = self.page
+        pending = []
+        queries = []
+
+        def result(title, *, has_more=False):
+            return {"hasMore": has_more, "nextOffset": "next" if has_more else "",
+                    "posts": [{"title": title, "publishTime": 1700000000, "mediaCount": 0,
+                               "comments": 0, "hasAccess": True}]}
+
+        def respond(route):
+            query = parse_qs(urlsplit(route.request.url).query)
+            queries.append(query)
+            if query["author"] == ["previous"]:
+                pending.append(route)
+            elif query.get("offset"):
+                route.fulfill(json=result("Following page"))
+            else:
+                route.fulfill(json=result("Current results", has_more=True))
+
+        page.route(re.compile(r"/api/feed[?]"), respond)
+        page.locator('[data-page="browse"]').click()
+        author = page.locator("#feedAuthor")
+        author.fill("previous")
+        with page.expect_request(re.compile(r"/api/feed[?]")):
+            author.press("Enter")
+        expect(page.locator("#feedStatus")).to_have_text("Загружаем публикации…")
+        author.fill("current")
+        author.press("Enter")
+        expect(page.locator("#feedResults")).to_contain_text("Current results")
+        with page.expect_response(lambda response: "author=previous" in response.url):
+            pending.pop().fulfill(json=result("Stale results"))
+        author.fill("draft")
+        page.locator("#feedMore").click()
+        expect(page.locator("#feedResults .feed-title")).to_have_text(
+            ["Current results", "Following page"])
+        self.assertEqual(queries[-1], {"author": ["current"], "offset": ["next"]})
+
+    def test_subscription_filter_preserves_details_and_respects_batch_limit(self):
+        page = self.page
+        page.route("**/api/auth", lambda route: route.fulfill(json={"connected": True}))
+        page.route("**/api/settings", lambda route: route.fulfill(json={"maxImportPosts": 100}))
+        page.route("**/api/subscriptions", lambda route: route.fulfill(json={"authors": [
+            {"title": f"Author {index:02}", "blog": f"author{index:02}", "paid": True}
+            for index in range(25)
+        ]}))
+        pending = []
+        page.route("**/api/subscriptions/import", lambda route: pending.append(route))
+        self.login()
+        page.locator('[data-page="authors"]').click()
+        page.locator("#pickSubscriptions").click()
+        expect(page.locator(".subscription-choice")).to_have_count(25)
+        page.locator(".subscription-choice").first.check()
+        page.locator("#subscriptionSearch").fill("Author 2")
+        expect(page.locator(".subscription-choice")).to_have_count(5)
+        expect(page.locator("#subscriptionList")).to_contain_text("Платная подписка")
+        page.locator("#subscriptionSelectAll").click()
+        expect(page.locator("#subscriptionSelected")).to_contain_text("6 из 20")
+        page.locator("#subscriptionSearch").clear()
+        page.locator("#subscriptionSelectAll").click()
+        expect(page.locator(".subscription-choice:checked")).to_have_count(20)
+        expect(page.locator(".subscription-choice:not(:checked):disabled")).to_have_count(5)
+
+        with page.expect_request("**/api/subscriptions/import"):
+            page.locator("#subscriptionSubmit").click()
+        expect(page.locator("#subscriptionSearch")).to_be_disabled()
+        expect(page.locator("#subscriptionSubmit")).to_be_disabled()
+        self.assertEqual(len(pending[0].request.post_data_json["authors"]), 20)
+        pending.pop().fulfill(json={"imports": []})
+        expect(page.locator("#subscriptionDialog")).to_be_hidden()
+
+    def test_shared_catalog_recovers_when_the_last_page_disappears(self):
+        self.login()
+        page = self.page
+        catalog_pages = []
+
+        def catalog(route):
+            current = int(parse_qs(urlsplit(route.request.url).query)["page"][0])
+            catalog_pages.append(current)
+            page_count = 2 if len(catalog_pages) == 1 else 1
+            route.fulfill(json={"page": current, "pages": page_count,
+                                "total": 21 if page_count == 2 else 1, "items": []})
+
+        page.route(re.compile(r"/api/catalog[?]scope=shared"), catalog)
+        page.locator('[data-page="shared"]').click()
+        expect(page.locator("#sharedPageInfo")).to_have_text("Страница 1 из 2")
+        page.locator("#sharedNext").click()
+        expect(page.locator("#sharedSearchStatus")).to_have_text("Найдено: 1")
+        self.assertEqual(catalog_pages, [1, 2, 1])
+        expect(page.locator("#sharedNext")).to_be_hidden()
+
+    def test_settings_load_error_can_be_retried_in_place(self):
+        self.login()
+        page = self.page
+        page.route("**/api/admin/policy", lambda route: route.fulfill(
+            status=503, json={"error": "Сервер временно недоступен"}))
+        page.locator('[data-page="settings"]').click()
+        expect(page.locator("#adminPolicyStatus")).to_have_text("Сервер временно недоступен")
+        expect(page.locator("#adminSavePolicy")).to_be_hidden()
+        page.unroute("**/api/admin/policy")
+        page.locator("#adminRetryPolicy").click()
+        expect(page.locator("#adminSavePolicy")).to_be_enabled()
+        expect(page.locator("#adminPolicyFeedback")).to_be_hidden()
 
     def test_overview_queue_and_settings_on_mobile(self):
         self.page.set_viewport_size({"width": 390, "height": 844})
