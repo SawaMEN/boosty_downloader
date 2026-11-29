@@ -64,7 +64,7 @@ const postHTML = `<!doctype html>
   --text: #f0f3fa;
   --muted: #abb8d0;
   --accent: #ead29b;
-  --radius: 15px;
+  --radius: 20px;
   font: 16px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif;
   color: var(--text);
   background: var(--bg);
@@ -76,7 +76,9 @@ body {
   background:
     radial-gradient(circle at 33px 47px, #b8cdf469 0 1px, transparent 1.3px) 0 0 / 193px 169px,
     radial-gradient(circle at 106px 32px, #ead29b64 0 1px, transparent 1.3px) 0 0 / 281px 209px,
-    radial-gradient(ellipse at 84% 0%, #283957a6, transparent 45rem);
+    radial-gradient(ellipse at 84% 0%, #304674b0, transparent 45rem),
+    radial-gradient(ellipse at 7% 95%, #253a6459, transparent 55rem);
+  background-attachment: fixed;
 }
 main { width: min(100%, 880px); margin-inline: auto; padding: clamp(14px, 4vw, 36px); }
 h1 { margin: 0; font-size: clamp(1.6rem, 4vw, 2.45rem); line-height: 1.16; }
@@ -85,15 +87,29 @@ h2 { margin: 0 0 10px; font-size: 1.22rem; }
 header, .panel {
   margin-block: 14px;
   padding: clamp(14px, 3vw, 24px);
-  border: 1px solid var(--stroke);
+  border: 1px solid #bdcff438;
   border-radius: var(--radius);
   background: var(--panel);
-  background: color-mix(in srgb, var(--panel) 86%, transparent);
+  box-shadow: inset 0 1px #dce8ff0f, 0 12px 34px #0307124c;
+}
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  header, .panel {
+    background: #111b31b8;
+    -webkit-backdrop-filter: blur(10px) saturate(120%);
+    backdrop-filter: blur(10px) saturate(120%);
+  }
+  @media (prefers-reduced-transparency: reduce) {
+    header, .panel {
+      background: var(--panel);
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+    }
+  }
 }
 .archive-nav { margin: 0; font-size: .9rem; }
 header p { margin-block: 8px 0; }
 a { color: var(--accent); overflow-wrap: anywhere; }
-a:focus-visible, video:focus-visible, audio:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+a:focus-visible, video:focus-visible, audio:focus-visible { outline: 2px solid #a8c9ff; outline-offset: 3px; }
 .archive-source { display: inline-flex; padding: 5px 10px; border: 1px solid var(--stroke); border-radius: 8px; }
 video, audio, img { max-width: 100%; border-radius: 10px; }
 video, img { display: block; height: auto; }
