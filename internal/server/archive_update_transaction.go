@@ -609,7 +609,18 @@ func cleanupAbandonedArchiveUpdates(root string) error {
 	} else if pending {
 		return errors.New("archive update journal still needs recovery")
 	}
+	// The same library traversal also handles pre-journal revision restore
+	// stages. A backup without its journal is NOT an abandoned stage.
+	if _, err := os.Lstat(filepath.Join(root, revisionRestoreJournalName)); err == nil {
+		return errors.New("archive restore journal still needs recovery")
+	} else if !os.IsNotExist(err) {
+		return err
+	}
 	library := filepath.Join(root, "library")
+	if info, err := purgeSafePath(root, library); err != nil || info == nil {
+		return err
+	}
+	var stages []string
 	owners, err := os.ReadDir(library)
 	if os.IsNotExist(err) {
 		return nil
@@ -635,23 +646,57 @@ func cleanupAbandonedArchiveUpdates(root string) error {
 				return err
 			}
 			for _, entry := range entries {
-				if !strings.HasPrefix(entry.Name(), archiveUpdateStagePrefix) {
+				name := entry.Name()
+				if strings.HasPrefix(name, archiveUpdateBackupPrefix) || strings.HasPrefix(name, ".previous-") {
+					return fmt.Errorf("archive backup without recovery journal: %s", filepath.Join(parent, name))
+				}
+				restoreStage := strings.HasPrefix(name, ".restore-")
+				if !restoreStage && !strings.HasPrefix(name, archiveUpdateStagePrefix) {
 					continue
 				}
-				if !archiveUpdateStageName(entry.Name()) || !entry.IsDir() {
-					return errors.New("unsafe orphaned archive update staging directory")
+				valid := archiveUpdateStageName(name)
+				if restoreStage {
+					valid = validRevisionID(strings.TrimPrefix(name, ".restore-"))
 				}
-				path := filepath.Join(parent, entry.Name())
+				if !valid || !entry.IsDir() {
+					return errors.New("unsafe orphaned archive staging directory")
+				}
+				path := filepath.Join(parent, name)
 				if info, err := purgeSafePath(root, path); err != nil || info == nil {
-					return errors.New("unsafe archive update staging path")
+					return errors.New("unsafe archive staging path")
 				}
-				if err := os.RemoveAll(path); err != nil {
-					return err
-				}
-				if err := syncMetadataDirectory(parent); err != nil {
-					return err
-				}
+				stages = append(stages, path)
 			}
+		}
+	}
+	if len(stages) == 0 {
+		return nil
+	}
+	// Do not infer that a directory is disposable from its name alone:
+	// legacy post IDs may contain dots and collide with reserved prefixes.
+	raw, err := videoPublicationReadFile(root, "jobs.json", 64<<20)
+	if err != nil {
+		return fmt.Errorf("cannot classify abandoned archive stages: %w", err)
+	}
+	var records map[string]Job
+	if err := json.Unmarshal(raw, &records); err != nil || records == nil {
+		return errors.New("cannot classify archive stages with invalid jobs.json")
+	}
+	protected := make(map[string]bool, len(records))
+	for id, job := range records {
+		if id != job.ID || !safeArchivePart(job.OwnerID) || !safeArchivePart(job.Author) || !safeArchivePart(job.PostID) {
+			return errors.New("cannot classify archive stages with invalid job identity")
+		}
+		protected[filepath.Join(library, job.OwnerID, job.Author, job.PostID)] = true
+	}
+	for _, path := range stages {
+		if protected[path] {
+			return fmt.Errorf("archive stage name is referenced by a job: %s", path)
+		}
+	}
+	for _, path := range stages {
+		if err := durableRevisionRestoreRemove(root, path); err != nil {
+			return err
 		}
 	}
 	return nil

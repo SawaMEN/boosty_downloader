@@ -348,3 +348,105 @@ func TestRevisionRestoreRefusesReplacedDirectoryWithMatchingManifest(t *testing.
 		t.Fatal("recovery modified original files after inode substitution", err)
 	}
 }
+
+func TestRevisionRestorePreJournalSIGKILLCleanup(t *testing.T) {
+	root, key, job, rev, live := revisionRestoreFixture(t)
+	revisionRestoreKill(t, root, key, "stage-ready")
+	if _, err := os.Lstat(filepath.Join(root, revisionRestoreJournalName)); !os.IsNotExist(err) {
+		t.Fatal("pre-journal crash unexpectedly published a journal")
+	}
+	parent := filepath.Dir(live)
+	entries, err := os.ReadDir(parent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stage := ""
+	for _, entry := range entries {
+		if strings.HasPrefix(entry.Name(), ".restore-") {
+			stage = filepath.Join(parent, entry.Name())
+		}
+	}
+	if stage == "" {
+		t.Fatal("crash did not leave a pre-journal restore stage")
+	}
+	for attempt := 0; attempt < 2; attempt++ {
+		store, err := newStorage(root, key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Lstat(stage); !os.IsNotExist(err) {
+			t.Fatal("orphaned restore stage survived", err)
+		}
+		got, ok := store.get(job.ID)
+		if !ok || got.Title != "Current" || !got.SharedForAll || !got.AutoSync {
+			t.Fatal("startup changed current archive metadata")
+		}
+		raw, err := os.ReadFile(filepath.Join(live, "index.html"))
+		if err != nil || string(raw) != "current HTML" {
+			t.Fatal("startup changed current archive bytes", err)
+		}
+		raw, err = os.ReadFile(filepath.Join(store.revisionsDir(job), rev, "index.html"))
+		if err != nil || string(raw) != "previous HTML" {
+			t.Fatal("startup changed historical archive bytes", err)
+		}
+	}
+}
+
+func TestArchiveStageCleanupPreservesUnknownOrReferencedDirectories(t *testing.T) {
+	for _, mode := range []string{"restore backup", "update backup", "referenced stage", "symlink stage", "missing metadata", "pending journal"} {
+		t.Run(mode, func(t *testing.T) {
+			root, key, job, _, live := revisionRestoreFixture(t)
+			parent := filepath.Dir(live)
+			orphan := filepath.Join(parent, ".restore-"+strings.Repeat("a", 24))
+			if err := os.Mkdir(orphan, 0700); err != nil {
+				t.Fatal(err)
+			}
+			other := filepath.Join(parent, ".restore-"+strings.Repeat("b", 24))
+			switch mode {
+			case "restore backup":
+				other = filepath.Join(parent, ".previous-"+strings.Repeat("b", 24))
+			case "update backup":
+				other = filepath.Join(parent, archiveUpdateBackupPrefix+strings.Repeat("b", 24))
+			case "referenced stage":
+				other = filepath.Join(parent, archiveUpdateStagePrefix+strings.Repeat("b", 24))
+				store, err := newStorage(root, key)
+				if err != nil {
+					t.Fatal(err)
+				}
+				// Startup legitimately removed the first orphan. Recreate it
+				// to verify no candidate is removed if another is referenced.
+				if err := os.Mkdir(orphan, 0700); err != nil {
+					t.Fatal(err)
+				}
+				job.ID = strings.Repeat("d", 24)
+				job.PostID = filepath.Base(other)
+				if err := store.upsert(job); err != nil {
+					t.Fatal(err)
+				}
+			case "missing metadata":
+				if err := os.Remove(filepath.Join(root, "jobs.json")); err != nil {
+					t.Fatal(err)
+				}
+			case "pending journal":
+				if err := os.WriteFile(filepath.Join(root, revisionRestoreJournalName), []byte("{}"), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if mode == "symlink stage" {
+				if err := os.Symlink(live, other); err != nil {
+					t.Fatal(err)
+				}
+			} else if err := os.Mkdir(other, 0700); err != nil {
+				t.Fatal(err)
+			}
+			if err := cleanupAbandonedArchiveUpdates(root); err == nil {
+				t.Fatal("unsafe cleanup was accepted")
+			}
+			for _, path := range []string{orphan, other, live} {
+				if _, err := os.Lstat(path); err != nil {
+					t.Fatal("failed cleanup removed data", err)
+				}
+			}
+		})
+	}
+}

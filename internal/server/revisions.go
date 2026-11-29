@@ -458,6 +458,12 @@ func (s *Storage) restoreArchiveRevision(owner, id, rev string, limits ...int) (
 			return Job{}, err
 		}
 	}
+	if s.restoreCheckpoint != nil {
+		if err := s.restoreCheckpoint("stage-ready"); err != nil {
+			_ = os.RemoveAll(stage)
+			return Job{}, err
+		}
+	}
 	// Preserve the current version before changing its live directory.
 	if _, err := s.saveArchiveRevisionLocked(old); err != nil {
 		_ = os.RemoveAll(stage)
