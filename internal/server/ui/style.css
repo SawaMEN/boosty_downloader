@@ -479,6 +479,63 @@ label { display: grid; min-width: 0; gap: 6px; color: var(--muted); font-weight:
 .settings-content { min-width: 0; padding-inline-start: 17px; border-inline-start: 1px solid var(--stroke); }
 .settings-section > h3:not(:first-child), .user-policy-heading { margin-top: 20px; padding-top: 14px; border-top: 1px solid var(--stroke); }
 .settings-save { margin-top: 15px; padding-top: 14px; border-top: 1px solid var(--stroke); }
+.updates-panel { display: grid; gap: 12px; }
+.update-card, .update-schedule {
+  min-width: 0;
+  border: 1px solid var(--stroke);
+  border-radius: var(--radius);
+  background: var(--input);
+}
+.update-card {
+  display: grid;
+  gap: 15px;
+  padding: clamp(12px, 3vw, 21px);
+  background: radial-gradient(ellipse at 100% 0%, #22334c 0%, transparent 72%), var(--input);
+}
+.update-heading { display: flex; align-items: center; gap: 10px; }
+.update-heading-text { min-width: 0; }
+.update-symbol {
+  display: grid;
+  place-items: center;
+  flex: 0 0 38px;
+  height: 38px;
+  color: var(--accent);
+  background: #ead29b15;
+  border: 1px solid #ead29b38;
+  border-radius: 10px;
+}
+.update-channel { display: inline-flex; align-items: center; gap: 4px; font-size: .82rem; }
+.update-channel .glyph { width: 12px; height: 12px; }
+.update-versions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 125px), 1fr));
+  gap: 1px;
+  margin: 0;
+  overflow: hidden;
+  border: 1px solid var(--stroke);
+  border-radius: 10px;
+  background: var(--stroke);
+}
+.update-versions > div { min-width: 0; padding: 8px 11px; background: var(--input); }
+.update-versions dt { color: var(--muted); font-size: .8rem; }
+.update-versions dd { margin: 2px 0 0; overflow-wrap: anywhere; font-size: .94rem; }
+.update-status { display: grid; justify-items: start; gap: 5px; }
+.update-status .status-badge { max-width: 100%; white-space: normal; }
+.update-status p { margin: 0; overflow-wrap: anywhere; }
+.update-status .progress { width: min(100%, 180px); margin: 2px 0 0; }
+.update-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.update-actions .btn { white-space: normal; }
+.update-schedule summary { padding: 11px 14px; cursor: pointer; }
+.update-schedule summary small { display: block; margin-inline-start: 17px; color: var(--muted); }
+.update-schedule .policy-controls { margin: 0; padding: 0 14px 14px; }
+@media (max-width: 540px) {
+  .update-versions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .update-versions > div:last-child { grid-column: 1 / -1; }
+  .update-card .update-actions .btn { flex: 1 1 auto; }
+  .update-card .update-actions .btn.primary { flex-basis: 100%; }
+}
+.update-dialog { max-width: 465px; }
+.update-dialog .update-actions { justify-content: flex-end; margin-top: 18px; }
 #adminUserPicker { max-width: 330px; }
 .video-diagnostics { margin: 10px 0; overflow-wrap: anywhere; }
 .video-diagnostics-list, .hardware-codecs { display: grid; gap: 6px; }

@@ -145,21 +145,38 @@
             <div class="video-diagnostic-tools"><button class="btn subtle" type="button" id="adminTrashStatusRefresh">Обновить сведения о корзине</button><button class="btn danger-outline" type="button" id="adminTrashCleanupNow">Очистить просроченное сейчас</button></div>
             <div id="adminTrashReport" class="video-diagnostics" role="status"></div>
                 </section>
-                <section class="settings-section" id="settingsUpdates" data-settings-panel="updates" aria-labelledby="updatesTitle" hidden>
-                  <h3 id="updatesTitle">Обновления панели</h3>
-            <p class="muted small">Проверка и обновление выполняются отдельно от веб-приложения. GitHub-токены и Docker-сокет не передаются панели.</p>
-            <div class="policy-controls">
-              <label>Канал обновлений<select id="adminUpdateChannel"><option value="dev">Dev — успешные сборки main</option></select><small>Предварительная сборка. Перед обновлением сохраните резервную копию.</small></label>
-              <label>Интервал проверки (часы)<input id="adminUpdateHours" type="number" min="1" max="168" value="24"></label>
-              <label class="check"><input id="adminAutoApplyUpdates" type="checkbox"><span><strong>Автоматически устанавливать обновления</strong><small>По умолчанию отключено; если запуск не удался, служба попытается выполнить откат.</small></span></label>
-            </div>
-            <div class="video-diagnostic-tools">
-              <button class="btn subtle" type="button" id="adminUpdateCheck" disabled><span class="glyph refresh" aria-hidden="true"></span> Проверить обновления</button>
-              <button class="btn primary" type="button" id="adminUpdateApply" hidden disabled><span class="glyph download" aria-hidden="true"></span> Установить обновление</button>
-              <button class="btn subtle" type="button" id="adminUpdateRollback" hidden disabled>Вернуть предыдущую версию</button>
-              <a href="https://github.com/SawaMEN/boosty_downloader/releases/tag/dev" target="_blank" rel="noopener noreferrer">Сведения о выпуске</a>
-            </div>
-            <div id="adminUpdateReport" class="video-diagnostics" role="status"></div>
+                <section class="settings-section updates-panel" id="settingsUpdates" data-settings-panel="updates" aria-labelledby="updatesTitle" hidden>
+                  <div class="update-card">
+                    <header class="update-heading">
+                      <span class="update-symbol" aria-hidden="true"><span class="glyph download"></span></span>
+                      <div class="update-heading-text">
+                        <h3 id="updatesTitle" tabindex="-1">Обновления панели</h3>
+                        <a class="update-channel" href="https://github.com/SawaMEN/boosty_downloader/releases/tag/dev" target="_blank" rel="noopener noreferrer">Выпуски Dev <span class="glyph external" aria-hidden="true"></span></a>
+                      </div>
+                    </header>
+                    <dl class="update-versions">
+                      <div><dt>Установлено</dt><dd><code id="updateInstalled">—</code></dd></div>
+                      <div><dt>Доступная сборка</dt><dd><code id="updateLatest">—</code></dd></div>
+                      <div><dt>Последняя проверка</dt><dd><time id="updateChecked">—</time></dd></div>
+                    </dl>
+                    <div id="adminUpdateReport" class="update-status" role="status" aria-atomic="true">
+                      <span id="updateState" class="status-badge">Загрузка статуса</span>
+                      <p id="updateDetail" class="small muted" hidden></p>
+                      <progress id="updateProgress" class="progress" aria-hidden="true" hidden></progress>
+                    </div>
+                    <div class="update-actions">
+                      <button class="btn primary" type="button" id="adminUpdateApply" hidden disabled><span class="glyph download" aria-hidden="true"></span> Установить обновление</button>
+                      <button class="btn primary" type="button" id="adminUpdateCheck" disabled><span class="glyph refresh" aria-hidden="true"></span> Проверить обновления</button>
+                      <button class="btn subtle" type="button" id="adminUpdateRollback" hidden disabled>Откатить</button>
+                    </div>
+                  </div>
+                  <details class="update-schedule" id="updateSchedule">
+                    <summary><span>Расписание и автоустановка</span><small id="updateScheduleSummary"></small></summary>
+                    <div class="policy-controls">
+                      <label>Интервал проверки, ч<input id="adminUpdateHours" type="number" min="1" max="168" value="24" required></label>
+                      <label class="check"><input id="adminAutoApplyUpdates" type="checkbox"><span><strong>Устанавливать автоматически</strong><small>Если новая версия не запустится, служба попробует вернуть предыдущую.</small></span></label>
+                    </div>
+                  </details>
                 </section>
                 <section class="settings-section" id="settingsVideo" data-settings-panel="video" aria-labelledby="videoTitle" hidden>
                   <h3 id="videoTitle">Загрузка и обработка видео</h3>
@@ -209,6 +226,14 @@
       </div>
     </div>
   </div>
+  <dialog id="updateConfirmDialog" class="modal card update-dialog" aria-labelledby="updateConfirmTitle" aria-describedby="updateConfirmDetail">
+    <h2 id="updateConfirmTitle"></h2>
+    <p id="updateConfirmDetail" class="muted"></p>
+    <div class="update-actions">
+      <button id="cancelUpdateAction" class="btn subtle" type="button" autofocus>Отмена</button>
+      <button id="confirmUpdateAction" class="btn primary" type="button"></button>
+    </div>
+  </dialog>
   <dialog id="postEntryDialog" class="modal card drawer" aria-labelledby="postEntryTitle">
     <div class="panel-head"><h2 id="postEntryTitle">Открыть публикацию</h2><button class="icon-btn" id="closePostEntry" type="button" aria-label="Закрыть"><span class="glyph close" aria-hidden="true"></span></button></div>
     <form id="openForm" class="form-grid">

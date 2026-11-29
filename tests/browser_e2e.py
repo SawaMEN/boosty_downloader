@@ -452,7 +452,6 @@ class BrowserE2E(unittest.TestCase):
 
 
     def test_update_controls_follow_host_status(self):
-        self.login()
         page = self.page
         root = Path(self.tmp.name) / "state"
         marker = root / "update-web-ready"
@@ -460,9 +459,14 @@ class BrowserE2E(unittest.TestCase):
         status = root / "update-status.json"
         marker.touch()
         try:
+            self.login()
             page.locator('#navigation [data-page="settings"]').click()
             page.locator('[data-settings="updates"]').click()
             expect(page.locator("#adminUpdateCheck")).to_be_enabled()
+            expect(page.locator("#adminUpdateHours")).to_be_hidden()
+            page.locator("#updateSchedule summary").click()
+            expect(page.locator("#adminUpdateHours")).to_be_visible()
+            page.locator("#updateSchedule summary").click()
             page.locator("#adminUpdateCheck").click()
             expect(page.locator("#adminUpdateReport")).to_contain_text("Запрос передан")
             self.assertTrue(request.read_text().startswith("check "))
@@ -476,9 +480,25 @@ class BrowserE2E(unittest.TestCase):
             request.unlink()
             expect(page.locator("#adminUpdateApply")).to_be_enabled()
             expect(page.locator("#updateNotice")).to_be_visible()
-            page.once("dialog", lambda dialog: dialog.dismiss())
+            page.locator("#updateNotice").click()
+            expect(page.locator("#updatesTitle")).to_be_focused()
+            expect(page.locator("#updateInstalled")).to_have_text("dev-current")
+            expect(page.locator("#updateLatest")).to_have_text("dev-next")
+            expect(page.locator("#updateProgress")).to_be_hidden()
+
+            page.set_viewport_size({"width": 320, "height": 800})
+            self.assertTrue(page.evaluate("document.documentElement.scrollWidth === innerWidth"))
             page.locator("#adminUpdateApply").click()
+            expect(page.locator("#updateConfirmDialog")).to_be_visible()
+            expect(page.locator("#cancelUpdateAction")).to_be_focused()
+            page.keyboard.press("Escape")
+            expect(page.locator("#updateConfirmDialog")).to_be_hidden()
             self.assertFalse(request.exists())
+
+            page.locator("#adminUpdateApply").click()
+            page.locator("#confirmUpdateAction").click()
+            expect(page.locator("#adminUpdateReport")).to_contain_text("Запрос передан")
+            self.assertTrue(request.read_text().startswith("apply "))
         finally:
             for path in (marker, request, status):
                 path.unlink(missing_ok=True)

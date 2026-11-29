@@ -371,6 +371,9 @@ function events(){
  $('updateNotice').onclick=()=>{
    nav('settings');
    showSettings('updates');
+   const heading = $('updatesTitle');
+   heading.focus({preventScroll:true});
+   heading.scrollIntoView({block:'nearest'});
  };
  $('quickPost').onclick=()=>openDialog('postEntryDialog');
  $('closePostEntry').onclick=()=>$('postEntryDialog').close();

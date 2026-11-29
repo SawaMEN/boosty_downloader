@@ -88,7 +88,7 @@ async function loadAdminPanel(){
     $('adminTrashRetentionDays').value=String(trash.retentionDays??30);
     loadAdminTrash();
     const updates=p.updates||{};
-    $('adminUpdateChannel').value='dev';
+    $('updateScheduleSummary').textContent = `Каждые ${updates.checkHours ?? 24} ч · ${updates.autoApply ? 'Автоустановка включена' : 'Установка вручную'}`;
     $('adminUpdateHours').value=String(updates.checkHours??24);
     $('adminAutoApplyUpdates').checked=Boolean(updates.autoApply);
     loadAdminUpdates();
@@ -136,6 +136,13 @@ function selectPolicyUser(){
 }
 async function savePolicy(){
   if(!currentPolicy)return;
+  const interval = $('adminUpdateHours');
+  if (!interval.validity.valid) {
+    showSettings('updates');
+    $('updateSchedule').open = true;
+    interval.reportValidity();
+    return;
+  }
   const button=$('adminSavePolicy');button.disabled=true;
   const data={defaults:currentPolicy.defaults,registrationOpen:$('adminRegistration').checked,
     syncIntervalHours:Number($('adminSyncHours').value),maxScanPosts:Number($('adminMaxScan').value),maxImportPosts:Number($('adminMaxImport').value),
@@ -145,7 +152,7 @@ async function savePolicy(){
     video:{enabled:$('adminVideoEnabled').checked,automatic:$('adminVideoAutomatic').checked,backend:$('adminVideoBackend').value,
       codec:$('adminVideoCodec').value,quality:Number($('adminVideoQuality').value),maxHeight:Number($('adminVideoHeight').value),
       fallbackCpu:$('adminVideoFallback').checked,onlySmaller:$('adminVideoOnlySmaller').checked},
-    updates:{channel:$('adminUpdateChannel').value,checkHours:Number($('adminUpdateHours').value),autoApply:$('adminAutoApplyUpdates').checked},
+    updates:{channel:'dev',checkHours:Number($('adminUpdateHours').value),autoApply:$('adminAutoApplyUpdates').checked},
     trash:{autoPurge:$('adminTrashAutoPurge').checked,retentionDays:Number($('adminTrashRetentionDays').value)}};
   try{
     currentPolicy=await api('/api/admin/policy',{method:'PUT',body:data});
@@ -347,43 +354,85 @@ let updateStatusRequest;
 let updateCommandPending = false;
 let updatePollUntil = 0;
 
+const updateStates = {
+  not_checked: ['Проверка ещё не выполнялась', ''],
+  checking: ['Проверяем обновления', ''],
+  up_to_date: ['Установлена последняя версия', 'done'],
+  available: ['Доступно обновление', 'queued'],
+  applying: ['Устанавливаем обновление', 'queued'],
+  updated: ['Обновление установлено', 'done'],
+  rolling_back: ['Возвращаем предыдущую версию', 'queued'],
+  rolled_back: ['Предыдущая версия восстановлена', 'done'],
+  failed: ['Ошибка обновления', 'failed'],
+  unavailable: ['Служба обновлений недоступна', 'failed'],
+};
+const updateConfirmation = {
+  apply: ['Установить обновление?', 'Панель ненадолго перезапустится. Прогресс и результат будут здесь.', 'Установить'],
+  rollback: ['Вернуть предыдущую версию?', 'Панель перезапустится. Архивы и настройки останутся на месте.', 'Откатить'],
+};
+let updateActionToConfirm;
+
+function renderUpdateStatus(label, tone, detail, busy = false) {
+  const badge = $('updateState');
+  if (badge.textContent !== label) badge.textContent = label;
+  badge.className = tone ? 'status-badge ' + tone : 'status-badge';
+  const message = $('updateDetail');
+  if (message.textContent !== detail) message.textContent = detail;
+  message.hidden = !detail;
+  $('updateProgress').hidden = !busy;
+}
+
+function showUpdateVersion(id, version) {
+  const value = $(id);
+  value.textContent = version?.replace(/^(dev-[a-f0-9]{12})[a-f0-9]{28}$/, '$1') || '—';
+  value.title = version || '';
+}
+
 function loadAdminUpdates() {
   if (!state.user?.admin) return;
   if (updateStatusRequest) return updateStatusRequest;
   clearTimeout(updatePollTimer);
-  const root = $('adminUpdateReport');
   updateStatusRequest = (async () => {
     try {
       const {status: current, webActions, pendingRunId} = await api('/api/admin/updates');
-      const labels = {
-        not_checked:'Проверка ещё не выполнялась', checking:'Проверяем наличие обновлений',
-        up_to_date:'Установлена последняя версия', available:'Доступно обновление',
-        applying:'Устанавливаем обновление', updated:'Обновление установлено',
-        rolling_back:'Возвращаем предыдущую версию', rolled_back:'Предыдущая версия восстановлена',
-        failed:'Ошибка обновления', unavailable:'Проверка недоступна',
-      };
       const running = ['checking', 'applying', 'rolling_back'].includes(current.state);
       const queued = pendingRunId && pendingRunId !== current.runId;
       const active = Boolean(pendingRunId) || running;
       if (active && !updatePollUntil) updatePollUntil = Date.now() + 46 * 60 * 1000;
       if (!active) updatePollUntil = 0;
-
-      $('updateNotice').hidden = current.state !== 'available';
-      $('adminUpdateApply').hidden = current.state !== 'available';
-      $('adminUpdateRollback').hidden = !current.rollbackAvailable;
-      for (const id of Object.values(updateButtons)) $(id).disabled = !webActions || active || updateCommandPending;
       const expired = active && Date.now() >= updatePollUntil;
-      const label = expired ? 'Служба обновлений не сообщила результат' : queued ? 'Запрос передан службе обновлений' : labels[current.state] || 'Неизвестный статус';
-      root.replaceChildren(text('strong', label));
-      if (!queued && current.detail) root.append(text('p', current.detail, current.state === 'failed' ? 'error' : 'muted small'));
-      if (!webActions) root.append(text('p', 'Веб-управление подключается при первом запуске обновлённой службы на сервере.', 'muted small'));
-      const date = current.checkedAt ? new Date(current.checkedAt).toLocaleString('ru-RU') : '—';
-      root.append(text('p', `Установлено: ${current.installed || '—'} · доступно: ${current.latest || '—'} · журнал: ${date}`, 'muted small'));
-    } catch (error) {
-      if (Date.now() < updatePollUntil) {
-        root.replaceChildren(text('p', 'Ожидаем ответа панели после перезапуска…', 'muted'));
+      const available = current.state === 'available';
+
+      $('updateNotice').hidden = !available;
+      $('adminUpdateApply').hidden = !available;
+      $('adminUpdateRollback').hidden = !current.rollbackAvailable;
+      $('adminUpdateCheck').classList.toggle('primary', !available);
+      $('adminUpdateCheck').classList.toggle('subtle', available);
+      for (const id of Object.values(updateButtons)) $(id).disabled = !webActions || active || updateCommandPending;
+
+      showUpdateVersion('updateInstalled', current.installed);
+      showUpdateVersion('updateLatest', current.latest);
+      const checked = $('updateChecked');
+      checked.dateTime = current.checkedAt || '';
+      const checkedAt = new Date(checked.dateTime);
+      checked.textContent = Number.isNaN(checkedAt.getTime()) ? '—' : checkedAt.toLocaleString('ru-RU', {dateStyle:'short', timeStyle:'short'});
+      if (expired) {
+        renderUpdateStatus('Служба не сообщила результат', 'failed', 'Проверьте журнал службы обновлений на сервере.');
+      } else if (queued) {
+        renderUpdateStatus('Запрос передан службе', 'queued', '', true);
       } else {
-        root.replaceChildren(text('p', error.message, 'error'));
+        const [label, tone] = updateStates[current.state] || ['Неизвестный статус', ''];
+        let detail = current.detail || '';
+        if (!webActions) detail = 'Кнопки станут доступны после запуска обновлённой службы на сервере.';
+        else if (['not_checked', 'up_to_date', 'available'].includes(current.state)) detail = '';
+        renderUpdateStatus(label, tone, detail, active);
+      }
+    } catch (error) {
+      for (const id of Object.values(updateButtons)) $(id).disabled = true;
+      if (Date.now() < updatePollUntil) {
+        renderUpdateStatus('Ожидаем ответа панели', 'queued', 'Проверяем соединение после перезапуска.', true);
+      } else {
+        renderUpdateStatus('Не удалось прочитать статус', 'failed', error.message);
       }
     } finally {
       updateStatusRequest = null;
@@ -394,12 +443,21 @@ function loadAdminUpdates() {
   return updateStatusRequest;
 }
 
+function confirmAdminUpdate(action) {
+  const [title, detail, label] = updateConfirmation[action];
+  updateActionToConfirm = action;
+  $('updateConfirmTitle').textContent = title;
+  $('updateConfirmDetail').textContent = detail;
+  $('confirmUpdateAction').textContent = label;
+  openDialog('updateConfirmDialog');
+}
+
 async function requestAdminUpdate(action) {
-  if (updateCommandPending) return;
-  if (action === 'apply' && !confirm('Установить проверенную сборку dev? Панель ненадолго перезапустится.')) return;
-  if (action === 'rollback' && !confirm('Вернуть предыдущую версию приложения? Пользовательские данные будут сохранены.')) return;
+  const trigger = $(updateButtons[action]);
+  if (updateCommandPending || trigger.disabled || trigger.hidden) return;
   updateCommandPending = true;
   for (const id of Object.values(updateButtons)) $(id).disabled = true;
+  renderUpdateStatus('Передаём запрос службе', 'queued', '', true);
   try {
     await api(`/api/admin/updates/${action}`, {method:'POST'});
     updatePollUntil = Date.now() + 46 * 60 * 1000;
@@ -443,7 +501,14 @@ async function runAdminTrashCleanup(){
   finally{button.disabled=false}
 }
 function adminEvents(){
-  for (const [action, id] of Object.entries(updateButtons)) $(id).onclick = () => requestAdminUpdate(action);
+  $('adminUpdateCheck').onclick = () => requestAdminUpdate('check');
+  $('adminUpdateApply').onclick = () => confirmAdminUpdate('apply');
+  $('adminUpdateRollback').onclick = () => confirmAdminUpdate('rollback');
+  $('cancelUpdateAction').onclick = () => $('updateConfirmDialog').close();
+  $('confirmUpdateAction').onclick = () => {
+    $('updateConfirmDialog').close();
+    requestAdminUpdate(updateActionToConfirm);
+  };
   $('adminTrashStatusRefresh').onclick=loadAdminTrash;
   $('adminTrashCleanupNow').onclick=runAdminTrashCleanup;
   $('adminStorageRefresh').onclick=loadAdminStorage;
