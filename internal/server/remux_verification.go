@@ -18,14 +18,16 @@ const remuxDurationTolerance = 0.5
 // FFprobe can emit metadata proportional to an untrusted input. Bound
 // stdout; retain only the fact of a diagnostic on stderr, not its contents.
 type remuxProbeBuffer struct {
-	bytes.Buffer
+	// Do not embed bytes.Buffer: its promoted ReadFrom bypasses Write
+	// when os/exec copies subprocess stdout with io.Copy.
+	buf bytes.Buffer
 }
 
 func (b *remuxProbeBuffer) Write(p []byte) (int, error) {
-	if len(p) > maxRemuxProbeBytes-b.Len() {
+	if len(p) > maxRemuxProbeBytes-b.buf.Len() {
 		return 0, errors.New("FFprobe: превышен размер диагностики")
 	}
-	return b.Buffer.Write(p)
+	return b.buf.Write(p)
 }
 
 type remuxProbeDiagnostics struct {
@@ -100,7 +102,7 @@ func probeRemuxedMedia(ctx context.Context, probe, path string, videoDuration, a
 			Duration string `json:"duration"`
 		} `json:"format"`
 	}
-	if err := json.Unmarshal(raw.Bytes(), &result); err != nil {
+	if err := json.Unmarshal(raw.buf.Bytes(), &result); err != nil {
 		return errors.New("FFprobe: неверный результат проверки")
 	}
 	if !strings.Contains(","+result.Format.Name+",", ",mp4,") || len(result.Streams) == 0 || len(result.Streams) > 16 {
