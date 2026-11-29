@@ -587,6 +587,9 @@ func (a *App) runImport(v *AuthorImport) error {
 			return err
 		}
 		if len(feed.Posts) == 0 {
+			if feed.HasMore {
+				return errors.New("Boosty вернул пустую страницу незавершённого списка постов")
+			}
 			return nil
 		}
 		if err := a.ctx.Err(); err != nil {

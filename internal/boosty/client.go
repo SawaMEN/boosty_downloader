@@ -376,15 +376,40 @@ func (c *Client) Post(ctx context.Context, author, id string) (*Post, error) {
 	if e != nil {
 		return nil, e
 	}
-	var p Post
-	if e = json.Unmarshal(raw, &p); e != nil {
-		return nil, e
+	p, err := decodePostIdentity(raw, author)
+	if err != nil {
+		return nil, err
+	}
+	if p.ID != id {
+		return nil, errors.New("Boosty вернул другую публикацию")
+	}
+	if p.HasAccess && p.Data == nil {
+		return nil, errors.New("Boosty не вернул содержимое доступной публикации")
 	}
 	p.Raw = raw
-	if p.ID == "" {
-		return nil, errors.New("пустой пост")
-	}
 	return &p, nil
+}
+
+// Require an explicit entitlement from the API, not a guessed default.
+// Feed summaries may omit content; a full accessible post may not.
+func decodePostIdentity(raw json.RawMessage, author string) (Post, error) {
+	var p Post
+	if err := json.Unmarshal(raw, &p); err != nil {
+		return Post{}, err
+	}
+	var access struct {
+		HasAccess *bool `json:"hasAccess"`
+	}
+	if err := json.Unmarshal(raw, &access); err != nil {
+		return Post{}, err
+	}
+	if !safeSegment(p.ID) || access.HasAccess == nil {
+		return Post{}, errors.New("Boosty не подтвердил идентификатор или доступ к публикации")
+	}
+	if p.User.BlogURL != "" && !strings.EqualFold(p.User.BlogURL, author) {
+		return Post{}, errors.New("Boosty вернул публикацию другого автора")
+	}
+	return p, nil
 }
 func commentPageHasMore(extra commentPageExtra) bool {
 	return extra.IsLast != nil && !*extra.IsLast ||
@@ -553,20 +578,35 @@ func (c *Client) Feed(ctx context.Context, blog, offset string) (FeedResult, err
 	}
 	var result struct {
 		Data  []json.RawMessage `json:"data"`
-		Extra struct {
-			Offset string `json:"offset"`
-			IsLast bool   `json:"isLast"`
-		} `json:"extra"`
+		Extra commentPageExtra  `json:"extra"`
 	}
 	if err := c.doJSON(ctx, endpoint, &result); err != nil {
 		return FeedResult{}, err
 	}
-	out := FeedResult{Posts: []FeedPost{}, NextOffset: result.Extra.Offset, HasMore: !result.Extra.IsLast}
+	if result.Data == nil {
+		return FeedResult{}, errors.New("Boosty не вернул корректный массив публикаций")
+	}
+	if result.Extra.IsLast == nil && result.Extra.Offset == "" {
+		return FeedResult{}, errors.New("Boosty не подтвердил конец списка публикаций")
+	}
+	out := FeedResult{Posts: []FeedPost{}, NextOffset: result.Extra.Offset, HasMore: commentPageHasMore(result.Extra)}
+	if out.HasMore && (len(result.Data) == 0 || out.NextOffset == "" || out.NextOffset == offset ||
+		len(out.NextOffset) > 200 || strings.ContainsAny(out.NextOffset, "\r\n")) {
+		return FeedResult{}, errors.New("Boosty вернул неполную страницу или неверный offset публикаций")
+	}
+	if !out.HasMore {
+		out.NextOffset = ""
+	}
+	seen := make(map[string]bool)
 	for _, raw := range result.Data {
-		var p Post
-		if json.Unmarshal(raw, &p) != nil || !safeSegment(p.ID) {
-			continue
+		p, err := decodePostIdentity(raw, blog)
+		if err != nil {
+			return FeedResult{}, err
 		}
+		if seen[p.ID] {
+			return FeedResult{}, errors.New("Boosty вернул повторяющуюся публикацию")
+		}
+		seen[p.ID] = true
 		out.Posts = append(out.Posts, FeedPost{ID: p.ID, Title: p.Title, HasAccess: p.HasAccess, PublishTime: p.PublishTime, Comments: p.Count.Comments, MediaCount: len(ExtractMedia(&p)), URL: "https://boosty.to/" + url.PathEscape(blog) + "/posts/" + url.PathEscape(p.ID)})
 	}
 	return out, nil

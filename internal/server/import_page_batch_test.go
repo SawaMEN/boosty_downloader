@@ -113,3 +113,18 @@ func TestImportPageIncrementalBoundary(t *testing.T) {
 		t.Fatalf("incremental boundary changed: %+v %v", next, err)
 	}
 }
+
+func TestImportPageIncompleteContinuationDoesNotCommit(t *testing.T) {
+	for _, feed := range []boosty.FeedResult{
+		{HasMore: true, NextOffset: "next"},
+		{HasMore: true, Posts: []boosty.FeedPost{{ID: "post", HasAccess: true}}},
+	} {
+		s, _, v := importBatchFixture(t, false)
+		before := s.importsFor(v.OwnerID)
+		next, ids, err := s.commitImportPage(v, feed, 100, false)
+		if err == nil || len(ids) != 0 || !reflect.DeepEqual(next, v) ||
+			!reflect.DeepEqual(before, s.importsFor(v.OwnerID)) || len(s.queued()) != 0 {
+			t.Fatalf("incomplete page changed durable state: %+v, %v", next, err)
+		}
+	}
+}

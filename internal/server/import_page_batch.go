@@ -30,6 +30,9 @@ func (s *Storage) commitImportPage(current AuthorImport, feed boosty.FeedResult,
 	if limit <= 0 || limit > importHardLimit || len(feed.Posts) > importHardLimit {
 		return current, nil, errors.New("недопустимый размер страницы импорта")
 	}
+	if feed.HasMore && (len(feed.Posts) == 0 || feed.NextOffset == "") {
+		return current, nil, errors.New("Boosty не подтвердил продолжение списка постов")
+	}
 	// Index only this author's posts, including trash. No persistent index
 	// can become stale, and no other owner's archive affects deduplication.
 	known := make(map[string]bool)

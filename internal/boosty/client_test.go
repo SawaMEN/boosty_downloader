@@ -65,3 +65,77 @@ func TestCommentsDetectTruncation(t *testing.T) {
 		t.Fatalf("should be partial: %+v", result)
 	}
 }
+
+func TestPostRequiresMatchingIdentityAndExplicitAccess(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		body string
+		ok   bool
+		open bool
+	}{
+		{name: "public", body: `{"id":"post","hasAccess":true,"data":[]}`, ok: true, open: true},
+		{name: "subscription", body: `{"id":"post","hasAccess":true,"data":[{"type":"text","content":"hello"}],"user":{"blogUrl":"author"}}`, ok: true, open: true},
+		{name: "denied", body: `{"id":"post","hasAccess":false}`, ok: true},
+		{name: "different ID", body: `{"id":"other","hasAccess":true,"data":[]}`},
+		{name: "different author", body: `{"id":"post","hasAccess":true,"data":[],"user":{"blogUrl":"other"}}`},
+		{name: "unknown access", body: `{"id":"post","data":[]}`},
+		{name: "null access", body: `{"id":"post","hasAccess":null,"data":[]}`},
+		{name: "missing content", body: `{"id":"post","hasAccess":true}`},
+		{name: "null content", body: `{"id":"post","hasAccess":true,"data":null}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				_, _ = w.Write([]byte(tc.body))
+			}))
+			defer api.Close()
+			c := New(Tokens{}, nil)
+			c.api, c.apiBase = api.Client(), api.URL
+			p, err := c.Post(context.Background(), "author", "post")
+			if tc.ok {
+				if err != nil || p == nil || p.HasAccess != tc.open {
+					t.Fatalf("wrong post classification: %+v, %v", p, err)
+				}
+			} else if err == nil || p != nil {
+				t.Fatalf("invalid post accepted: %+v, %v", p, err)
+			}
+		})
+	}
+}
+
+func TestFeedRequiresValidPostsAndContinuation(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		body string
+		ok   bool
+		more bool
+	}{
+		{name: "last", body: `{"data":[{"id":"post","hasAccess":false}],"extra":{"isLast":true}}`, ok: true},
+		{name: "empty final", body: `{"data":[],"extra":{"isLast":true}}`, ok: true},
+		{name: "explicit continuation", body: `{"data":[{"id":"post","hasAccess":true}],"extra":{"isLast":false,"offset":"next"}}`, ok: true, more: true},
+		{name: "cursor only", body: `{"data":[{"id":"post","hasAccess":true}],"extra":{"offset":"next"}}`, ok: true, more: true},
+		{name: "missing array", body: `{"extra":{"isLast":true}}`},
+		{name: "missing end confirmation", body: `{"data":[]}`},
+		{name: "missing cursor", body: `{"data":[{"id":"post","hasAccess":true}],"extra":{"isLast":false}}`},
+		{name: "empty continuation", body: `{"data":[],"extra":{"isLast":false,"offset":"next"}}`},
+		{name: "repeated cursor", body: `{"data":[{"id":"post","hasAccess":true}],"extra":{"isLast":false,"offset":"previous"}}`},
+		{name: "malformed post", body: `{"data":[{"id":"post","hasAccess":true},{}],"extra":{"isLast":true}}`},
+		{name: "duplicate post", body: `{"data":[{"id":"post","hasAccess":true},{"id":"post","hasAccess":true}],"extra":{"isLast":true}}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				_, _ = w.Write([]byte(tc.body))
+			}))
+			defer api.Close()
+			c := New(Tokens{}, nil)
+			c.api, c.apiBase = api.Client(), api.URL
+			result, err := c.Feed(context.Background(), "author", "previous")
+			if tc.ok {
+				if err != nil || result.HasMore != tc.more {
+					t.Fatalf("valid page rejected: %+v, %v", result, err)
+				}
+			} else if err == nil || len(result.Posts) != 0 {
+				t.Fatalf("invalid page accepted: %+v, %v", result, err)
+			}
+		})
+	}
+}
