@@ -793,6 +793,64 @@ class BrowserE2E(unittest.TestCase):
                 path.unlink(missing_ok=True)
 
 
+    def test_share_dialog_blocks_stale_controls_and_retries(self):
+        self.login()
+        page = self.page
+        page.set_viewport_size({"width": 320, "height": 740})
+        page.locator("#mobileMenu").click()
+        page.locator('#navigation [data-page="library"]').click()
+        archive = page.locator("#libraryJobs .job-item").filter(has_text="Latest browser fixture")
+        security = page.locator("#libraryJobs .job-item").filter(has_text="Security fixture")
+        expect(archive).to_have_count(1)
+        requests = []
+        pending = []
+
+        def shares(route):
+            if route.request.method != "GET":
+                requests.append(route.request.method)
+                route.fulfill(status=500, json={"error": "Unexpected mutation"})
+                return
+            pending.append(route)
+
+        page.route(re.compile(r"/api/jobs/[^/]+/shares$"), shares)
+        archive.locator("summary").click()
+        archive.get_by_role("button", name="Поделиться").click()
+        expect(page.locator("#shareEveryone")).to_be_disabled()
+        expect(page.locator("#shareUsername")).to_be_disabled()
+        expect(page.locator("#shareParticipants")).to_contain_text("Загружаем")
+        page.wait_for_function("() => document.querySelector('#shareDialog').open")
+        for _ in range(20):
+            if pending:
+                break
+            page.wait_for_timeout(50)
+        self.assertEqual(len(pending), 1)
+        page.locator("#closeShare").click()
+        security.locator("summary").click()
+        security.get_by_role("button", name="Поделиться").click()
+        for _ in range(20):
+            if len(pending) == 2:
+                break
+            page.wait_for_timeout(50)
+        self.assertEqual(len(pending), 2)
+        pending[1].fulfill(status=503, json={"error": "Временная ошибка"})
+        expect(page.locator("#shareRetry")).to_be_visible()
+        expect(page.locator("#shareEveryone")).to_be_disabled()
+        pending[0].fulfill(json={"everyone": True, "users": ["old-archive-user"]})
+        expect(page.locator("#shareParticipants")).not_to_contain_text("old-archive-user")
+        expect(page.locator("#shareEveryone")).not_to_be_checked()
+        page.locator("#shareRetry").click()
+        for _ in range(20):
+            if len(pending) == 3:
+                break
+            page.wait_for_timeout(50)
+        self.assertEqual(len(pending), 3)
+        pending[2].fulfill(json={"everyone": False, "users": ["current-user"]})
+        expect(page.locator("#shareParticipants")).to_contain_text("current-user")
+        expect(page.locator("#shareEveryone")).to_be_enabled()
+        expect(page.locator("#shareRetry")).to_be_hidden()
+        self.assertFalse(requests)
+        self.assertTrue(page.evaluate("() => document.documentElement.scrollWidth === innerWidth"))
+
     def test_z_archive_download_sharing_revision_and_trash(self):
         """Real browser + HTTPS server, using only local filesystem fixtures."""
         archive = "/api/jobs/" + ARCHIVE_JOB_ID

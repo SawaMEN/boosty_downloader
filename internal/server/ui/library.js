@@ -1,6 +1,9 @@
 'use strict';
 // Archive organization, author bookmarks and explicit read-only sharing.
 let activeShareId = '';
+let shareRequestSerial = 0;
+let shareReady = false;
+let shareChanging = false;
 let archiveFilter = '';
 let authorsCache = [];
 let sharedQuerySerial = 0;
@@ -178,41 +181,91 @@ async function refreshShared(reset=false) {
     catalogPageControls('shared',sharedCatalogPage,page.pages);
   }catch(e){if(serial===sharedQuerySerial){$('sharedSearchStatus').textContent='Ошибка загрузки';toast(e.message,true)}}
 }
+function shareDialogCurrent(id, serial) {
+  return $('shareDialog').open && activeShareId===id && shareRequestSerial===serial;
+}
+function shareControls() {
+  const blocked=!shareReady||shareChanging;
+  $('shareEveryone').disabled=blocked||(!permissionValue('sharePublic')&&!$('shareEveryone').checked);
+  $('shareUsername').disabled=blocked;
+  $('shareForm').querySelector('button[type="submit"]').disabled=blocked;
+  for(const button of $('shareParticipants').querySelectorAll('button'))button.disabled=blocked;
+}
 async function openShareDialog(job) {
   activeShareId=job.id;
+  shareRequestSerial++;
+  shareReady=false;
+  shareChanging=false;
   $('shareDialogTitle').textContent = 'Доступ: ' + (job.title||job.postId);
   $('shareUsername').value = '';
+  $('shareEveryone').checked=false;
+  $('shareForm').hidden=!permissionValue('shareDirect');
+  shareControls();
   openDialog('shareDialog');
   await refreshShares();
 }
 async function refreshShares() {
-  if (!activeShareId) return;
-  const list = $('shareParticipants'); list.replaceChildren();
+  if (!activeShareId||!$('shareDialog').open) return;
+  const id=activeShareId, serial=++shareRequestSerial;
+  const list=$('shareParticipants');
+  shareReady=false;
+  shareControls();
+  $('shareRetry').hidden=true;
+  list.replaceChildren(text('p','Загружаем права доступа…','muted'));
+  list.setAttribute('aria-busy','true');
   try {
-    const result=await api(`/api/jobs/${encodeURIComponent(activeShareId)}/shares`);
+    const result=await api(`/api/jobs/${encodeURIComponent(id)}/shares`,{signal:AbortSignal.timeout(12000)});
+    if(!shareDialogCurrent(id,serial))return;
     $('shareEveryone').checked=Boolean(result.everyone);
-    $('shareEveryone').disabled=!permissionValue('sharePublic') && !result.everyone;
-    $('shareForm').hidden=!permissionValue('shareDirect');
+    list.replaceChildren();
     if (!result.users.length) list.append(text('p',result.everyone?'Индивидуальных разрешений пока нет. Общий доступ включён.':'Других пользователей с доступом пока нет.','muted'));
     result.users.forEach(username=>{
       const row=el('div','participant-row');row.append(text('strong',username));
       row.append(libraryAction('Отозвать', async()=>{
+        if (!shareDialogCurrent(id,serial)||!shareReady||shareChanging) return;
         if (!confirm(`Отозвать доступ у ${username}?`)) return;
-        try { await api(`/api/jobs/${encodeURIComponent(activeShareId)}/shares`,{method:'DELETE',body:{username}}); await refreshShares();toast('Доступ отозван'); }
-        catch(e){toast(e.message,true)}
+        await changeShare(id,serial,'shares','DELETE',{username},'Доступ отозван');
       },'delete'));
       list.append(row);
     });
-  } catch(e) { list.append(text('p',e.message,'error')); }
+    shareReady=true;
+  } catch(e) {
+    if(!shareDialogCurrent(id,serial))return;
+    list.replaceChildren(text('p',e.message,'error'));
+    $('shareRetry').hidden=false;
+  } finally {
+    if(shareDialogCurrent(id,serial)){
+      list.setAttribute('aria-busy','false');
+      shareControls();
+    }
+  }
+}
+async function changeShare(id,serial,path,method,body,message) {
+  if(!shareDialogCurrent(id,serial)||!shareReady||shareChanging)return;
+  shareChanging=true;
+  shareControls();
+  try {
+    await api(`/api/jobs/${encodeURIComponent(id)}/${path}`,{method,body});
+    if(!shareDialogCurrent(id,serial))return;
+    if(method==='POST')$('shareUsername').value='';
+    toast(message);
+  } catch(e) {
+    if(shareDialogCurrent(id,serial))toast(e.message,true);
+  } finally {
+    // On failure the persisted result may be ambiguous. Re-read the
+    // authoritative state rather than guessing or re-enabling stale controls.
+    if(shareDialogCurrent(id,serial)){
+      shareChanging=false;
+      await refreshShares();
+      refreshJobs();
+    }
+  }
 }
 async function addShare(event) {
   event.preventDefault();
   const username=$('shareUsername').value.trim();
   if (!username || !activeShareId) return;
-  try {
-    await api(`/api/jobs/${encodeURIComponent(activeShareId)}/shares`,{method:'POST',body:{username}});
-    $('shareUsername').value='';await refreshShares();toast('Доступ предоставлен');
-  } catch(e) { toast(e.message,true); }
+  await changeShare(activeShareId,shareRequestSerial,'shares','POST',{username},'Доступ предоставлен');
 }
 async function refreshTrash() {
   const panel=$('trashPanel');
@@ -282,7 +335,7 @@ async function refreshRevisions(){
       }));
       row.append(info,actions);node.append(row);
     }
-  }catch(e){node.replaceChildren(text('p','Не удалось прочитать версии','error'));toast(e.message,true)}
+  }catch(e){if(owner===activeRevisionJobID&&$('revisionsDialog').open){node.replaceChildren(text('p','Не удалось прочитать версии','error'));toast(e.message,true)}}
 }
 function libraryEvents() {
   $('archiveAuthorFilter').addEventListener('change',ev=>{
@@ -330,12 +383,18 @@ function libraryEvents() {
   $('sharedPrev').addEventListener('click',()=>{if(sharedCatalogPage>1){sharedCatalogPage--;refreshShared()}});
   $('sharedNext').addEventListener('click',()=>{if(sharedCatalogPage<sharedCatalogPages){sharedCatalogPage++;refreshShared()}});
   $('shareEveryone').addEventListener('change',async e=>{
-    if(!activeShareId)return;
-    const enabled=e.target.checked;e.target.disabled=true;
-    try{await api(`/api/jobs/${encodeURIComponent(activeShareId)}/visibility`,{method:'PUT',body:{everyone:enabled}});await refreshShares();await refreshJobs();toast(enabled?'Копия доступна всем пользователям':'Общий доступ отключён');}
-    catch(err){e.target.checked=!enabled;toast(err.message,true)}finally{e.target.disabled=false}
+    const enabled=e.target.checked;
+    await changeShare(activeShareId,shareRequestSerial,'visibility','PUT',{everyone:enabled},enabled?'Копия доступна всем пользователям':'Общий доступ отключён');
   });
+  $('shareRetry').addEventListener('click',refreshShares);
   $('shareForm').addEventListener('submit',addShare);
-  $('shareDialog').addEventListener('close',()=>{if(!$('shareDialog').open)activeShareId=''});
+  $('shareDialog').addEventListener('close',()=>{
+    if($('shareDialog').open)return;
+    activeShareId='';
+    shareRequestSerial++;
+    shareReady=false;
+    shareChanging=false;
+    shareControls();
+  });
   $('closeShare').addEventListener('click',()=>$('shareDialog').close());
 }

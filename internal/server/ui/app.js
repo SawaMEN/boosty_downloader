@@ -225,10 +225,11 @@ function buildJob(job, shared, compact) {
     }
     fileCount.append(progress);
   }
-  const stamp = new Date(job.archiveUpdatedAt || job.createdAt);
+  const updated = job.archiveUpdatedAt && !job.archiveUpdatedAt.startsWith('0001-01-01');
+  const stamp = new Date(updated ? job.archiveUpdatedAt : job.createdAt);
   const date = el('div', 'job-date');
-  date.append(text('span', job.archiveUpdatedAt ? 'Обновлено' : 'Добавлено', 'mobile-label'));
-  date.append(text('span', stamp.toLocaleDateString('ru-RU'), 'small'));
+  date.append(text('span', updated ? 'Обновлено' : 'Добавлено', 'mobile-label'));
+  date.append(text('span', Number.isNaN(stamp.getTime()) ? 'Дата неизвестна' : stamp.toLocaleDateString('ru-RU'), 'small'));
   const actions = el('div', 'inventory-actions');
   const archived = ['done', 'partial'].includes(job.state);
   const path = encodeURIComponent(job.id);

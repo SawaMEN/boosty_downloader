@@ -1000,3 +1000,8 @@ body:has(#loginScreen:not([hidden])) .night-sky > .moon { display: none; }
 .glyph.more { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12h.1m6.9 0h.1m6.9 0h.1'/%3E%3C/svg%3E"); }
 .glyph.star { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3l2.7 5.6 6.2.9-4.5 4.4 1.1 6.1-5.5-2.9L6.5 20l1.1-6.1-4.5-4.4 6.2-.9z'/%3E%3C/svg%3E"); }
 .glyph.star-filled { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='black' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3l2.7 5.6 6.2.9-4.5 4.4 1.1 6.1-5.5-2.9L6.5 20l1.1-6.1-4.5-4.4 6.2-.9z'/%3E%3C/svg%3E"); }
+
+/* Long participant names and errors must fit the narrow mobile dialog. */
+#shareParticipants, #revisionsList { min-width: 0; }
+#shareParticipants .participant-row > *, #revisionsList .participant-row > * { min-width: 0; overflow-wrap: anywhere; }
+#shareParticipants .tiny-btn, #revisionsList .tiny-btn { white-space: normal; }
