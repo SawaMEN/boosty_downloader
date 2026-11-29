@@ -123,3 +123,96 @@ func TestHLSInitMapRewrites(t *testing.T) {
 		t.Fatalf("map parse %+v %v", v, err)
 	}
 }
+
+func TestHLSRejectsIncompletePlaylistStructure(t *testing.T) {
+	for _, body := range []string{
+		"#EXTINF:1,\n#EXTINF:2,\na.ts\n#EXT-X-ENDLIST\n",
+		"#EXTINF:1,\n#EXT-X-GAP\na.ts\n#EXT-X-ENDLIST\n",
+		"#EXTINF:1,\na.ts\n#EXT-X-ENDLIST\n#EXTINF:1,\nb.ts\n",
+		"#EXTINF:1,\n#EXT-X-ENDLIST\na.ts\n",
+		"#EXT-X-STREAM-INF:BANDWIDTH=0\na.m3u8\n",
+		"#EXT-X-STREAM-INF:BANDWIDTH=100\n#EXT-X-STREAM-INF:BANDWIDTH=200\na.m3u8\n",
+	} {
+		if _, err := parseHLS([]byte("#EXTM3U\n"+body), "https://cdn.example/index.m3u8"); err == nil {
+			t.Fatalf("accepted incomplete playlist: %s", body)
+		}
+	}
+}
+
+func TestHLSRootPlaylistFetchedOnceAndRetried(t *testing.T) {
+	for _, mode := range []string{"media", "master", "temporary", "cycle", "expired"} {
+		t.Run(mode, func(t *testing.T) {
+			root := "https://cdn.example/root.m3u8"
+			child := "https://cdn.example/child.m3u8"
+			rootCalls, childCalls := 0, 0
+			fetch := func(_ context.Context, raw, _, _ string) (*http.Response, error) {
+				body := "#EXTM3U\n#EXTINF:1,\na.ts\n#EXT-X-ENDLIST\n"
+				if raw == root {
+					rootCalls++
+					switch mode {
+					case "temporary":
+						if rootCalls == 1 {
+							return fakeMedia(503, "", nil, 0), nil
+						}
+					case "expired":
+						return fakeMedia(403, "", nil, 0), nil
+					case "master", "cycle":
+						body = "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=100\nchild.m3u8\n"
+					}
+				} else if raw == child {
+					childCalls++
+					if mode == "cycle" {
+						body = "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=100\nroot.m3u8\n"
+					}
+				} else {
+					return nil, fmt.Errorf("unexpected playlist URL")
+				}
+				return fakeMedia(200, body, nil, int64(len(body))), nil
+			}
+			video, audio, err := resolveHLSWithAudio(context.Background(), fetch, root)
+			wantRoot, wantChild := 1, 0
+			if mode == "temporary" {
+				wantRoot = 2
+			}
+			if mode == "master" || mode == "cycle" {
+				wantChild = 1
+			}
+			if rootCalls != wantRoot || childCalls != wantChild {
+				t.Fatalf("unexpected requests: root=%d child=%d", rootCalls, childCalls)
+			}
+			if mode == "cycle" || mode == "expired" {
+				if err == nil || (mode == "expired" && !mediaExpired(err)) {
+					t.Fatalf("invalid playlist accepted: %v", err)
+				}
+				return
+			}
+			if err != nil || len(video) != 1 || len(audio) != 0 {
+				t.Fatalf("resolution failed: %v", err)
+			}
+		})
+	}
+}
+
+func TestHLSSegmentsRejectEncodedResponses(t *testing.T) {
+	for _, ranged := range []bool{false, true} {
+		path := filepath.Join(t.TempDir(), "segment")
+		fetch := func(_ context.Context, _, _, _ string) (*http.Response, error) {
+			headers := map[string]string{"Content-Encoding": "gzip"}
+			if ranged {
+				headers["Content-Range"] = "bytes 0-2/3"
+				return fakeMedia(206, "abc", headers, 3), nil
+			}
+			return fakeMedia(200, "abc", headers, 3), nil
+		}
+		length := int64(0)
+		if ranged {
+			length = 3
+		}
+		if _, err := fetchHLSRangeSegment(context.Background(), fetch, "https://cdn.example/seg", path, 10, 0, length); err == nil {
+			t.Fatal("encoded segment accepted")
+		}
+		if _, err := os.Lstat(path); !os.IsNotExist(err) {
+			t.Fatal("encoded segment left a file")
+		}
+	}
+}

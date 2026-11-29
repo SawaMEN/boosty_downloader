@@ -111,7 +111,15 @@ func parseHLS(raw []byte, parent string) (hlsList, error) {
 		if line == "" {
 			continue
 		}
+		if result.vod {
+			return result, errors.New("HLS: данные после ENDLIST")
+		}
+		if pendingVariant && strings.HasPrefix(line, "#") {
+			return result, errors.New("HLS: отсутствует URL варианта")
+		}
 		switch {
+		case line == "#EXT-X-GAP" || strings.HasPrefix(line, "#EXT-X-GAP:"):
+			return result, errors.New("HLS: плейлист содержит недоступный сегмент")
 		case strings.HasPrefix(line, "#EXT-X-KEY:"):
 			attrs, e := hlsMasterAttributeList(strings.TrimPrefix(line, "#EXT-X-KEY:"))
 			if e != nil || attrs["METHOD"] != "NONE" {
@@ -140,7 +148,10 @@ func parseHLS(raw []byte, parent string) (hlsList, error) {
 			if attrs["AUDIO"] != "" || attrs["VIDEO"] != "" {
 				return result, errors.New("HLS: аудио/видео группы обрабатываются отдельно")
 			}
-			bandwidth, _ = strconv.ParseInt(attrs["BANDWIDTH"], 10, 64)
+			bandwidth, e = strconv.ParseInt(attrs["BANDWIDTH"], 10, 64)
+			if e != nil || bandwidth <= 0 {
+				return result, errors.New("HLS: неверный BANDWIDTH варианта")
+			}
 			pendingVariant = true
 		case strings.HasPrefix(line, "#EXT-X-MAP:"):
 			attrs, e := hlsMasterAttributeList(strings.TrimPrefix(line, "#EXT-X-MAP:"))
@@ -162,6 +173,9 @@ func parseHLS(raw []byte, parent string) (hlsList, error) {
 				}
 			}
 		case strings.HasPrefix(line, "#EXTINF:"):
+			if pendingDuration >= 0 {
+				return result, errors.New("HLS: повтор EXTINF без сегмента")
+			}
 			value, _, _ := strings.Cut(strings.TrimPrefix(line, "#EXTINF:"), ",")
 			n, e := strconv.ParseFloat(strings.TrimSpace(value), 64)
 			if e != nil || n <= 0 || math.IsNaN(n) || math.IsInf(n, 0) || n > 36000 {
@@ -169,6 +183,9 @@ func parseHLS(raw []byte, parent string) (hlsList, error) {
 			}
 			pendingDuration = n
 		case line == "#EXT-X-ENDLIST":
+			if pendingDuration >= 0 || pendingRange != "" || pendingDiscontinuity || len(result.variants) != 0 {
+				return result, errors.New("HLS: незавершённый сегмент перед ENDLIST")
+			}
 			result.vod = true
 		case line == "#EXT-X-DISCONTINUITY":
 			pendingDiscontinuity = true
@@ -224,6 +241,19 @@ func parseHLS(raw []byte, parent string) (hlsList, error) {
 }
 
 func fetchHLSBytes(ctx context.Context, fetch mediaFetcher, raw string, max int64) ([]byte, error) {
+	var data []byte
+	_, err := retryMediaSegment(ctx, func() (int64, error) {
+		var fetchErr error
+		data, fetchErr = fetchHLSBytesOnce(ctx, fetch, raw, max)
+		return int64(len(data)), fetchErr
+	})
+	if err != nil {
+		return nil, err
+	}
+	return data, nil
+}
+
+func fetchHLSBytesOnce(ctx context.Context, fetch mediaFetcher, raw string, max int64) ([]byte, error) {
 	res, err := fetch(ctx, raw, "", "")
 	if err != nil {
 		return nil, err
@@ -279,6 +309,9 @@ func fetchHLSSegmentOnce(ctx context.Context, fetch mediaFetcher, raw, path stri
 	if res.StatusCode != http.StatusOK {
 		return 0, &mediaHTTPError{status: res.StatusCode}
 	}
+	if !hlsIdentityEncoding(res) {
+		return 0, errors.New("HLS: CDN вернул кодированный сегмент")
+	}
 	ct := strings.ToLower(res.Header.Get("Content-Type"))
 	if strings.HasPrefix(ct, "text/html") || strings.HasPrefix(ct, "application/json") || strings.Contains(ct, "mpegurl") || strings.Contains(ct, "dash+xml") {
 		return 0, errors.New("HLS CDN вернул не сегмент")
@@ -313,10 +346,26 @@ func fetchHLSSegmentOnce(ctx context.Context, fetch mediaFetcher, raw, path stri
 }
 
 func resolveHLS(ctx context.Context, fetch mediaFetcher, raw string) ([]hlsPart, error) {
+	return resolveHLSFromPlaylist(ctx, fetch, raw, nil)
+}
+
+// Reuse the root bytes already inspected for AUDIO groups; do not fetch
+// a mutable signed playlist twice or spend an extra CDN request.
+func resolveHLSFromPlaylist(ctx context.Context, fetch mediaFetcher, raw string, initial []byte) ([]hlsPart, error) {
+	seen := make(map[string]bool)
 	for depth := 0; depth < maxHLSDepth; depth++ {
-		b, e := fetchHLSBytes(ctx, fetch, raw, maxHLSManifestBytes)
-		if e != nil {
-			return nil, e
+		if seen[raw] {
+			return nil, errors.New("HLS: циклический плейлист")
+		}
+		seen[raw] = true
+		b := initial
+		initial = nil
+		if b == nil {
+			var e error
+			b, e = fetchHLSBytes(ctx, fetch, raw, maxHLSManifestBytes)
+			if e != nil {
+				return nil, e
+			}
 		}
 		playlist, e := parseHLS(b, raw)
 		if e != nil {

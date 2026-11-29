@@ -73,7 +73,7 @@ func resolveHLSWithAudio(ctx context.Context, fetch mediaFetcher, raw string) ([
 	}
 	// Ordinary media and master playlists remain on the tested legacy route.
 	if !strings.Contains(string(data), "#EXT-X-MEDIA:") {
-		v, e := resolveHLS(ctx, fetch, raw)
+		v, e := resolveHLSFromPlaylist(ctx, fetch, raw, data)
 		return v, nil, e
 	}
 	scan := bufio.NewScanner(strings.NewReader(strings.TrimPrefix(string(data), "\ufeff")))
@@ -147,9 +147,18 @@ func resolveHLSWithAudio(ctx context.Context, fetch mediaFetcher, raw string) ([
 			if e != nil {
 				return nil, nil, e
 			}
-			pendingBandwidth, _ = strconv.ParseInt(attrs["BANDWIDTH"], 10, 64)
+			pendingBandwidth, e = strconv.ParseInt(attrs["BANDWIDTH"], 10, 64)
+			if e != nil || pendingBandwidth <= 0 || attrs["VIDEO"] != "" {
+				return nil, nil, errors.New("HLS: недопустимый видеовариант")
+			}
 			pendingAudio = attrs["AUDIO"]
 			pending = true
+		case line == "#EXT-X-ENDLIST" || line == "#EXT-X-GAP" ||
+			strings.HasPrefix(line, "#EXTINF:") || strings.HasPrefix(line, "#EXT-X-MAP:") ||
+			strings.HasPrefix(line, "#EXT-X-BYTERANGE:") || strings.HasPrefix(line, "#EXT-X-PART:") ||
+			strings.HasPrefix(line, "#EXT-X-SKIP:") || strings.HasPrefix(line, "#EXT-X-PRELOAD-HINT:") ||
+			strings.HasPrefix(line, "#EXT-X-I-FRAMES-ONLY"):
+			return nil, nil, errors.New("HLS: смешанный или неполный master-плейлист")
 		case strings.HasPrefix(line, "#"):
 			// Ignore informational master tags, never forward to FFmpeg.
 		default:
