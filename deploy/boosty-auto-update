@@ -16,6 +16,7 @@ TIMER_FILE="/etc/systemd/system/$TIMER"
 TIMER_SCHEDULE="OnCalendar=*-*-* *:*:00,30"
 LATEST_RELEASE="$ETC/update-latest-release"
 HELD_RELEASE="$ETC/update-held-release"
+NATIVE_TXN="$ETC/native-update-pending"
 
 [[ ${EUID:-$(id -u)} -eq 0 ]] || { echo 'Updater requires root.' >&2; exit 1; }
 [[ -d "$DATA" && -f "$ETC/mode" && -f "$ETC/environment" ]] || { echo 'Boosty Downloader is not installed.' >&2; exit 1; }
@@ -131,6 +132,7 @@ schedule_due() {
 # A timer tick that has no work should leave maintenance commands alone.
 # Web requests and timer or watcher migrations still take the normal lock.
 if [[ $# == 0 && ! -e "$REQUEST" && ! -L "$REQUEST" &&
+      ! -e "$NATIVE_TXN" && ! -L "$NATIVE_TXN" &&
       -f "$BRIDGE" && -f "/etc/systemd/system/$PATH_UNIT" ]] &&
    grep -Fxq "$TIMER_SCHEDULE" "$TIMER_FILE" 2>/dev/null; then
   read_update_policy
@@ -280,7 +282,7 @@ restore_native() {
   local backup="$BIN.failed.$(date +%s)"
   cp -p "$BIN" "$backup" 2>/dev/null || true
   cp -p "$BIN.prev" "$BIN.rollback" || return 1
-  mv -f "$BIN.rollback" "$BIN" || return 1
+  mv -fT "$BIN.rollback" "$BIN" || return 1
   if [[ -s /usr/local/bin/boosty-dbcheck.prev ]]; then
     install -m 0755 /usr/local/bin/boosty-dbcheck.prev /usr/local/bin/boosty-dbcheck.new || return 1
     mv -fT /usr/local/bin/boosty-dbcheck.new /usr/local/bin/boosty-dbcheck || return 1
@@ -334,6 +336,109 @@ rollback_failed_update() {
     status rolled_back "$restored Повторная автоустановка пропущена."
   fi
 }
+
+# The journal lives in the root-owned configuration directory, not in DATA.
+# A published journal means that the old runtime is authoritative until commit.
+native_begin() {
+  local stage
+  stage="$(mktemp -d "$ETC/.native-stage.XXXXXXXX")" || return 1
+  if ! (
+    cp -p --reflink=auto "$BIN" "$stage/server" &&
+    if [[ -s /usr/local/bin/boosty-dbcheck ]]; then
+      cp -p --reflink=auto /usr/local/bin/boosty-dbcheck "$stage/helper"
+    else
+      : > "$stage/helper-absent"
+    fi &&
+    printf '%s\n' "$current" > "$stage/previous" &&
+    printf '%s\n' "$latest" > "$stage/candidate" &&
+    (cd "$stage" && sha256sum server previous candidate helper* > SHA256SUMS) &&
+    sync -f "$stage"
+  ); then
+    rm -rf -- "$stage"
+    return 1
+  fi
+  mv -T -- "$stage" "$NATIVE_TXN" || return 1
+  sync -f "$ETC"
+}
+
+native_validate() {
+  [[ -d "$NATIVE_TXN" && ! -L "$NATIVE_TXN" && -s "$NATIVE_TXN/server" &&
+     -f "$NATIVE_TXN/previous" && -f "$NATIVE_TXN/candidate" &&
+     -f "$NATIVE_TXN/SHA256SUMS" ]] || return 1
+  local old candidate
+  old="$(cat "$NATIVE_TXN/previous")" || return 1
+  candidate="$(cat "$NATIVE_TXN/candidate")" || return 1
+  [[ "$old" =~ ^(unknown|v[0-9]+\.[0-9]+\.[0-9]+([-+][A-Za-z0-9.-]+)?|edge-[a-f0-9]{12}|dev-[a-f0-9]{40})$ &&
+     "$candidate" =~ ^dev-[a-f0-9]{40}$ ]] || return 1
+  if [[ -s "$NATIVE_TXN/helper" ]]; then
+    [[ ! -e "$NATIVE_TXN/helper-absent" ]] || return 1
+  else
+    [[ ! -e "$NATIVE_TXN/helper" && -f "$NATIVE_TXN/helper-absent" ]] || return 1
+  fi
+  # Regenerate the exact expected manifest, rejecting missing or extra entries.
+  (cd "$NATIVE_TXN" && sha256sum server previous candidate helper* | cmp -s - SHA256SUMS)
+}
+
+native_save_previous() {
+  native_validate || return 1
+  cp -p --reflink=auto "$NATIVE_TXN/server" "$BIN.prev.stage" &&
+    mv -fT "$BIN.prev.stage" "$BIN.prev" || return 1
+  if [[ -s "$NATIVE_TXN/helper" ]]; then
+    cp -p --reflink=auto "$NATIVE_TXN/helper" /usr/local/bin/boosty-dbcheck.prev.stage &&
+      mv -fT /usr/local/bin/boosty-dbcheck.prev.stage /usr/local/bin/boosty-dbcheck.prev &&
+      rm -f -- /usr/local/bin/boosty-dbcheck.prev-absent || return 1
+  else
+    rm -f -- /usr/local/bin/boosty-dbcheck.prev &&
+      touch /usr/local/bin/boosty-dbcheck.prev-absent || return 1
+  fi
+  cp -- "$NATIVE_TXN/previous" "$ETC/installed-release.prev.tmp" &&
+    chmod 0640 "$ETC/installed-release.prev.tmp" &&
+    mv -fT "$ETC/installed-release.prev.tmp" "$ETC/installed-release.prev"
+}
+
+native_write_release() {
+  printf '%s\n' "$1" > "$ETC/installed-release.tmp" &&
+    chmod 0640 "$ETC/installed-release.tmp" &&
+    mv -fT -- "$ETC/installed-release.tmp" "$ETC/installed-release"
+}
+
+native_finish() {
+  local retired
+  # Flush all participating filesystems before removing the recovery marker.
+  sync -f "$(dirname "$BIN")" &&
+    sync -f /usr/local/bin &&
+    sync -f "$ETC" || return 1
+  retired="$(mktemp -d "$ETC/.native-retired.XXXXXXXX")" || return 1
+  mv -T -- "$NATIVE_TXN" "$retired/journal" || return 1
+  sync -f "$ETC" || return 1
+  rm -rf -- "$retired" || true
+}
+
+recover_native_transaction() {
+  native_validate || return 1
+  latest="$(cat "$NATIVE_TXN/candidate")" || return 1
+  local old
+  old="$(cat "$NATIVE_TXN/previous")" || return 1
+  hold_release "$latest" &&
+    native_save_previous &&
+    restore_native &&
+    native_write_release "$old" &&
+    rm -f -- "$BIN.new" /usr/local/bin/boosty-dbcheck.new || return 1
+  current="$old"
+  native_finish
+}
+
+# Recovery takes precedence over the timer interval, network and user action.
+if [[ -e "$NATIVE_TXN" || -L "$NATIVE_TXN" ]]; then
+  operation_pending=1
+  status rolling_back 'Обнаружено прерванное обновление Native.'
+  if [[ "$mode" != native ]] || ! recover_native_transaction; then
+    status failed 'Не удалось восстановить Native; журнал сохранён, новые обновления заблокированы.'
+    exit 1
+  fi
+  status rolled_back 'Прерванное обновление восстановлено; повторная автоустановка пропущена.'
+  exit 0
+fi
 
 if ((rollback)); then
   operation_pending=1
@@ -448,24 +553,26 @@ if [[ "$mode" == native ]];then
     status failed 'Не удалось подготовить оба бинарника; текущая версия сохранена.'
     exit 1
   fi
-  cp -p "$BIN" "$BIN.prev" || { status failed 'Не удалось сохранить предыдущий бинарник.';exit 1; }
-  if [[ -s /usr/local/bin/boosty-dbcheck ]]; then
-    cp -p /usr/local/bin/boosty-dbcheck /usr/local/bin/boosty-dbcheck.prev ||
-      { status failed 'Не удалось сохранить предыдущий boosty-dbcheck.';exit 1; }
-    rm -f -- /usr/local/bin/boosty-dbcheck.prev-absent
-  else
-    rm -f -- /usr/local/bin/boosty-dbcheck.prev
-    touch /usr/local/bin/boosty-dbcheck.prev-absent
-  fi
-  remember_previous_release
-  # A failed rename after either publication is a deployment failure too.
-  if ! mv -fT /usr/local/bin/boosty-dbcheck.new /usr/local/bin/boosty-dbcheck ||
-     ! mv -fT "$BIN.new" "$BIN" ||
-     ! systemctl restart boosty-downloader.service || ! health; then
+  if ! native_begin; then
     rm -f -- "$BIN.new" /usr/local/bin/boosty-dbcheck.new || true
-    rollback_failed_update restore_native \
-      'Проверка новой версии не прошла; выполнен откат.' \
-      'Новая версия не запустилась, автоматический откат не удался.'
+    status failed 'Не удалось подготовить журнал Native.'
+    exit 1
+  fi
+  # From here, any interrupted process is recovered from the journal.
+  if ! native_save_previous ||
+     ! mv -fT /usr/local/bin/boosty-dbcheck.new /usr/local/bin/boosty-dbcheck ||
+     ! mv -fT "$BIN.new" "$BIN" ||
+     ! systemctl restart boosty-downloader.service || ! health ||
+     ! native_write_release "$latest"; then
+    if recover_native_transaction; then
+      status rolled_back 'Проверка новой версии не прошла; выполнен откат. Повторная автоустановка пропущена.'
+    else
+      status failed 'Не удалось завершить откат Native; журнал сохранён.'
+    fi
+    exit 1
+  fi
+  if ! native_finish; then
+    status failed 'Не удалось завершить транзакцию Native; проверьте журнал.'
     exit 1
   fi
 else
@@ -493,9 +600,11 @@ else
   fi
 fi
 current="$latest"
-printf '%s\n' "$current" > "$ETC/installed-release.tmp"
-chmod 0640 "$ETC/installed-release.tmp"
-mv -fT -- "$ETC/installed-release.tmp" "$ETC/installed-release"
+if [[ "$mode" == docker ]]; then
+  printf '%s\n' "$current" > "$ETC/installed-release.tmp"
+  chmod 0640 "$ETC/installed-release.tmp"
+  mv -fT -- "$ETC/installed-release.tmp" "$ETC/installed-release"
+fi
 # Atomic replacement keeps a running updater on its old inode.
 for pair in 'boosty-downloader-manager:bdy' 'boosty-auto-update:bdy-auto-update' 'boosty-downloader-cert-renew:bdy-cert-renew'; do
   src="${pair%%:*}"; target="${pair#*:}"

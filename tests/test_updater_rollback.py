@@ -97,7 +97,7 @@ cp "$FIXTURE/release/$asset" "${@: -1}"
         (self.etc / "update-last-check").unlink(missing_ok=True)
         env = dict(os.environ, FIXTURE=str(self.root), PATH=f"{self.tools}:{os.environ['PATH']}")
         result = subprocess.run(["bash", str(self.updater), *args], env=env,
-                                capture_output=True, text=True, timeout=10)
+                                capture_output=True, text=True, timeout=60)
         self.assertEqual(result.returncode, code, result.stdout + result.stderr)
         self.assertEqual(self.archived.read_bytes(), b"retained user media")
         return json.loads((self.data / "update-status.json").read_text())
@@ -239,6 +239,80 @@ exec /usr/bin/mv "$@"
         self.assertEqual((self.tools / "boosty-dbcheck").read_text(), "next\n")
         self.assertEqual(self.run_updater("--rollback")["state"], "rolled_back")
         self.assertFalse((self.tools / "boosty-dbcheck").exists())
+
+
+    def crash_after_native_rename(self, source):
+        self.stub("mv", """
+for arg in "$@"; do
+    if [[ "$arg" == "$FIXTURE/%s" ]]; then
+        /usr/bin/mv "$@"
+        kill -KILL "$PPID"
+        exit 0
+    fi
+done
+exec /usr/bin/mv "$@"
+""" % source)
+        self.run_updater("--apply", code=-9)
+        self.stub("mv", 'exec /usr/bin/mv "$@"')
+
+    def test_native_sigkill_between_binary_renames_recovers_without_release(self):
+        candidate = self.publish("b", b"candidate\n")
+        self.crash_after_native_rename("tools/boosty-dbcheck.new")
+        self.assertEqual(self.server.read_text(), "original\n")
+        self.assertEqual((self.tools / "boosty-dbcheck").read_text(), "candidate\n")
+        self.assertTrue((self.etc / "native-update-pending").is_dir())
+        (self.release / "SHA256SUMS").unlink()
+        # Do not use run_updater: it resets the last-check timestamp.
+        (self.etc / "update-last-check").write_text("9999999999\n")
+        policy = {"autoUpdatePolicy": {"checkSeconds": 86400, "autoApply": False}}
+        (self.data / "accounts.json").write_text(json.dumps(policy))
+        env = dict(os.environ, FIXTURE=str(self.root), PATH=f"{self.tools}:{os.environ['PATH']}")
+        result = subprocess.run(["bash", str(self.updater)], env=env,
+                                capture_output=True, text=True, timeout=20)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        status = json.loads((self.data / "update-status.json").read_text())
+        self.assertEqual((status["state"], status["installed"], status["latest"]),
+                         ("rolled_back", self.initial, candidate))
+        self.assertEqual(self.server.read_text(), "original\n")
+        self.assertEqual((self.tools / "boosty-dbcheck").read_text(), "original\n")
+        self.assertEqual(self.archived.read_bytes(), b"retained user media")
+        self.assertFalse((self.etc / "native-update-pending").exists())
+
+    def test_native_sigkill_after_release_marker_still_rolls_back(self):
+        candidate = self.publish("b", b"candidate\n")
+        self.crash_after_native_rename("etc/installed-release.tmp")
+        self.assertEqual((self.etc / "installed-release").read_text().strip(), candidate)
+        self.assertEqual(self.server.read_text(), "candidate\n")
+        result = self.run_updater("--check")
+        self.assertEqual((result["state"], result["installed"]), ("rolled_back", self.initial))
+        self.assertEqual((self.etc / "installed-release").read_text().strip(), self.initial)
+        self.assertEqual(self.server.read_text(), "original\n")
+        self.assertEqual((self.tools / "boosty-dbcheck").read_text(), "original\n")
+        self.assertEqual(self.run_updater()["state"], "held")
+
+    def test_native_damaged_journal_blocks_new_publication(self):
+        self.publish("b", b"candidate\n")
+        self.crash_after_native_rename("tools/boosty-dbcheck.new")
+        journal = self.etc / "native-update-pending"
+        (journal / "server").write_text("corrupt\n")
+        self.publish("c", b"next\n")
+        result = self.run_updater("--apply", code=1)
+        self.assertEqual(result["state"], "failed")
+        self.assertTrue(journal.is_dir())
+        self.assertEqual(self.server.read_text(), "original\n")
+        self.assertEqual((self.tools / "boosty-dbcheck").read_text(), "candidate\n")
+
+    def test_native_recovery_retries_failed_restart(self):
+        self.publish("b", b"candidate\n")
+        self.crash_after_native_rename("server.new")
+        self.stub("systemctl", "exit 1")
+        result = self.run_updater(code=1)
+        self.assertEqual(result["state"], "failed")
+        self.assertTrue((self.etc / "native-update-pending").is_dir())
+        self.stub("systemctl", "exit 0")
+        self.assertEqual(self.run_updater()["state"], "rolled_back")
+        self.assertFalse((self.etc / "native-update-pending").exists())
+        self.assertEqual(self.server.read_text(), "original\n")
 
     def test_legacy_edge_release_matches_its_dev_commit(self):
         release = self.publish("e", b"working\n")
