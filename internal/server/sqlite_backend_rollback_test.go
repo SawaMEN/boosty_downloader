@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"os/exec"
@@ -305,6 +306,127 @@ func TestSQLiteRollbackCheckpointedSidecars(t *testing.T) {
 				if _, err := os.Lstat(name); !os.IsNotExist(err) {
 					t.Fatal("stale sidecar", name, err)
 				}
+			}
+		})
+	}
+}
+
+func TestSQLiteRollbackRetryPreservesPublishedImages(t *testing.T) {
+	for _, phase := range []string{"jobs", "imports", "selector", "retired"} {
+		t.Run(phase, func(t *testing.T) {
+			root, full, hash := sqliteRollbackFixture(t)
+			if err := rollbackSQLiteToJSON(root, full, func(current string) error {
+				if current == phase {
+					return syscall.ENOSPC
+				}
+				return nil
+			}); !errors.Is(err, syscall.ENOSPC) {
+				t.Fatalf("expected interrupted rollback: %v", err)
+			}
+			j, found, err := sqliteRollbackReadJournal(root)
+			if err != nil || !found {
+				t.Fatal("missing recovery intent", err)
+			}
+			published := make(map[string]os.FileInfo)
+			for _, target := range []struct {
+				name string
+				img  metadataImage
+			}{{"jobs.json", j.Jobs}, {"imports.json", j.Imports}, {sqliteBackendSelectionName, j.Selector}} {
+				digest, _, err := backupFileDigest(root, target.name)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if digest == target.img.NewHash {
+					info, err := os.Stat(filepath.Join(root, target.name))
+					if err != nil {
+						t.Fatal(err)
+					}
+					published[target.name] = info
+				}
+			}
+			if len(published) == 0 {
+				t.Fatal("checkpoint did not publish any image")
+			}
+			if err := RecoverSQLiteRollback(root); err != nil {
+				t.Fatal(err)
+			}
+			for name, before := range published {
+				after, err := os.Stat(filepath.Join(root, name))
+				if err != nil || !os.SameFile(before, after) {
+					t.Fatalf("retry rewrote already published %s: %v", name, err)
+				}
+			}
+			assertSQLiteRollback(t, root, hash)
+			if err := RecoverSQLiteRollback(root); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func TestSQLiteRollbackCorruptIntentPreservesMetadata(t *testing.T) {
+	for _, mode := range []string{"truncated", "checksum", "trailing"} {
+		t.Run(mode, func(t *testing.T) {
+			root, full, _ := sqliteRollbackFixture(t)
+			if err := rollbackSQLiteToJSON(root, full, func(phase string) error {
+				if phase == "jobs" {
+					return syscall.ENOSPC
+				}
+				return nil
+			}); !errors.Is(err, syscall.ENOSPC) {
+				t.Fatal("could not interrupt rollback", err)
+			}
+			path := filepath.Join(root, sqliteRollbackJournalName)
+			raw, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			original := append([]byte(nil), raw...)
+			switch mode {
+			case "truncated":
+				raw = raw[:len(raw)/2]
+			case "checksum":
+				j, found, err := sqliteRollbackReadJournal(root)
+				if err != nil || !found {
+					t.Fatal("missing rollback intent", err)
+				}
+				j.Imports.NewHash = strings.Repeat("0", 64)
+				raw, err = json.Marshal(j)
+				if err != nil {
+					t.Fatal(err)
+				}
+			case "trailing":
+				raw = append(raw, []byte("{}")...)
+			}
+			if err := os.WriteFile(path, raw, 0600); err != nil {
+				t.Fatal(err)
+			}
+			before := make(map[string]string)
+			for _, name := range []string{"jobs.json", "imports.json", sqliteBackendSelectionName, "metadata.db"} {
+				hash, _, err := backupFileDigest(root, name)
+				if err != nil {
+					t.Fatal(err)
+				}
+				before[name] = hash
+			}
+			if err := RecoverSQLiteRollback(root); err == nil {
+				t.Fatal("corrupt rollback intent accepted")
+			}
+			for name, want := range before {
+				hash, _, err := backupFileDigest(root, name)
+				if err != nil || hash != want {
+					t.Fatalf("corrupt intent changed %s: %v", name, err)
+				}
+			}
+			if _, err := os.Lstat(path); err != nil {
+				t.Fatal("damaged journal removed", err)
+			}
+			// Only restoring the exact original intent permits recovery.
+			if err := os.WriteFile(path, original, 0600); err != nil {
+				t.Fatal(err)
+			}
+			if err := RecoverSQLiteRollback(root); err != nil {
+				t.Fatal(err)
 			}
 		})
 	}

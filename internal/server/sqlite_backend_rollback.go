@@ -40,7 +40,7 @@ func sqliteRollbackReadJournal(root string) (sqliteRollbackJournal, bool, error)
 	if !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 || info.Size() < 1 || info.Size() > sqliteRollbackJournalMax {
 		return sqliteRollbackJournal{}, true, errors.New("unsafe SQLite rollback journal")
 	}
-	raw, err := videoPublicationReadFile(root, sqliteRollbackJournalName, sqliteRollbackJournalMax)
+	raw, err := readSQLitePrimaryJournal(filepath.Join(root, sqliteRollbackJournalName), info)
 	if err != nil {
 		return sqliteRollbackJournal{}, true, err
 	}
@@ -354,7 +354,7 @@ func recoverSQLiteRollbackLocked(root string, checkpoint func(string) error) err
 	}{
 		{"jobs.json", "jobs", j.Jobs}, {"imports.json", "imports", j.Imports},
 	} {
-		if err := replayMetadataImage(root, target.name, target.img, true); err != nil {
+		if err := sqliteRollbackPublishImage(root, target.name, target.img); err != nil {
 			return err
 		}
 		if checkpoint != nil {
@@ -382,7 +382,7 @@ func recoverSQLiteRollbackLocked(root string, checkpoint func(string) error) err
 	if err := sqliteRollbackValidate(root, j); err != nil {
 		return err
 	}
-	if err := replayMetadataImage(root, sqliteBackendSelectionName, j.Selector, true); err != nil {
+	if err := sqliteRollbackPublishImage(root, sqliteBackendSelectionName, j.Selector); err != nil {
 		return err
 	}
 	if checkpoint != nil {
@@ -429,4 +429,27 @@ func recoverSQLiteRollbackLocked(root string, checkpoint func(string) error) err
 		return errors.New("rollback intent changed during replay")
 	}
 	return removeSyncedMetadata(root, sqliteRollbackJournalName)
+}
+
+// Recheck the exact current generation using bounded reads of a pinned
+// regular file. A retry after an interrupted rename must not allocate
+// another full mirror merely to rewrite identical bytes. Directory fsync
+// is still required if the previous rename returned before its sync.
+func sqliteRollbackPublishImage(root, name string, img metadataImage) error {
+	file, err := openArchiveRegular(root, name)
+	if err != nil {
+		return err
+	}
+	current, err := matchSQLiteMirror(file, img.Before, img.After)
+	closeErr := file.Close()
+	if err != nil {
+		return fmt.Errorf("rollback image %s: %w", name, err)
+	}
+	if closeErr != nil {
+		return closeErr
+	}
+	if current {
+		return syncMetadataDirectory(root)
+	}
+	return writeSyncedMetadata(root, name, img.After)
 }

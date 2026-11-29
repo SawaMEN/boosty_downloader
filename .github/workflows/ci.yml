@@ -179,7 +179,7 @@ jobs:
           cd internal/server
           TMPDIR="$scratch" BD_TEST_SQLITE_TMPFS="$scratch" \
             "$RUNNER_TEMP/race/server-race.test" -test.v -test.timeout=4m \
-            -test.run '^(TestSQLiteShadowRestorePhysicalENOSPC|TestArchiveMediaPhysicalENOSPC|TestSQLPrimaryMirrorPhysicalENOSPC)$'
+            -test.run '^(TestSQLiteShadowRestorePhysicalENOSPC|TestArchiveMediaPhysicalENOSPC|TestSQLPrimaryMirrorPhysicalENOSPC|TestSQLiteRollbackPhysicalENOSPC)$'
 
   debian-runtime-smoke:
     needs: binaries

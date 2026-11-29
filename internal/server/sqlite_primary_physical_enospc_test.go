@@ -112,3 +112,82 @@ func TestSQLPrimaryMirrorPhysicalENOSPC(t *testing.T) {
 	}
 	sqlPrimaryAssertImages(t, root, true)
 }
+
+// Exhaust only the isolated CI filesystem after the first mirror rename.
+// The second write must fail on real ENOSPC; the retry may not rewrite
+// the already published first mirror or roll back the latest SQL data.
+func TestSQLiteRollbackPhysicalENOSPC(t *testing.T) {
+	mount := os.Getenv("BD_TEST_SQLITE_TMPFS")
+	if mount == "" {
+		t.Skip("requires a dedicated, size-limited tmpfs")
+	}
+	var fs syscall.Statfs_t
+	if err := syscall.Statfs(mount, &fs); err != nil {
+		t.Fatal(err)
+	}
+	if fs.Type != 0x01021994 || fs.Bsize <= 0 ||
+		fs.Blocks > uint64(64<<20)/uint64(fs.Bsize) ||
+		filepath.Clean(os.TempDir()) != filepath.Clean(mount) {
+		t.Fatal("refusing to fill a filesystem that is not the isolated <=64 MiB tmpfs")
+	}
+	root, full, hash := sqliteRollbackFixture(t)
+	filler := filepath.Join(t.TempDir(), "fill-after-jobs")
+	defer os.Remove(filler)
+	filled := false
+	var published os.FileInfo
+	err := rollbackSQLiteToJSON(root, full, func(phase string) error {
+		if phase != "jobs" {
+			return nil
+		}
+		var err error
+		published, err = os.Stat(filepath.Join(root, "jobs.json"))
+		if err != nil {
+			return err
+		}
+		f, err := os.OpenFile(filler, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+		if err != nil {
+			return err
+		}
+		defer f.Close()
+		chunk := make([]byte, 1<<20)
+		for i := 0; i < 65; i++ {
+			if _, err := f.Write(chunk); errors.Is(err, syscall.ENOSPC) {
+				filled = true
+				return nil
+			} else if err != nil {
+				return err
+			}
+		}
+		return fmt.Errorf("isolated tmpfs did not report ENOSPC")
+	})
+	if !filled || published == nil || !errors.Is(err, syscall.ENOSPC) {
+		t.Fatalf("expected physical rollback ENOSPC: filled=%v err=%v", filled, err)
+	}
+	j, found, err := sqliteRollbackReadJournal(root)
+	if err != nil || !found {
+		t.Fatal("rollback intent lost", err)
+	}
+	if mode, err := readSQLiteBackendSelection(root); err != nil || mode != "sqlite" {
+		t.Fatal("rollback selected JSON before both mirrors committed", mode, err)
+	}
+	for _, target := range []struct {
+		name string
+		want string
+	}{{"jobs.json", j.Jobs.NewHash}, {"imports.json", j.Imports.OldHash}} {
+		got, _, err := backupFileDigest(root, target.name)
+		if err != nil || got != target.want {
+			t.Fatalf("unexpected mirror generation %s: %v", target.name, err)
+		}
+	}
+	if err := os.Remove(filler); err != nil {
+		t.Fatal(err)
+	}
+	if err := RecoverSQLiteRollback(root); err != nil {
+		t.Fatal("rollback recovery after freeing space", err)
+	}
+	after, err := os.Stat(filepath.Join(root, "jobs.json"))
+	if err != nil || !os.SameFile(published, after) {
+		t.Fatal("recovery rewrote published jobs mirror", err)
+	}
+	assertSQLiteRollback(t, root, hash)
+}
