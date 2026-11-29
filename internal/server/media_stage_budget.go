@@ -122,3 +122,23 @@ func chargeIntermediateMediaOutput(ctx context.Context, size int64) error {
 	scope.bytes += size
 	return nil
 }
+
+// Remove only assembled input tracks in the private media stage, after the
+// verified remux no longer needs them. Credit the logical quota after unlink.
+func removeChargedMediaTrack(ctx context.Context, path string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	info, err := os.Lstat(path)
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() {
+		return errors.New("необычный тип временной дорожки")
+	}
+	if err := os.Remove(path); err != nil {
+		return err
+	}
+	releaseStorageBudget(ctx, info.Size())
+	return nil
+}

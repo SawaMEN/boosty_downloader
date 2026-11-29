@@ -88,3 +88,30 @@ func TestMediaStageBudgetRejectsUnchargedFinalOutput(t *testing.T) {
 		t.Fatal("failed publication modified old file or budget")
 	}
 }
+
+func TestRemoveChargedMediaTrackCreditsOnlyRemovedInput(t *testing.T) {
+	root := t.TempDir()
+	ctx := withMediaStageBudget(withStorageBudget(context.Background(), root, "owner", 0, 1))
+	b := ctx.Value(storageBudgetKey{}).(*storageBudget)
+	scope := ctx.Value(mediaStageBudgetKey{}).(*mediaStageBudget)
+	b.initialized, b.used, scope.bytes = true, 20, 10
+	input := filepath.Join(root, "track.mp4")
+	if err := os.WriteFile(input, []byte("123456"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := removeChargedMediaTrack(ctx, input); err != nil {
+		t.Fatal(err)
+	}
+	if b.used != 14 || scope.bytes != 4 {
+		t.Fatalf("incorrect quota: used=%d stage=%d", b.used, scope.bytes)
+	}
+	if err := removeChargedMediaTrack(ctx, input); err == nil || b.used != 14 || scope.bytes != 4 {
+		t.Fatal("missing track was credited again")
+	}
+	if err := os.Mkdir(input, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := removeChargedMediaTrack(ctx, input); err == nil || b.used != 14 || scope.bytes != 4 {
+		t.Fatal("directory was removed or credited as a track")
+	}
+}

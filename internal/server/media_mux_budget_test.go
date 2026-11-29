@@ -93,3 +93,35 @@ func TestBoundedRenditionHonorsTimeout(t *testing.T) {
 		t.Fatalf("rendition timeout lost: %v", err)
 	}
 }
+
+func TestMediaMuxSlotWaitIsCancelableAndDoesNotStartProcess(t *testing.T) {
+	release, err := acquireMediaMuxSlot(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	output := filepath.Join(t.TempDir(), "out.mp4")
+	args := []string{"-c", "printf 123 > \"$1\"", "fixture", output}
+	err = runBoundedMediaMuxFor(context.Background(), "/bin/sh", args, output, 5, 50*time.Millisecond)
+	release()
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("queued mux did not honor its deadline: %v", err)
+	}
+	if _, err := os.Lstat(output); !os.IsNotExist(err) {
+		t.Fatal("queued mux started while the slot was occupied")
+	}
+	if err := runBoundedMediaMuxFor(context.Background(), "/bin/sh", args, output, 5, time.Second); err != nil {
+		t.Fatal("slot was not reusable after queue cancellation", err)
+	}
+}
+
+func TestMediaMuxSlotReleasedAfterProcessFailure(t *testing.T) {
+	dir := t.TempDir()
+	output := filepath.Join(dir, "failed.mp4")
+	if err := runBoundedMediaMuxFor(context.Background(), "/bin/sh", []string{"-c", "exit 1"}, output, 5, time.Second); err == nil {
+		t.Fatal("failed process accepted")
+	}
+	output = filepath.Join(dir, "next.mp4")
+	if err := runBoundedMediaMuxFor(context.Background(), "/bin/sh", []string{"-c", "printf 123 > \"$1\"", "fixture", output}, output, 5, time.Second); err != nil {
+		t.Fatal("failed process retained mux slot", err)
+	}
+}

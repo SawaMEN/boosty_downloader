@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -70,8 +71,29 @@ func TestDASHMultiPeriodRemuxOffline(t *testing.T) {
 	manifest.WriteString("</MPD>")
 	assets[base] = []byte(manifest.String())
 	dest := filepath.Join(dir, "joined.mp4")
-	if size, digest, err := archiveDASH(context.Background(), dashFixture(assets), base, dest); err != nil || size <= 0 || len(digest) != 64 {
+	fetch := dashFixture(assets)
+	checkedCleanup := false
+	checkedFetch := func(ctx context.Context, raw, byteRange, ifRange string) (*http.Response, error) {
+		if raw == "https://cdn.example/p1/init.mp4" {
+			stages, err := filepath.Glob(filepath.Join(dir, ".boosty-dash-periods-*"))
+			if err != nil || len(stages) != 1 {
+				t.Fatalf("expected a private DASH stage: %v %v", stages, err)
+			}
+			if _, err := os.Lstat(filepath.Join(stages[0], "period-000-video.mp4")); !os.IsNotExist(err) {
+				t.Fatal("verified previous period retained its assembled input")
+			}
+			if _, err := os.Stat(filepath.Join(stages[0], "period-000.mp4")); err != nil {
+				t.Fatal("verified previous period was removed", err)
+			}
+			checkedCleanup = true
+		}
+		return fetch(ctx, raw, byteRange, ifRange)
+	}
+	if size, digest, err := archiveDASH(context.Background(), checkedFetch, base, dest); err != nil || size <= 0 || len(digest) != 64 {
 		t.Fatalf("multi-period archive failed: size=%d err=%v", size, err)
+	}
+	if !checkedCleanup {
+		t.Fatal("second period did not check early input cleanup")
 	}
 	old, err := os.ReadFile(dest)
 	if err != nil {

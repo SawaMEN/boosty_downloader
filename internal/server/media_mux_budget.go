@@ -12,6 +12,26 @@ const mediaMuxPollInterval = 100 * time.Millisecond
 
 var errMediaMuxLimit = errors.New("FFmpeg: превышен допустимый размер или резерв диска")
 
+// Remux and rendition encoding share a process-wide slot. Network downloads
+// still use their own workers; never hold the media disk-write gate here.
+var mediaMuxSlot = make(chan struct{}, 1)
+
+func acquireMediaMuxSlot(ctx context.Context) (func(), error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case mediaMuxSlot <- struct{}{}:
+		if err := ctx.Err(); err != nil {
+			<-mediaMuxSlot
+			return nil, err
+		}
+		return func() { <-mediaMuxSlot }, nil
+	}
+}
+
 // The output does not exist yet. Calculate its maximum allowed size from
 // the archive cap, current logical user quota and actual free disk space.
 // This is an upper bound, not a reservation against concurrent workers.
@@ -87,15 +107,22 @@ func runBoundedMediaMux(ctx context.Context, ffmpeg string, args []string, outpu
 // Rendition encoding uses the same output checks as HLS/DASH remuxing,
 // but preserves its existing longer execution timeout.
 func runBoundedMediaMuxFor(ctx context.Context, ffmpeg string, args []string, output string, maximum int64, timeout time.Duration) error {
-	limit, err := mediaMuxOutputLimit(ctx, maximum)
+	// Include the queue wait in the operation deadline and measure the
+	// available quota only after acquiring the slot.
+	muxCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	release, err := acquireMediaMuxSlot(muxCtx)
+	if err != nil {
+		return err
+	}
+	defer release()
+	limit, err := mediaMuxOutputLimit(muxCtx, maximum)
 	if err != nil {
 		return err
 	}
 	if _, err := os.Lstat(output); !os.IsNotExist(err) {
 		return errors.New("FFmpeg: временный выход уже существует или недоступен")
 	}
-	muxCtx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
 	cmd := exec.CommandContext(muxCtx, ffmpeg, args...)
 	// Do not buffer arbitrary subprocess diagnostics in memory or expose
 	// local paths in an archive error. os/exec discards nil stdout/stderr.

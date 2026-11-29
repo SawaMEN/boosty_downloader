@@ -230,11 +230,13 @@ func archiveDASHPeriods(ctx context.Context, fetch mediaFetcher, plans []dashPer
 			return 0, "", err
 		}
 		args := []string{"-nostdin", "-hide_banner", "-loglevel", "error", "-protocol_whitelist", "file,pipe,data", "-i", video}
+		inputs := []string{video}
 		if plan.audio != nil {
 			audio, err := fetchDASHTrack(ctx, fetch, *plan.audio, dir, prefix+"-audio.mp4", &budget)
 			if err != nil {
 				return 0, "", err
 			}
+			inputs = append(inputs, audio)
 			args = append(args, "-protocol_whitelist", "file,pipe,data", "-i", audio, "-map", "0:v:0", "-map", "1:a:0")
 		} else {
 			args = append(args, "-map", "0:v:0", "-map", "0:a:0?")
@@ -266,6 +268,14 @@ func archiveDASHPeriods(ctx context.Context, fetch mediaFetcher, plans []dashPer
 			signature = streams
 		} else if !reflect.DeepEqual(signature, streams) {
 			return 0, "", errors.New("DASH: несовместимые кодеки или параметры периодов")
+		}
+		// The verified period is now the only input needed by concat.
+		// Release assembled input tracks before downloading the next period.
+		// Do not credit the cumulative download limit or the retry cache.
+		for _, input := range inputs {
+			if err := removeChargedMediaTrack(ctx, input); err != nil {
+				return 0, "", err
+			}
 		}
 		fmt.Fprintf(&list, "file '%s'\n", name)
 		duration += plan.duration
