@@ -128,3 +128,60 @@ func TestImportPageIncompleteContinuationDoesNotCommit(t *testing.T) {
 		}
 	}
 }
+
+func TestImportPageKnownPostsBoundedAndScoped(t *testing.T) {
+	now := time.Now().UTC()
+	current := AuthorImport{OwnerID: "owner", Author: "creator"}
+	jobs := make(map[string]*Job)
+	for i := 0; i < 10000; i++ {
+		id := fmt.Sprintf("unrelated-%d", i)
+		jobs[id] = &Job{OwnerID: current.OwnerID, Author: current.Author, PostID: id}
+	}
+	jobs["active"] = &Job{OwnerID: current.OwnerID, Author: current.Author, PostID: "duplicate"}
+	jobs["trash"] = &Job{OwnerID: current.OwnerID, Author: current.Author, PostID: "duplicate", DeletedAt: &now}
+	jobs["known"] = &Job{OwnerID: current.OwnerID, Author: current.Author, PostID: "known"}
+	jobs["other-owner"] = &Job{OwnerID: "other", Author: current.Author, PostID: "foreign", DeletedAt: &now}
+	jobs["other-author"] = &Job{OwnerID: current.OwnerID, Author: "other", PostID: "foreign", DeletedAt: &now}
+	posts := []boosty.FeedPost{
+		{ID: "duplicate", HasAccess: true}, {ID: "known", HasAccess: true},
+		{ID: "foreign", HasAccess: true}, {ID: "new", HasAccess: true},
+		{ID: "locked"}, {ID: "duplicate", HasAccess: true}, {ID: "past-limit", HasAccess: true},
+	}
+	want := map[string]importPostState{
+		"duplicate": importPostTrashed, "known": importPostKnown,
+		"foreign": importPostUnknown, "new": importPostUnknown,
+	}
+	for i := 0; i < 10; i++ {
+		got := importPageKnownPosts(jobs, current, posts, 6)
+		if !reflect.DeepEqual(got, want) {
+			t.Fatalf("page membership changed: %v", got)
+		}
+	}
+	if got := importPageKnownPosts(jobs, current, posts, 0); len(got) != 0 {
+		t.Fatal("exhausted import retained candidates")
+	}
+	if got := importPageKnownPosts(jobs, current, []boosty.FeedPost{{ID: "locked"}}, 1); len(got) != 0 {
+		t.Fatal("inaccessible post retained in index")
+	}
+}
+
+func TestImportPageDuplicateOnlyPreservesJobsFile(t *testing.T) {
+	s, _, v := importBatchFixture(t, false)
+	if err := s.upsert(Job{ID: "existing", OwnerID: v.OwnerID, Author: v.Author, PostID: "old", State: "done"}); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(s.root, "jobs.json")
+	before, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	feed := boosty.FeedResult{HasMore: true, NextOffset: "next", Posts: []boosty.FeedPost{{ID: "old", HasAccess: true}, {ID: "old", HasAccess: true}}}
+	next, ids, err := s.commitImportPage(v, feed, 100, false)
+	if err != nil || len(ids) != 0 || next.Scanned != 2 || next.Skipped != 2 || next.NextOffset != "next" {
+		t.Fatalf("duplicate-only page changed: %+v %v", next, err)
+	}
+	after, err := os.Stat(path)
+	if err != nil || !os.SameFile(before, after) {
+		t.Fatal("duplicate-only page rewrote jobs.json")
+	}
+}

@@ -120,7 +120,7 @@ jobs:
           go-version-file: go.mod
           cache: true
       - name: Storage and catalog benchmarks in one invocation
-        run: go test ./internal/server -run '^$' -bench '^Benchmark(CatalogSelection|ImportPagePersistence|CatalogJSONPage|CatalogJSONPageDeep|CatalogSearch|SQLPrimaryPointProjection|SQLiteMirrorValidation|SQLPrimaryTypedDelta|SQLPrimaryLibraryGuard)$' -benchtime=1x -benchmem -count=1
+        run: go test ./internal/server -run '^$' -bench '^Benchmark(CatalogSelection|ImportPagePersistence|ImportPageDeduplication|CatalogJSONPage|CatalogJSONPageDeep|CatalogSearch|SQLPrimaryPointProjection|SQLiteMirrorValidation|SQLPrimaryTypedDelta|SQLPrimaryLibraryGuard)$' -benchtime=1x -benchmem -count=1
       - name: Password and metadata equality benchmarks
         run: |
           go test ./internal/server -run '^$' -bench '^BenchmarkPasswordDerivation$' -benchtime=3x -benchmem -count=1

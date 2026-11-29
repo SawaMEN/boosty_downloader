@@ -33,14 +33,9 @@ func (s *Storage) commitImportPage(current AuthorImport, feed boosty.FeedResult,
 	if feed.HasMore && (len(feed.Posts) == 0 || feed.NextOffset == "") {
 		return current, nil, errors.New("Boosty не подтвердил продолжение списка постов")
 	}
-	// Index only this author's posts, including trash. No persistent index
-	// can become stale, and no other owner's archive affects deduplication.
-	known := make(map[string]bool)
-	for _, job := range s.jobs {
-		if job.OwnerID == current.OwnerID && job.Author == current.Author {
-			known[job.PostID] = known[job.PostID] || job.DeletedAt != nil
-		}
-	}
+	// Only index accessible IDs on this page. Keep the scan under the
+	// storage lock so trash, concurrent imports and new jobs are consistent.
+	known := importPageKnownPosts(s.jobs, current, feed.Posts, limit-current.Scanned)
 	next := cloneStorageImport(current)
 	created := make([]Job, 0, min(len(feed.Posts), limit))
 	ids := make([]string, 0, cap(created))
@@ -61,8 +56,8 @@ func (s *Storage) commitImportPage(current AuthorImport, feed boosty.FeedResult,
 		if !safeArchivePart(post.ID) || !boosty.ValidBlog(post.ID) {
 			return current, nil, errors.New("недопустимый идентификатор поста")
 		}
-		if trashed, exists := known[post.ID]; exists {
-			if trashed {
+		if state := known[post.ID]; state != importPostUnknown {
+			if state == importPostTrashed {
 				return current, nil, errors.New("архив находится в корзине — сначала восстановите его")
 			}
 			next.Skipped++
@@ -80,7 +75,7 @@ func (s *Storage) commitImportPage(current AuthorImport, feed boosty.FeedResult,
 			return current, nil, errors.New("идентификатор архива уже существует")
 		}
 		batchIDs[id] = true
-		known[post.ID] = false
+		known[post.ID] = importPostKnown
 		created = append(created, Job{
 			ID: id, OwnerID: next.OwnerID, Author: next.Author, PostID: post.ID,
 			URL: boosty.PostURLFor(next.Author, post.ID), Title: post.Title,
@@ -110,4 +105,43 @@ func (s *Storage) commitImportPage(current AuthorImport, feed boosty.FeedResult,
 		return current, nil, err
 	}
 	return next, ids, nil
+}
+
+type importPostState uint8
+
+const (
+	importPostUnknown importPostState = iota
+	importPostKnown
+	importPostTrashed
+)
+
+// At most one entry per accessible ID in the remaining page prefix, not
+// per archive. Trash wins over active duplicates even in damaged legacy
+// inventories. Nothing is cached across pages or metadata generations.
+func importPageKnownPosts(jobs map[string]*Job, current AuthorImport, posts []boosty.FeedPost, remaining int) map[string]importPostState {
+	count := min(len(posts), max(0, remaining))
+	known := make(map[string]importPostState, count)
+	for _, post := range posts[:count] {
+		if post.HasAccess {
+			known[post.ID] = importPostUnknown
+		}
+	}
+	if len(known) == 0 {
+		return known
+	}
+	for _, job := range jobs {
+		if job.OwnerID != current.OwnerID || job.Author != current.Author {
+			continue
+		}
+		state, wanted := known[job.PostID]
+		if !wanted || state == importPostTrashed {
+			continue
+		}
+		if job.DeletedAt != nil {
+			known[job.PostID] = importPostTrashed
+		} else {
+			known[job.PostID] = importPostKnown
+		}
+	}
+	return known
 }

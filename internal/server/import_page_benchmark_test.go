@@ -78,3 +78,49 @@ func BenchmarkImportPagePersistence(b *testing.B) {
 		}
 	}
 }
+
+// Isolate deduplication allocations from durable checkpoint serialization.
+func BenchmarkImportPageDeduplication(b *testing.B) {
+	current := AuthorImport{OwnerID: "owner", Author: "creator"}
+	jobs := make(map[string]*Job, 100000)
+	for i := 0; i < 100000; i++ {
+		id := fmt.Sprintf("post-%d", i)
+		jobs[id] = &Job{ID: id, OwnerID: current.OwnerID, Author: current.Author, PostID: id}
+	}
+	posts := make([]boosty.FeedPost, 20)
+	for i := range posts {
+		posts[i] = boosty.FeedPost{ID: fmt.Sprintf("post-%d", 99990+i), HasAccess: true}
+	}
+	for _, mode := range []string{"full-author", "page-only"} {
+		b.Run(mode, func(b *testing.B) {
+			b.ReportAllocs()
+			b.ResetTimer()
+			for i := 0; i < b.N; i++ {
+				matches := 0
+				if mode == "full-author" {
+					known := make(map[string]bool)
+					for _, job := range jobs {
+						if job.OwnerID == current.OwnerID && job.Author == current.Author {
+							known[job.PostID] = known[job.PostID] || job.DeletedAt != nil
+						}
+					}
+					for _, post := range posts {
+						if _, ok := known[post.ID]; ok {
+							matches++
+						}
+					}
+				} else {
+					known := importPageKnownPosts(jobs, current, posts, len(posts))
+					for _, post := range posts {
+						if known[post.ID] != importPostUnknown {
+							matches++
+						}
+					}
+				}
+				if matches != 10 {
+					b.Fatal("incorrect deduplication")
+				}
+			}
+		})
+	}
+}
