@@ -2,7 +2,7 @@ package server
 
 import (
 	"math"
-	"reflect"
+	"slices"
 	"time"
 )
 
@@ -35,16 +35,62 @@ func sqliteMetadataSafeImport(i AuthorImport) bool {
 
 // A successful proof is sufficient, never necessary. All other cases
 // fall back to the original JSON semantics (including omitempty and
-// equivalent encodings). DeepEqual includes every field, and the schema
-// audit ensures the validation above covers every fallible JSON field.
+// equivalent encodings). The schema and per-field mutation tests guard
+// the typed comparator and the validation of fallible JSON fields.
+func sqliteEqualPointer[T comparable](a, b *T) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return *a == *b
+}
+
+func sqliteMetadataEqualJob(a, b *Job) bool {
+	// Compare every field, including reference contents. Time equality
+	// is deliberately stricter than JSON equality; fallback handles offsets
+	// and monotonic clock differences. Preserve nil versus empty slices.
+	return a.ID == b.ID && a.URL == b.URL && a.Author == b.Author &&
+		a.PostID == b.PostID && a.Title == b.Title && a.State == b.State &&
+		a.Error == b.Error && a.CreatedAt == b.CreatedAt && a.UpdatedAt == b.UpdatedAt &&
+		a.ArchiveUpdatedAt == b.ArchiveUpdatedAt &&
+		a.IncludeComments == b.IncludeComments && a.IncludeFiles == b.IncludeFiles &&
+		a.IncludeVideos == b.IncludeVideos && a.IncludeAudio == b.IncludeAudio &&
+		a.AutoSync == b.AutoSync && a.DoneFiles == b.DoneFiles && a.TotalFiles == b.TotalFiles &&
+		a.CommentsPartial == b.CommentsPartial && a.OwnerID == b.OwnerID &&
+		a.SharedForAll == b.SharedForAll &&
+		(a.SharedWith == nil) == (b.SharedWith == nil) && slices.Equal(a.SharedWith, b.SharedWith) &&
+		sqliteEqualPointer(a.DeletedAt, b.DeletedAt) &&
+		sqliteEqualPointer(a.Subscription, b.Subscription) &&
+		sqliteEqualPointer(a.RequiredTier, b.RequiredTier) &&
+		sqliteMetadataSafeJob(*a)
+}
+
+func sqliteMetadataEqualImport(a, b *AuthorImport) bool {
+	if !sqliteEqualPointer(a.Subscription, b.Subscription) {
+		return false
+	}
+	left, right := *a, *b
+	left.Subscription, right.Subscription = nil, nil
+	return left == right && sqliteMetadataSafeImport(*a)
+}
+
+// The hot streaming SQL guard already has typed records. Avoid boxing
+// both large values into interface{} on the ordinary equal path.
+func sqliteShadowEqualJob(a, b *Job) bool {
+	return sqliteMetadataEqualJob(a, b) || sqliteShadowEqual(*a, *b)
+}
+
+func sqliteShadowEqualImport(a, b *AuthorImport) bool {
+	return sqliteMetadataEqualImport(a, b) || sqliteShadowEqual(*a, *b)
+}
+
 func sqliteMetadataEqualValidated(a, b any) bool {
 	switch left := a.(type) {
 	case Job:
 		right, ok := b.(Job)
-		return ok && reflect.DeepEqual(left, right) && sqliteMetadataSafeJob(left)
+		return ok && sqliteMetadataEqualJob(&left, &right)
 	case AuthorImport:
 		right, ok := b.(AuthorImport)
-		return ok && reflect.DeepEqual(left, right) && sqliteMetadataSafeImport(left)
+		return ok && sqliteMetadataEqualImport(&left, &right)
 	default:
 		return false
 	}

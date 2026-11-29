@@ -49,13 +49,13 @@ func (s *Storage) sqlitePrimaryReadSnapshotLocked() (map[string]Job, map[string]
 	}
 	for id, sqlJob := range jobs {
 		current := s.jobs[id]
-		if current == nil || !sqliteShadowEqual(*current, sqlJob) {
+		if current == nil || !sqliteShadowEqualJob(current, &sqlJob) {
 			return nil, nil, s.sqlitePrimaryQuarantineLocked(fmt.Errorf("SQL-primary archive generation differs: %s", id))
 		}
 	}
 	for id, sqlImport := range imports {
 		current := s.imports[id]
-		if current == nil || !sqliteShadowEqual(*current, sqlImport) {
+		if current == nil || !sqliteShadowEqualImport(current, &sqlImport) {
 			return nil, nil, s.sqlitePrimaryQuarantineLocked(fmt.Errorf("SQL-primary author import generation differs: %s", id))
 		}
 	}
@@ -100,7 +100,7 @@ func (s *Storage) sqlitePrimaryGuardMutationLocked() error {
 	jobCount, importCount := 0, 0
 	if err := sqliteShadowVisitJobs(ctx, tx, func(id string, job Job) error {
 		current := s.jobs[id]
-		if current == nil || !sqliteShadowEqual(*current, job) {
+		if current == nil || !sqliteShadowEqualJob(current, &job) {
 			return fmt.Errorf("SQL-primary archive generation differs: %s", id)
 		}
 		jobCount++
@@ -110,7 +110,7 @@ func (s *Storage) sqlitePrimaryGuardMutationLocked() error {
 	}
 	if err := sqliteShadowVisitImports(ctx, tx, func(id string, imp AuthorImport) error {
 		current := s.imports[id]
-		if current == nil || !sqliteShadowEqual(*current, imp) {
+		if current == nil || !sqliteShadowEqualImport(current, &imp) {
 			return fmt.Errorf("SQL-primary import generation differs: %s", id)
 		}
 		importCount++

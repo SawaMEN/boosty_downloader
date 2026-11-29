@@ -69,13 +69,15 @@ func BenchmarkSQLiteMetadataEquality(b *testing.B) {
 		Title: "Archived media", State: "done", CreatedAt: now, UpdatedAt: now,
 		SharedWith: []string{"member"}, RequiredTier: &boosty.PostRequirement{TierPrice: 10}}
 	right := cloneStorageJob(left)
-	for _, mode := range []string{"legacy", "fast-path"} {
+	for _, mode := range []string{"legacy", "fast-path", "typed"} {
 		b.Run(fmt.Sprintf("equal-job/%s", mode), func(b *testing.B) {
 			b.ReportAllocs()
 			for i := 0; i < b.N; i++ {
 				var ok bool
 				if mode == "legacy" {
 					ok = legacySQLiteMetadataEqual(left, right)
+				} else if mode == "typed" {
+					ok = sqliteShadowEqualJob(&left, &right)
 				} else {
 					ok = sqliteShadowEqual(left, right)
 				}
@@ -183,5 +185,80 @@ func TestSQLiteMetadataValidatedFallback(t *testing.T) {
 	empty := Job{SharedWith: []string{}}
 	if sqliteMetadataEqualValidated(zero, empty) || !sqliteShadowEqual(zero, empty) {
 		t.Fatal("omitempty equivalence did not use legacy fallback")
+	}
+}
+
+// A field added to Job must be compared by the typed proof. This also
+// checks that pointer fields are compared by value rather than address.
+func TestSQLiteTypedEqualityComparesEveryField(t *testing.T) {
+	for _, mode := range []string{"job", "import"} {
+		var record any = &Job{}
+		if mode == "import" {
+			record = &AuthorImport{}
+		}
+		typ := reflect.TypeOf(record).Elem()
+		for i := 0; i < typ.NumField(); i++ {
+			t.Run(mode+"/"+typ.Field(i).Name, func(t *testing.T) {
+				left := reflect.New(typ)
+				right := reflect.New(typ)
+				field := right.Elem().Field(i)
+				switch {
+				case field.Type() == reflect.TypeOf(time.Time{}):
+					field.Set(reflect.ValueOf(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)))
+				case field.Kind() == reflect.String:
+					field.SetString("changed")
+				case field.Kind() == reflect.Bool:
+					field.SetBool(true)
+				case field.Kind() == reflect.Int || field.Kind() == reflect.Int64:
+					field.SetInt(1)
+				case field.Kind() == reflect.Slice && field.Type() == reflect.TypeOf([]string(nil)):
+					field.Set(reflect.ValueOf([]string{"member"}))
+				case field.Kind() == reflect.Pointer:
+					field.Set(reflect.New(field.Type().Elem()))
+				default:
+					t.Fatalf("new field type needs comparator audit: %s", field.Type())
+				}
+				var equal bool
+				if mode == "job" {
+					equal = sqliteMetadataEqualJob(left.Interface().(*Job), right.Interface().(*Job))
+				} else {
+					equal = sqliteMetadataEqualImport(left.Interface().(*AuthorImport), right.Interface().(*AuthorImport))
+				}
+				if equal {
+					t.Fatal("typed proof ignored a changed field")
+				}
+			})
+		}
+	}
+	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	left := Job{SharedWith: []string{"member"}, DeletedAt: &now,
+		Subscription: &CapturedSubscription{ObservedAt: now},
+		RequiredTier: &boosty.PostRequirement{TierPrice: 10}}
+	right := cloneStorageJob(left)
+	if !sqliteMetadataEqualJob(&left, &right) || !sqliteShadowEqualJob(&left, &right) {
+		t.Fatal("equal detached references missed typed proof")
+	}
+	right.SharedWith[0] = "changed"
+	if sqliteShadowEqualJob(&left, &right) {
+		t.Fatal("grant mutation accepted")
+	}
+	empty := Job{SharedWith: []string{}}
+	zero := Job{}
+	if sqliteMetadataEqualJob(&empty, &zero) || !sqliteShadowEqualJob(&empty, &zero) {
+		t.Fatal("JSON omitempty fallback changed")
+	}
+}
+
+func TestSQLiteTypedEqualityEqualJobDoesNotAllocate(t *testing.T) {
+	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	left := Job{CreatedAt: now, UpdatedAt: now, SharedWith: []string{"member"},
+		RequiredTier: &boosty.PostRequirement{TierPrice: 10}}
+	right := cloneStorageJob(left)
+	if n := testing.AllocsPerRun(100, func() {
+		if !sqliteShadowEqualJob(&left, &right) {
+			panic("equal job rejected")
+		}
+	}); n != 0 {
+		t.Fatalf("typed equality allocated %v objects", n)
 	}
 }
