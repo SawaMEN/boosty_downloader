@@ -690,7 +690,7 @@ func (a *App) libraryFile(w http.ResponseWriter, r *http.Request) {
 	}
 	// Serve the already opened regular inode; never follow a newly inserted
 	// symlink between metadata validation and file streaming.
-	serveArchiveRegular(w, r, base, file)
+	serveArchiveRegular(a.archiveTransfer(w, r, j), r, base, file)
 }
 func (a *App) preview(w http.ResponseWriter, r *http.Request) { a.postDetails(w, r) }
 func (a *App) stream(w http.ResponseWriter, r *http.Request) {

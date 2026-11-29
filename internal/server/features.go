@@ -264,7 +264,8 @@ func (a *App) zipJob(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/zip")
 	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", j.Author+"-"+j.PostID+".zip"))
 	w.Header().Set("Cache-Control", "no-store")
-	writer := zip.NewWriter(w)
+	transfer := a.archiveTransfer(w, r, j)
+	writer := zip.NewWriter(transfer)
 	for _, name := range files {
 		if r.Context().Err() != nil {
 			return
@@ -329,7 +330,9 @@ func (a *App) zipJob(w http.ResponseWriter, r *http.Request) {
 	}
 	// Do not write the ZIP central directory after a mid-stream error: an
 	// incomplete download must not appear to be a valid portable archive.
-	_ = writer.Close()
+	if transfer.permitted() {
+		_ = writer.Close()
+	}
 }
 
 func (a *App) jobManifest(w http.ResponseWriter, r *http.Request) {

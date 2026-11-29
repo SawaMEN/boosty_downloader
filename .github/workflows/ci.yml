@@ -275,6 +275,10 @@ jobs:
           sudo bdy doctor
           sudo systemctl is-active --quiet boosty-downloader-update.path
           sudo test -f /var/lib/boosty-downloader/update-web-ready
+          # Isolate manual destructive smoke checks from automatic scheduling.
+          # The rollback smoke still explicitly verifies lock contention.
+          sudo systemctl stop boosty-downloader-update.timer boosty-downloader-update.path
+          sudo flock -w 130 /run/lock/boosty-downloader-maintenance.lock true
           if [ "$MODE" = native ]; then
             command -v boosty-dbcheck
             boosty-dbcheck --help >/dev/null 2>&1

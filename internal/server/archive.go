@@ -387,6 +387,7 @@ func (a *App) runJob(id string) {
 		fmt.Fprintf(os.Stderr, "cannot persist archive completion: %v\n", err)
 	}
 }
+
 // Only a committed directory transaction may mark a job done or partial.
 func finishUnpublishedArchiveAttempt(job *Job, err error, stopping bool) {
 	job.CommentsPartial = false

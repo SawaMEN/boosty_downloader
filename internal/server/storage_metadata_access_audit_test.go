@@ -16,6 +16,7 @@ import (
 // New access sites require review before any generation-cache fast path.
 func TestStorageMetadataDirectAccessInventory(t *testing.T) {
 	expected := []string{
+		"archive_transfer.go:archiveTransferJob",
 		"archive_update_transaction.go:archiveUpdatePrepare",
 		"archive_update_transaction.go:publishArchiveUpdate",
 		"catalog_json_page.go:catalogJSONPage",
