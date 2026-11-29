@@ -98,6 +98,7 @@ async function loadAdminPanel(){
     $('adminTrashRetentionDays').value=String(trash.retentionDays??30);
     loadAdminTrash();
     const updates = p.updates || {};
+    $('adminUpdateChannel').value = updates.channel==='stable' ? 'stable' : 'dev';
     const interval = $('adminUpdateInterval');
     interval.querySelector('[data-saved-interval]')?.remove();
     const seconds = String(updates.checkSeconds ?? Math.min(updates.checkHours ?? 24, 24) * 3600);
@@ -173,7 +174,7 @@ async function savePolicy(){
     video:{enabled:$('adminVideoEnabled').checked,automatic:$('adminVideoAutomatic').checked,backend:$('adminVideoBackend').value,
       codec:$('adminVideoCodec').value,quality:Number($('adminVideoQuality').value),maxHeight:Number($('adminVideoHeight').value),
       fallbackCpu:$('adminVideoFallback').checked,onlySmaller:$('adminVideoOnlySmaller').checked},
-    updates:{channel:'dev',checkSeconds:Number($('adminUpdateInterval').value),autoApply:$('adminAutoApplyUpdates').checked},
+    updates:{channel:$('adminUpdateChannel').value,channelVersion:1,checkSeconds:Number($('adminUpdateInterval').value),autoApply:$('adminAutoApplyUpdates').checked},
     trash:{autoPurge:$('adminTrashAutoPurge').checked,retentionDays:Number($('adminTrashRetentionDays').value)}};
   try{
     currentPolicy=await api('/api/admin/policy',{method:'PUT',body:data});
@@ -420,14 +421,15 @@ function loadAdminUpdates() {
   clearTimeout(updatePollTimer);
   updateStatusRequest = (async () => {
     try {
-      const {status: current, webActions, pendingRunId} = await api('/api/admin/updates', {signal: AbortSignal.timeout(10000)});
+      const {status: current, policy: updatePolicy, webActions, pendingRunId} = await api('/api/admin/updates', {signal: AbortSignal.timeout(10000)});
       const running = ['checking', 'applying', 'rolling_back'].includes(current.state);
       const queued = pendingRunId && pendingRunId !== current.runId;
       const active = Boolean(pendingRunId) || running;
       if (active && !updatePollUntil) updatePollUntil = Date.now() + 46 * 60 * 1000;
       if (!active) updatePollUntil = 0;
       const expired = active && Date.now() >= updatePollUntil;
-      const available = Boolean(current.latest && current.latest !== current.installed &&
+      const sameChannel = !updatePolicy?.channel || current.channel===updatePolicy.channel;
+      const available = Boolean(sameChannel && current.latest && current.latest !== current.installed &&
         !['not_checked', 'updated', 'up_to_date'].includes(current.state));
       const canAct = webActions && !active && !updateCommandPending;
 
@@ -441,7 +443,9 @@ function loadAdminUpdates() {
       for (const id of Object.values(updateButtons)) $(id).disabled = !canAct;
 
       showUpdateVersion('updateInstalled', current.installed);
-      showUpdateVersion('updateLatest', current.latest);
+      showUpdateVersion('updateLatest', sameChannel ? current.latest : '');
+      $('updateChannelLink').href = updatePolicy?.channel==='stable' ? 'https://github.com/SawaMEN/boosty_downloader/releases/latest' : 'https://github.com/SawaMEN/boosty_downloader/releases/tag/dev';
+      $('updateChannelLink').firstChild.textContent = updatePolicy?.channel==='stable' ? 'Выпуски Stable ' : 'Выпуски Dev ';
       const checked = $('updateChecked');
       checked.dateTime = current.checkedAt || '';
       const checkedAt = new Date(checked.dateTime);
@@ -454,7 +458,8 @@ function loadAdminUpdates() {
         const [label, tone] = updateStates[current.state] || ['Неизвестный статус', ''];
         let detail = current.detail || '';
         if (!webActions) detail = 'Кнопки станут доступны после запуска обновлённой службы на сервере.';
-        else if (['not_checked', 'up_to_date', 'available'].includes(current.state)) detail = '';
+        else if (!sameChannel) detail = 'Канал изменён. Выполните новую проверку.';
+        else if (['not_checked', 'up_to_date'].includes(current.state)) detail = '';
         renderUpdateStatus(label, tone, detail, active);
       }
     } catch (error) {

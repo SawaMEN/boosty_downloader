@@ -15,10 +15,11 @@ import (
 // The host updater verifies and applies releases. The web panel can only
 // queue predefined operations.
 type AutoUpdatePolicy struct {
-	Channel      string `json:"channel"`
-	CheckSeconds int    `json:"checkSeconds"`
-	CheckHours   int    `json:"checkHours"` // Compatibility with older host updaters and API clients.
-	AutoApply    bool   `json:"autoApply"`
+	Channel        string `json:"channel"`
+	ChannelVersion int    `json:"channelVersion,omitempty"`
+	CheckSeconds   int    `json:"checkSeconds"`
+	CheckHours     int    `json:"checkHours"` // Compatibility with older host updaters and API clients.
+	AutoApply      bool   `json:"autoApply"`
 }
 
 func defaultAutoUpdatePolicy() AutoUpdatePolicy {
@@ -27,7 +28,10 @@ func defaultAutoUpdatePolicy() AutoUpdatePolicy {
 
 func validateAutoUpdatePolicy(p AutoUpdatePolicy) error {
 	if p.Channel != "stable" && p.Channel != "dev" {
-		return errors.New("канал обновлений: dev (stable поддерживается для старых настроек)")
+		return errors.New("канал обновлений: stable или dev")
+	}
+	if p.ChannelVersion != 0 && p.ChannelVersion != 1 {
+		return errors.New("неподдерживаемая версия настройки канала")
 	}
 	if p.CheckSeconds == 0 && p.CheckHours >= 1 && p.CheckHours <= 168 {
 		return nil
@@ -46,6 +50,15 @@ func (p AutoUpdatePolicy) withCheckSeconds() AutoUpdatePolicy {
 		}
 	}
 	p.CheckHours = (p.CheckSeconds + 3599) / 3600
+	return p
+}
+
+// Legacy stable was ignored by the host. Preserve its previous effective
+// dev channel until the administrator explicitly saves the new selector.
+func (p AutoUpdatePolicy) effectiveChannel() AutoUpdatePolicy {
+	if p.ChannelVersion != 1 || p.Channel != "stable" {
+		p.Channel = "dev"
+	}
 	return p
 }
 

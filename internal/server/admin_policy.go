@@ -206,7 +206,7 @@ func (a *Accounts) policy() AdminPolicy {
 	}
 	updates := defaultAutoUpdatePolicy()
 	if a.data.AutoUpdatePolicy != nil {
-		updates = a.data.AutoUpdatePolicy.withCheckSeconds()
+		updates = a.data.AutoUpdatePolicy.withCheckSeconds().effectiveChannel()
 	}
 	trash := defaultTrashPolicy()
 	if a.data.TrashPolicy != nil {

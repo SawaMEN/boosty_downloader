@@ -72,6 +72,7 @@ esac
 for arg; do
     case "$arg" in
       */healthz) ! grep -qx broken "$FIXTURE/server"; exit $? ;;
+      https://api.github.com/*/releases/latest) asset=stable.json ;;
       https://github.com/*) asset="${arg##*/}" ;;
     esac
 done
@@ -104,6 +105,56 @@ cp "$FIXTURE/release/$asset" "${@: -1}"
         self.assertEqual(result.returncode, code, result.stdout + result.stderr)
         self.assertEqual(self.archived.read_bytes(), b"retained user media")
         return json.loads((self.data / "update-status.json").read_text())
+
+    def stable_policy(self, explicit=True):
+        (self.data / "accounts.json").write_text(json.dumps({
+            "autoUpdatePolicy": {"channel": "stable", "channelVersion": int(explicit),
+                                 "checkSeconds": 30, "autoApply": True},
+        }))
+
+    def stable_release(self, version, character="b", payload=b"stable\n", **changes):
+        self.publish(character, payload)
+        meta = {"tag_name": version, "draft": False, "prerelease": False}
+        meta.update(changes)
+        (self.release / "stable.json").write_text(json.dumps(meta))
+
+    def test_stable_explicit_switch_and_rollback_hold(self):
+        self.stable_policy()
+        self.stable_release("v1.0.0")
+        result = self.run_updater()
+        self.assertEqual((result["channel"], result["state"], result["latest"]),
+                         ("stable", "available", "v1.0.0"))
+        self.assertEqual(self.server.read_text(), "original\n")
+        self.assertEqual(self.run_updater("--apply")["installed"], "v1.0.0")
+        self.assertEqual(self.run_updater("--rollback")["installed"], self.initial)
+        self.assertEqual(self.run_updater()["state"], "held")
+
+    def test_stable_upgrade_and_no_automatic_downgrade(self):
+        self.stable_policy()
+        (self.etc / "installed-release").write_text("v1.9.0\n")
+        self.stable_release("v1.10.0")
+        self.assertEqual(self.run_updater()["installed"], "v1.10.0")
+        self.stable_release("v1.2.0", "c", b"old\n")
+        self.assertEqual(self.run_updater()["state"], "available")
+        self.assertEqual(self.server.read_bytes(), b"stable\n")
+        self.assertEqual(self.run_updater("--apply")["installed"], "v1.2.0")
+
+    def test_stable_unavailable_and_prerelease_never_fall_back(self):
+        self.stable_policy()
+        self.publish("b", b"dev\n")
+        self.assertEqual(self.run_updater()["state"], "unavailable")
+        self.stable_release("v1.0.0", prerelease=True)
+        self.assertEqual(self.run_updater("--apply")["state"], "unavailable")
+        self.assertEqual(self.server.read_text(), "original\n")
+
+    def test_legacy_stable_stays_dev_and_stable_to_dev_is_manual(self):
+        self.stable_policy(explicit=False)
+        release = self.publish("b", b"dev\n")
+        self.assertEqual(self.run_updater()["installed"], release)
+        (self.etc / "installed-release").write_text("v1.0.0\n")
+        self.publish("c", b"next\n")
+        self.assertEqual(self.run_updater()["state"], "available")
+        self.assertEqual(self.server.read_bytes(), b"dev\n")
 
     def test_unified_release_with_legacy_checksum_alias(self):
         release = self.publish("b", b"unified\n", legacy_alias=True)

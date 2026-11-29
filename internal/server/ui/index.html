@@ -177,7 +177,7 @@
                       <span class="update-symbol" aria-hidden="true"><span class="glyph download"></span></span>
                       <div class="update-heading-text">
                         <h3 id="updatesTitle" tabindex="-1">Обновления панели</h3>
-                        <a class="update-channel" href="https://github.com/SawaMEN/boosty_downloader/releases/tag/dev" target="_blank" rel="noopener noreferrer">Выпуски Dev <span class="glyph external" aria-hidden="true"></span></a>
+                        <a id="updateChannelLink" class="update-channel" href="https://github.com/SawaMEN/boosty_downloader/releases/tag/dev" target="_blank" rel="noopener noreferrer">Выпуски Dev <span class="glyph external" aria-hidden="true"></span></a>
                       </div>
                     </header>
                     <dl class="update-versions">
@@ -199,6 +199,13 @@
                   <details class="update-schedule" id="updateSchedule">
                     <summary><span>Расписание и автоустановка</span><small id="updateScheduleSummary"></small></summary>
                     <div class="policy-controls">
+                      <label>Канал обновлений
+                        <select id="adminUpdateChannel">
+                          <option value="dev">Dev — предварительные сборки</option>
+                          <option value="stable">Stable — стабильные выпуски</option>
+                        </select>
+                        <small>Смена канала требует ручной установки; если Stable недоступен, Dev не устанавливается.</small>
+                      </label>
                       <label>Проверять обновления
                         <select id="adminUpdateInterval">
                           <option value="30">Раз в 30 секунд</option>

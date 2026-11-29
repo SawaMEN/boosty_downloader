@@ -222,3 +222,18 @@ func TestAdminQueuesOneHostUpdateAtATime(t *testing.T) {
 		t.Fatalf("queued operation not visible: %s", result)
 	}
 }
+
+func TestExplicitUpdateChannelCompatibility(t *testing.T) {
+	for _, item := range []struct {
+		policy AutoUpdatePolicy
+		want   string
+	}{
+		{AutoUpdatePolicy{Channel: "stable"}, "dev"},
+		{AutoUpdatePolicy{Channel: "stable", ChannelVersion: 1}, "stable"},
+		{AutoUpdatePolicy{Channel: "dev", ChannelVersion: 1}, "dev"},
+	} {
+		if got := item.policy.effectiveChannel().Channel; got != item.want {
+			t.Fatalf("effective channel = %q, want %q", got, item.want)
+		}
+	}
+}

@@ -46,6 +46,7 @@ Boosty Downloader — установка из публичного GitHub.
 BD_BUILD_FROM_SOURCE=1  — собрать native локально (без скачивания релиза)
 BD_NATIVE_BINARY + BD_NATIVE_SHA256 — собственный проверяемый бинарник
 BD_SOURCE_REF=main       — ветка или тег для скачивания исходников
+BD_RELEASE_TAG=dev|vX.Y.Z — выбрать dev или конкретную стабильную версию
 BD_VIDEO_ACCEL=none|amd|intel|nvidia — аппаратное ускорение (опционально)
 BD_NONINTERACTIVE=1 — не задавать вопросов, требуется BD_PUBLIC_HOST для новой установки.
 Без терминала: native, HTTPS 8443, самоподписанный сертификат по умолчанию.
@@ -119,12 +120,27 @@ require_command sha256sum coreutils
 require_command git git
 step 2 'Получение исходников и выбор режима'
 
+# Preserve a stable installation on ordinary reinstall. Explicit dev or
+# a source/custom build remains an operator decision.
+installed_tag="$(cat "$ETC/installed-release" 2>/dev/null || true)"
+if [[ -z "${BD_RELEASE_TAG:-}" && "${BD_BUILD_FROM_SOURCE:-0}" != 1 && -z "${BD_NATIVE_BINARY:-}" &&
+      "$installed_tag" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+  BD_RELEASE_TAG="$installed_tag"
+fi
+selected_tag="${BD_RELEASE_TAG:-dev}"
+[[ "$selected_tag" == dev || "$selected_tag" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || die 'Недопустимый BD_RELEASE_TAG'
+if [[ "$selected_tag" != dev ]]; then
+  [[ "${BD_BUILD_FROM_SOURCE:-0}" != 1 && -z "${BD_NATIVE_BINARY:-}" &&
+      -z "${BD_SOURCE_SHA:-}" && "${BD_SOURCE_REF:-$selected_tag}" == "$selected_tag" ]] ||
+    die 'Стабильный тег нельзя сочетать с произвольным исходным коммитом или бинарником'
+fi
 # Never accidentally install a stale checkout when the installer came via stdin.
-if ((STREAMED == 0)) && [[ -f "$ORIGIN/go.mod" && -f "$ORIGIN/deploy/docker/compose.yaml" ]]; then
+if [[ "$selected_tag" == dev ]] && ((STREAMED == 0)) && [[ -f "$ORIGIN/go.mod" && -f "$ORIGIN/deploy/docker/compose.yaml" ]]; then
   ROOT="$ORIGIN"
 else
   require_command git git
   ref="${BD_SOURCE_REF:-main}"
+  if [[ "$selected_tag" != dev ]]; then ref="$selected_tag"; fi
   [[ "$ref" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ && "$ref" != *..* ]] ||
     die 'Недопустимый BD_SOURCE_REF'
   say "Загрузка исходников публичного репозитория ($ref)..."
@@ -143,6 +159,16 @@ else
 fi
 [[ -f "$ROOT/go.mod" && -f "$ROOT/deploy/systemd/boosty-downloader.service" ]] ||
   die 'Отсутствуют файлы проекта'
+
+if [[ "$selected_tag" != dev ]]; then
+  curl -fLsS --retry 2 --connect-timeout 12 --max-time 70 \
+    "https://github.com/SawaMEN/boosty_downloader/releases/download/$selected_tag/SHA256SUMS" -o "$WORK/stable-sums" ||
+    die 'Стабильный релиз недоступен; переход на dev запрещён'
+  stable_sha="$(awk '$1=="#" && $2=="commit" {print $3}' "$WORK/stable-sums")"
+  [[ "$stable_sha" =~ ^[a-f0-9]{40}$ && "$(git -C "$ROOT" rev-parse HEAD)" == "$stable_sha" ]] ||
+    die 'Исходники стабильного тега не совпадают с проверенным манифестом'
+  RELEASE_ID="$selected_tag"
+fi
 
 oldmode="$(cat "$ETC/mode" 2>/dev/null || echo none)"
 if [[ -z "$MODE" ]]; then
@@ -384,17 +410,19 @@ release_binary() {
     [[ "$actual" == "${BD_NATIVE_SHA256,,}" ]] || die 'SHA-256 собственного бинарника не совпадает'
     return 0
   fi
-  tag="${BD_RELEASE_TAG:-dev}"
-  [[ "$tag" == dev ]] || die "BD_RELEASE_TAG: поддерживается только dev"
-  url="https://github.com/SawaMEN/boosty_downloader/releases/download/dev"
+  tag="$selected_tag"
+  url="https://github.com/SawaMEN/boosty_downloader/releases/download/$tag"
   if ! curl -fLsS --retry 2 --connect-timeout 12 --max-time 70 \
     "$url/SHA256SUMS" -o "$WORK/SHA256SUMS"; then
-    [[ -z "${BD_RELEASE_TAG:-}" ]] || die "Релиз dev недоступен"
+    [[ -z "${BD_RELEASE_TAG:-}" ]] || die "Выбранный релиз недоступен"
     return 1
   fi
   local build_sha
   build_sha="$(awk '$1=="#" && $2=="commit" {print $3}' "$WORK/SHA256SUMS")"
-  [[ "$build_sha" =~ ^[a-f0-9]{40}$ ]] || die "Некорректный идентификатор dev-сборки"
+  [[ "$build_sha" =~ ^[a-f0-9]{40}$ ]] || die "Некорректный идентификатор сборки"
+  if [[ "$tag" != dev ]]; then
+    [[ "$build_sha" == "$stable_sha" ]] || die 'Манифест стабильного релиза изменился'
+  fi
   curl -fLsS --retry 2 --connect-timeout 12 --max-time 90 \
     "$url/$name" -o "$WORK/$name" || die 'Не удалось скачать бинарник релиза'
   expected="$(awk -v f="$name" '$2==f {print $1}' "$WORK/SHA256SUMS")"
@@ -402,7 +430,7 @@ release_binary() {
   [[ "$expected" =~ ^[a-f0-9]{64}$ && "$actual" == "$expected" ]] ||
     die 'Контрольная сумма релиза не совпала! Отмена установки.'
   install -m 0755 "$WORK/$name" "$WORK/boosty-downloader"
-  RELEASE_ID="dev-$build_sha"
+  if [[ "$tag" == dev ]]; then RELEASE_ID="dev-$build_sha"; else RELEASE_ID="$tag"; fi
 }
 
 go_binary() {
@@ -632,7 +660,7 @@ if [[ -s "$ETC/installed-release" ]]; then
     chmod 0640 "$ETC/installed-release.prev"
   fi
 fi
-if [[ "$MODE" == native && -n "$RELEASE_ID" ]]; then
+if [[ -n "$RELEASE_ID" && ( "$MODE" == native || "$selected_tag" != dev ) ]]; then
   printf '%s\n' "$RELEASE_ID" > "$ETC/installed-release"
   chmod 0640 "$ETC/installed-release"
 else

@@ -117,7 +117,9 @@ seconds = policy.get('checkSeconds')
 if type(seconds) is not int or not 30 <= seconds <= 86400 or seconds % 30:
     hours = policy.get('checkHours')
     seconds = hours * 3600 if type(hours) is int and 1 <= hours <= 24 else 86400
-print('dev', seconds, int(policy.get('autoApply') is True))
+# Old installations could contain stable even though only dev was used.
+channel = 'stable' if policy.get('channel') == 'stable' and type(policy.get('channelVersion')) is int and policy['channelVersion'] == 1 else 'dev'
+print(channel, seconds, int(policy.get('autoApply') is True))
 PY_POLICY
 )
 }
@@ -125,6 +127,9 @@ PY_POLICY
 schedule_due() {
   local last
   now="$(date +%s)"
+  if [[ "$(cat "$ETC/update-last-channel" 2>/dev/null || true)" != "$channel" ]]; then
+    return 0
+  fi
   last="$(cat "$ETC/update-last-check" 2>/dev/null || echo 0)"
   [[ "$last" =~ ^(0|[1-9][0-9]{0,11})$ ]] || last=0
   # Use timer slots to tolerate systemd jitter and handle a backwards clock adjustment.
@@ -190,15 +195,19 @@ mode="$(cat "$ETC/mode")"
 current="$(cat "$ETC/installed-release" 2>/dev/null || true)"
 latest="$(cat "$LATEST_RELEASE" 2>/dev/null || true)"
 held="$(cat "$HELD_RELEASE" 2>/dev/null || true)"
-[[ "$latest" =~ ^dev-[a-f0-9]{40}$ ]] || latest=''
+if [[ "$channel" == stable ]]; then
+  [[ "$latest" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || latest=''
+else
+  [[ "$latest" =~ ^dev-[a-f0-9]{40}$ ]] || latest=''
+fi
 [[ "$current" =~ ^(v[0-9]+\.[0-9]+\.[0-9]+([-+][A-Za-z0-9.-]+)?|edge-[a-f0-9]{12}|dev-[a-f0-9]{40})$ ]] || current='unknown'
-if [[ -n "$latest" && "$current" == "edge-${latest:4:12}" ]]; then latest="$current"; fi
+if [[ "$channel" == dev && -n "$latest" && "$current" == "edge-${latest:4:12}" ]]; then latest="$current"; fi
 work=''
 operation_pending=0
 
 release_is_held() {
-  [[ "$latest" =~ ^dev-[a-f0-9]{40}$ ]] &&
-    [[ "$held" == "$latest" || "$held" == "edge-${latest:4:12}" ]]
+  [[ -n "$latest" && "$held" == "$latest" ]] ||
+    { [[ "$latest" =~ ^dev-[a-f0-9]{40}$ ]] && [[ "$held" == "edge-${latest:4:12}" ]]; }
 }
 
 status() {
@@ -310,7 +319,7 @@ restore_docker() {
 
 hold_release() {
   local release="$1"
-  [[ "$release" =~ ^(dev-[a-f0-9]{40}|edge-[a-f0-9]{12})$ ]] || return 0
+  [[ "$release" =~ ^(dev-[a-f0-9]{40}|edge-[a-f0-9]{12}|v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))$ ]] || return 0
   printf '%s\n' "$release" > "$HELD_RELEASE.tmp" &&
     mv -fT -- "$HELD_RELEASE.tmp" "$HELD_RELEASE" || return 1
   held="$release"
@@ -428,7 +437,7 @@ native_validate() {
   old="$(cat "$NATIVE_TXN/previous")" || return 1
   candidate="$(cat "$NATIVE_TXN/candidate")" || return 1
   [[ "$old" =~ ^(unknown|v[0-9]+\.[0-9]+\.[0-9]+([-+][A-Za-z0-9.-]+)?|edge-[a-f0-9]{12}|dev-[a-f0-9]{40})$ &&
-     "$candidate" =~ ^dev-[a-f0-9]{40}$ ]] || return 1
+     "$candidate" =~ ^(dev-[a-f0-9]{40}|v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))$ ]] || return 1
   if [[ -s "$NATIVE_TXN/helper" ]]; then
     [[ ! -e "$NATIVE_TXN/helper-absent" ]] || return 1
   else
@@ -523,7 +532,7 @@ docker_validate() {
   candidate="$(cat "$DOCKER_TXN/candidate")" || return 1
   image="$(cat "$DOCKER_TXN/image")" || return 1
   [[ "$old" =~ ^(unknown|v[0-9]+\.[0-9]+\.[0-9]+([-+][A-Za-z0-9.-]+)?|edge-[a-f0-9]{12}|dev-[a-f0-9]{40})$ &&
-     "$candidate" =~ ^dev-[a-f0-9]{40}$ &&
+     "$candidate" =~ ^(dev-[a-f0-9]{40}|v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))$ &&
      "$image" =~ ^sha256:[a-f0-9]{64}$ ]] || return 1
   actual="$(docker image inspect --format '{{.Id}}' "$image")" || return 1
   [[ "$actual" == "$image" ]]
@@ -631,8 +640,9 @@ elif ! schedule_due; then
   exit 0
 fi
 printf '%s\n' "$now" > "$ETC/update-last-check"
+printf '%s\n' "$channel" > "$ETC/update-last-channel"
 operation_pending=1
-if [[ -n "$web_run" ]]; then status checking 'Проверяем опубликованную сборку dev.'; fi
+if [[ -n "$web_run" ]]; then status checking 'Проверяем опубликованный релиз выбранного канала.'; fi
 
 # The public rolling release is identified by its checked commit, not its tag.
 if ! command -v curl >/dev/null; then
@@ -641,26 +651,75 @@ if ! command -v curl >/dev/null; then
 fi
 # Root-owned temporary directory, outside the service-writable data tree.
 work="$(mktemp -d)"
-release_url="https://github.com/$REPO/releases/download/dev"
+tag=dev
+if [[ "$channel" == stable ]]; then
+  if ! curl -fLsS --retry 2 --connect-timeout 10 --max-time 30 "https://api.github.com/repos/$REPO/releases/latest" -o "$work/stable.json"; then
+    status unavailable 'Стабильный релиз недоступен; переход на dev не выполняется.'
+    exit 0
+  fi
+  if ! tag="$(python3 - "$work/stable.json" <<'PY_STABLE'
+import json, re, sys
+try:
+    with open(sys.argv[1], 'rb') as f:
+        raw = f.read(1 << 20 | 1)
+    if len(raw) > 1 << 20:
+        raise ValueError()
+    d = json.loads(raw)
+    tag = d['tag_name']
+    if d['draft'] is not False or d['prerelease'] is not False or not isinstance(tag, str) or len(tag) > 64 or not re.fullmatch(r'v(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)', tag):
+        raise ValueError()
+    print(tag)
+except (OSError, ValueError, TypeError, KeyError):
+    sys.exit(1)
+PY_STABLE
+)"; then
+    status unavailable 'Некорректный или предварительный стабильный релиз.'
+    exit 0
+  fi
+fi
+release_url="https://github.com/$REPO/releases/download/$tag"
 if ! curl -fLsS --retry 2 --connect-timeout 10 --max-time 70 "$release_url/SHA256SUMS" -o "$work/SHA256SUMS"; then
-  status unavailable "Релиз dev недоступен."
+  status unavailable "Релиз выбранного канала недоступен."
   exit 0
 fi
 build_sha="$(awk '$1=="#" && $2=="commit" {print $3}' "$work/SHA256SUMS")"
 if [[ ! "$build_sha" =~ ^[a-f0-9]{40}$ ]]; then
-  status unavailable "Некорректный идентификатор dev-сборки."
+  status unavailable "Некорректный идентификатор сборки."
   exit 0
 fi
-latest="dev-$build_sha"
+if [[ "$channel" == stable ]]; then latest="$tag"; else latest="dev-$build_sha"; fi
 printf '%s\n' "$latest" > "$LATEST_RELEASE.tmp"
 mv -fT -- "$LATEST_RELEASE.tmp" "$LATEST_RELEASE"
-if [[ "$latest" == "$current" || "$current" == "edge-${build_sha:0:12}" ]]; then
+if [[ "$latest" == "$current" || ( "$channel" == dev && "$current" == "edge-${build_sha:0:12}" ) ]]; then
   latest="$current"
   status up_to_date 'Установлена последняя выбранная версия.'
   exit 0
 fi
 if ((!apply_override)) && release_is_held; then
   status held 'После отката эта сборка доступна для ручной установки. Автоустановка возобновится для другой сборки.'
+  exit 0
+fi
+# Never auto-switch channels or automatically install an older stable
+# version. Explicit --apply is required even if autoApply was enabled.
+manual_only=0
+if [[ "$channel" == stable ]]; then
+  if ! python3 - "$current" "$latest" <<'PY_ORDER'
+import re, sys
+def version(s):
+    if not re.fullmatch(r'v(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)', s):
+        raise ValueError()
+    return tuple(map(int, s[1:].split('.')))
+try:
+    sys.exit(0 if version(sys.argv[2]) > version(sys.argv[1]) else 1)
+except ValueError:
+    sys.exit(1)
+PY_ORDER
+  then manual_only=1; fi
+elif [[ "$current" == v* ]]; then
+  manual_only=1
+fi
+if ((manual_only && !apply_override)); then
+  status available 'Смена канала или установка более ранней версии требует ручного подтверждения.'
   exit 0
 fi
 if ((check_only || (!apply && !apply_override))); then
@@ -675,9 +734,9 @@ if ! command -v git >/dev/null; then
   status failed 'Для обновления управляющих скриптов требуется git. Повторите установщик.'
   exit 1
 fi
-if ! git clone --depth 1 --single-branch --branch dev "https://github.com/$REPO.git" "$work/source" ||
+if ! git clone --depth 1 --single-branch --branch "$tag" "https://github.com/$REPO.git" "$work/source" ||
    [[ "$(git -C "$work/source" rev-parse HEAD)" != "$build_sha" ]]; then
-  status failed 'Не удалось получить точный коммит dev; повторите проверку.'
+  status failed 'Не удалось получить точный коммит релиза; повторите проверку.'
   exit 1
 fi
 for script in boosty-downloader-manager boosty-auto-update boosty-downloader-cert-renew; do
