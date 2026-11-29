@@ -18,6 +18,7 @@ LATEST_RELEASE="$ETC/update-latest-release"
 HELD_RELEASE="$ETC/update-held-release"
 NATIVE_TXN="$ETC/native-update-pending"
 DOCKER_TXN="$ETC/docker-update-pending"
+TLS_TXN="$ETC/tls/.renew-pending"
 
 [[ ${EUID:-$(id -u)} -eq 0 ]] || { echo 'Updater requires root.' >&2; exit 1; }
 [[ -d "$DATA" && -f "$ETC/mode" && -f "$ETC/environment" ]] || { echo 'Boosty Downloader is not installed.' >&2; exit 1; }
@@ -572,6 +573,15 @@ recover_docker_transaction() {
 }
 
 # Recovery takes precedence over the timer interval, network and user action.
+# Do not restart a runtime while a TLS pair may be only half published.
+if [[ -e "$TLS_TXN" || -L "$TLS_TXN" ]]; then
+  if [[ -e "$NATIVE_TXN" || -L "$NATIVE_TXN" || -e "$DOCKER_TXN" || -L "$DOCKER_TXN" ]]; then
+    status failed 'Конфликт журналов TLS и приложения; требуется ручная проверка администратора.'
+  else
+    status failed 'Незавершённое продление TLS; сначала запустите bdy-cert-renew.'
+  fi
+  exit 1
+fi
 if [[ ( -e "$NATIVE_TXN" || -L "$NATIVE_TXN" ) && ( -e "$DOCKER_TXN" || -L "$DOCKER_TXN" ) ]]; then
   status failed 'Обнаружены конфликтующие журналы обновлений; требуется проверка администратора.'
   exit 1

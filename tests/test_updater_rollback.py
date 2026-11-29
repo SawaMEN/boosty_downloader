@@ -353,6 +353,94 @@ exec /usr/bin/mv "$@"
             self.assertFalse((self.tools / (name + ".new")).exists())
         self.assertFalse((self.etc / "native-update-pending").exists())
 
+
+    def isolated_maintenance_script(self, relative):
+        source = Path(__file__).resolve().parents[1] / relative
+        script = source.read_text()
+        replacements = {
+            "/etc/boosty-downloader": str(self.etc),
+            "/var/lib/boosty-downloader": str(self.data),
+            "/opt/boosty-downloader": str(self.root / "project"),
+            "/usr/local/boosty-downloader/boosty-downloader": str(self.server),
+            "/usr/local/bin": str(self.tools),
+            "/run/lock": str(self.root / "lock"),
+            "/run/systemd/system": str(self.systemd),
+            '${EUID:-$(id -u)} -eq 0': "1 -eq 1",
+            "$EUID -eq 0": "1 -eq 1",
+        }
+        for original, replacement in replacements.items():
+            script = script.replace(original, replacement)
+        dest = self.root / "maintenance-under-test"
+        dest.write_text(script)
+        return dest
+
+    def assert_maintenance_blocked(self, relative, *args):
+        script = self.isolated_maintenance_script(relative)
+        env = dict(os.environ, FIXTURE=str(self.root), PATH=f"{self.tools}:{os.environ['PATH']}")
+        result = subprocess.run(["bash", str(script), *args], env=env,
+                                capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("незавершён", (result.stdout + result.stderr).lower())
+        self.assertEqual(self.archived.read_bytes(), b"retained user media")
+
+    def test_pending_runtime_blocks_installer_and_mutating_manager_actions(self):
+        self.stub("systemctl", 'echo invoked >> "$FIXTURE/service-touched"; exit 1')
+        for journal in ("native-update-pending", "docker-update-pending", "tls/.renew-pending"):
+            with self.subTest(journal=journal):
+                pending = self.etc / journal
+                pending.mkdir(parents=True)
+                self.assert_maintenance_blocked("install.sh", "--mode", "native")
+                for args in (("start",), ("restart",), ("reset-password",),
+                             ("uninstall", "--yes"), ("uninstall", "--purge", "--yes")):
+                    self.assert_maintenance_blocked("deploy/boosty-downloader-manager", *args)
+                self.assertTrue(pending.is_dir())
+                self.assertFalse((self.root / "service-touched").exists())
+                pending.rmdir()
+
+    def test_dangling_journal_symlink_blocks_install_and_manager(self):
+        pending = self.etc / "native-update-pending"
+        pending.symlink_to(self.root / "missing")
+        self.assert_maintenance_blocked("install.sh", "--mode", "native")
+        self.assert_maintenance_blocked("deploy/boosty-downloader-manager", "restart")
+        self.assertTrue(pending.is_symlink())
+
+    def test_tls_pending_blocks_native_and_docker_update(self):
+        pending = self.etc / "tls/.renew-pending"
+        pending.mkdir(parents=True)
+        self.publish("b", b"candidate\n")
+        for mode in ("native", "docker"):
+            with self.subTest(mode=mode):
+                (self.etc / "mode").write_text(mode + "\n")
+                result = self.run_updater("--apply", code=1)
+                self.assertEqual(result["state"], "failed")
+                self.assertIn("TLS", result["detail"])
+                self.assertEqual(self.server.read_text(), "original\n")
+                self.assertFalse((self.etc / "native-update-pending").exists())
+                self.assertFalse((self.etc / "docker-update-pending").exists())
+
+    def test_runtime_pending_blocks_certbot_before_renewal(self):
+        tls = self.etc / "tls"
+        tls.mkdir()
+        (tls / "mode").write_text("letsencrypt\n")
+        self.stub("certbot", 'touch "$FIXTURE/certbot-touched"; exit 1')
+        for journal in ("native-update-pending", "docker-update-pending"):
+            with self.subTest(journal=journal):
+                pending = self.etc / journal
+                pending.mkdir()
+                self.assert_maintenance_blocked("deploy/boosty-downloader-cert-renew")
+                self.assertFalse((self.root / "certbot-touched").exists())
+                pending.rmdir()
+
+    def test_conflicting_tls_runtime_journals_are_preserved(self):
+        tls = self.etc / "tls/.renew-pending"
+        tls.mkdir(parents=True)
+        runtime = self.etc / "native-update-pending"
+        runtime.mkdir()
+        result = self.run_updater("--check", code=1)
+        self.assertIn("Конфликт", result["detail"])
+        self.assertTrue(tls.is_dir())
+        self.assertTrue(runtime.is_dir())
+
     def test_native_staging_failure_preserves_existing_rollback(self):
         release = self.publish("b", b"first release\n")
         self.assertEqual(self.run_updater()["installed"], release)

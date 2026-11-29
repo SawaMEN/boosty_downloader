@@ -73,6 +73,11 @@ command -v flock >/dev/null || die 'Требуется flock (util-linux)'
 mkdir -p /run/lock
 exec 9>/run/lock/boosty-downloader-maintenance.lock
 flock -n 9 || die 'Другой процесс установки или обновления уже выполняется'
+for pending in "$ETC/native-update-pending" "$ETC/docker-update-pending" "$ETC/tls/.renew-pending"; do
+  if [[ -e "$pending" || -L "$pending" ]]; then
+    die 'Обнаружена незавершённая транзакция. Сначала завершите восстановление через bdy-auto-update --check или bdy-cert-renew для TLS.'
+  fi
+done
 heading '────────────────────────────────────────────────────────'
 heading 'BOOSTY DOWNLOADER  |  Установка и восстановление'
 heading '────────────────────────────────────────────────────────'

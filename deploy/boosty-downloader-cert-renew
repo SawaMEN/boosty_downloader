@@ -9,6 +9,12 @@ PENDING="$TLS/.renew-pending"
 mkdir -p /run/lock
 exec 9>/run/lock/boosty-downloader-maintenance.lock
 flock -n 9 || { echo 'Обслуживание уже выполняется; продление будет повторено таймером.'; exit 0; }
+for pending in "$ETC/native-update-pending" "$ETC/docker-update-pending"; do
+  if [[ -e "$pending" || -L "$pending" ]]; then
+    echo 'Незавершённое обновление приложения; продление TLS отложено до восстановления.' >&2
+    exit 1
+  fi
+done
 mode="$(cat "$ETC/mode" 2>/dev/null || echo none)"
 case "$mode" in native|docker) ;; *) echo 'Неизвестный режим установки.' >&2; exit 1;; esac
 

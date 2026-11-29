@@ -23,6 +23,14 @@ maintenance_lock() {
   exec 9>/run/lock/boosty-downloader-maintenance.lock
   flock -w "${1:-0}" 9 || die 'Обслуживание уже выполняется. Повторите после завершения.'
 }
+require_no_pending() {
+  local pending
+  for pending in "$ETC/native-update-pending" "$ETC/docker-update-pending" "$ETC/tls/.renew-pending"; do
+    if [[ -e "$pending" || -L "$pending" ]]; then
+      die 'Обнаружена незавершённая транзакция. Сначала завершите восстановление через bdy-auto-update --check или bdy-cert-renew для TLS.'
+    fi
+  done
+}
 docker_cmd() {
   local -a files=(-f "$PROJECT/compose.yaml")
   local gpu
@@ -71,6 +79,12 @@ summary() {
   printf 'Режим: %-10s  Служба: %s\n' "$kind" "$health"
   if [[ -n "$host" && -n "$port" ]]; then printf 'Панель: https://%s:%s/\n' "$display" "$port"; fi
   printf 'Версия: %s\n' "$installed"
+  local pending
+  for pending in "$ETC/native-update-pending" "$ETC/docker-update-pending" "$ETC/tls/.renew-pending"; do
+    if [[ -e "$pending" || -L "$pending" ]]; then
+      warn "Незавершённая транзакция: $pending"
+    fi
+  done
 }
 doctor() {
  local kind host port probe display status
@@ -125,6 +139,7 @@ PY
 
 reset_password() {
   maintenance_lock
+  require_no_pending
   command -v openssl >/dev/null || die 'Требуется openssl.'
   [[ -r "$ETC/environment" ]] || die 'Панель не установлена.'
   local password tmp previous
@@ -227,6 +242,7 @@ uninstall() {
     fi
   fi
   maintenance_lock 30
+  require_no_pending
   kind="$(mode)"
   local -a roots=(/usr/local/boosty-downloader "$PROJECT" "$PROJECT.prev" /opt/boosty-downloader-go)
   # These root-owned installer staging/rollback directories are project-specific.
@@ -357,7 +373,8 @@ need_root
 case "${1:-menu}" in
   status) summary; operate status;;
   doctor) doctor;;
-  start|stop|restart) maintenance_lock; operate "$1"; ok 'Команда выполнена.';;
+  start|restart) maintenance_lock; require_no_pending; operate "$1"; ok 'Команда выполнена.';;
+  stop) maintenance_lock; operate "$1"; ok 'Команда выполнена.';;
   logs) case "${2:-}" in '') operate logs;; --follow|-f) operate follow;; *) die 'logs [--follow]';; esac;;
   reset-password|credentials) reset_password;;
   update) update "${2:---check}";;
