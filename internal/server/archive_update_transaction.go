@@ -427,14 +427,13 @@ func archiveUpdateFinalJob(current, worker Job, man ArchiveManifest) Job {
 	if current.TotalFiles < current.DoneFiles {
 		current.TotalFiles = current.DoneFiles
 	}
-	current.CommentsPartial = len(man.Failures) > 0 || man.CommentsStatus == "частично"
+	current.Error = archivePartialReason(man, current.DoneFiles, current.TotalFiles)
+	// commentsPartial is a legacy aggregate flag used by older clients.
+	// Preserve its meaning without letting an uncommitted attempt set it.
+	current.CommentsPartial = current.Error != ""
 	current.State = "done"
-	current.Error = ""
 	if current.CommentsPartial {
 		current.State = "partial"
-		if len(man.Failures) > 0 {
-			current.Error = fmt.Sprintf("архив частичный: %d ошибок; подробности в manifest.json", len(man.Failures))
-		}
 	}
 	current.UpdatedAt = time.Now().UTC()
 	return current

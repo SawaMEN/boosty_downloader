@@ -130,7 +130,7 @@ ul { padding-inline-start: 20px; }
 .unavailable { border: 1px dashed var(--stroke); padding: 10px 12px; border-radius: 8px; }
 </style></head>
 <body><main><nav class="archive-nav" aria-label="Навигация архива"><a href="/">Медиатека</a></nav>
-<header><h1>{{.Title}}</h1><p class="dim">{{.Author}} · Обновление архива: {{.CapturedAt.Format "02.01.2006 15:04"}} UTC</p><p><a class="archive-source" href="{{.Source}}" target="_blank" rel="noreferrer noopener">Оригинал Boosty</a></p></header>
+<header><h1>{{.Title}}</h1><p class="dim">{{.Author}} · Обновление архива: {{.CapturedAt.Format "02.01.2006 15:04"}} UTC</p>{{if or .Failures (eq .CommentsStatus "частично") (eq .CommentsStatus "ошибка получения")}}<p class="dim unavailable">Архив частичный. Причины указаны в разделах ниже.</p>{{end}}<p><a class="archive-source" href="{{.Source}}" target="_blank" rel="noreferrer noopener">Оригинал Boosty</a></p></header>
 <section class="panel" aria-label="Содержание публикации">{{range .Blocks}}
 {{if eq .Type "header"}}<h2 class="body-block">{{template "inline" .}}</h2>
 {{else if eq .Type "list"}}<ul class="body-block"><li>{{template "inline" .}}</li></ul>
@@ -303,6 +303,30 @@ func recordUnsupportedPostBlocks(man *ArchiveManifest, blocks []archiveBlock) {
 	}
 }
 
+// Derive the visible partial status from the published manifest, not
+// from an intermediate worker flag. Reasons are also available offline.
+func archivePartialReason(man ArchiveManifest, done, total int) string {
+	var reasons []string
+	switch man.CommentsStatus {
+	case "частично", "ошибка получения":
+		note := man.CommentsNote
+		if note == "" {
+			note = "не удалось получить все комментарии"
+		}
+		reasons = append(reasons, "Комментарии: "+note)
+	}
+	if done < total {
+		reasons = append(reasons, fmt.Sprintf("Медиа: сохранено %d из %d", done, total))
+	}
+	if len(man.Failures) != 0 {
+		reasons = append(reasons, fmt.Sprintf("Ошибок сохранения: %d", len(man.Failures)))
+	}
+	if len(reasons) == 0 {
+		return ""
+	}
+	return "Архив частичный: " + strings.Join(reasons, "; ") + ". Подробности в manifest.json."
+}
+
 func redactNetError(err error) string {
 	var u *url.Error
 	if errors.As(err, &u) {
@@ -354,20 +378,7 @@ func (a *App) runJob(id string) {
 	if !job.ArchiveUpdatedAt.Equal(previousCapture) {
 		return
 	}
-	if a.ctx.Err() != nil {
-		job.State = "queued"
-		job.Error = ""
-	} else if err != nil && job.CommentsPartial {
-		job.State = "partial"
-		job.Error = err.Error()
-	} else if err != nil {
-		job.State = "failed"
-		job.Error = err.Error()
-	} else if job.CommentsPartial {
-		job.State = "partial"
-	} else {
-		job.State = "done"
-	}
+	finishUnpublishedArchiveAttempt(&job, err, a.ctx.Err() != nil)
 	if err := a.store.upsert(job); err == nil {
 		// File history and manifest changes have finished. SQL media shadow
 		// is non-authoritative and follows only after the durable JSON status.
@@ -376,6 +387,22 @@ func (a *App) runJob(id string) {
 		fmt.Fprintf(os.Stderr, "cannot persist archive completion: %v\n", err)
 	}
 }
+// Only a committed directory transaction may mark a job done or partial.
+func finishUnpublishedArchiveAttempt(job *Job, err error, stopping bool) {
+	job.CommentsPartial = false
+	if stopping {
+		job.State = "queued"
+		job.Error = ""
+		return
+	}
+	job.State = "failed"
+	if err == nil {
+		job.Error = "архив не опубликован"
+	} else {
+		job.Error = redactNetError(err)
+	}
+}
+
 func (a *App) archive(ctx context.Context, j *Job) error {
 	// The archive worker holds its archive gate. The video worker never
 	// blocks on archive gates while holding an owner gate (tryRead/tryWrite).
@@ -455,9 +482,12 @@ func (a *App) archive(ctx context.Context, j *Job) error {
 	if j.IncludeComments {
 		comments, e = c.Comments(ctx, j.Author, j.PostID, p.Count.Comments)
 		if e != nil {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
 			man.CommentsStatus = "ошибка получения"
-			man.Failures = append(man.Failures, "Комментарии: "+e.Error())
-			j.CommentsPartial = true
+			man.CommentsNote = redactNetError(e)
+			man.Failures = append(man.Failures, "Комментарии: "+man.CommentsNote)
 		} else {
 			if e = writeArchiveJSON(filepath.Join(folder, "comments.json"), comments, compressionPolicy.CompressionLevel); e != nil {
 				return e
@@ -468,7 +498,6 @@ func (a *App) archive(ctx context.Context, j *Job) error {
 				}
 			}
 			man.CommentCount = comments.Received
-			j.CommentsPartial = comments.Partial
 			if comments.Partial {
 				man.CommentsStatus = "частично"
 				man.CommentsNote = comments.Reason
@@ -628,7 +657,8 @@ func (a *App) archive(ctx context.Context, j *Job) error {
 	}
 
 	j.ArchiveUpdatedAt = man.CapturedAt
-	if len(man.Failures) == 0 && !j.CommentsPartial {
+	j.CommentsPartial = archivePartialReason(man, j.DoneFiles, j.TotalFiles) != ""
+	if !j.CommentsPartial {
 		if _, err := a.store.discardIdenticalRevision(*j, revisionID); err != nil {
 			fmt.Fprintf(os.Stderr, "revisions dedup: %v\n", err)
 		}
@@ -647,9 +677,6 @@ func (a *App) archive(ctx context.Context, j *Job) error {
 	if err := a.store.discardBlobsIfUnreferenced(digests); err != nil {
 		fmt.Fprintf(os.Stderr, "CAS cleanup: %v\n", err)
 	}
-	if len(man.Failures) > 0 {
-		j.CommentsPartial = true
-		return fmt.Errorf("архив частичный: %d ошибок; подробности в manifest.json", len(man.Failures))
-	}
+	// A published partial archive is a committed result, not a failed write.
 	return nil
 }

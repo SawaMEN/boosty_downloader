@@ -291,3 +291,79 @@ func TestArchiveUpdateRefusesUnknownJobsGeneration(t *testing.T) {
 		t.Fatalf("failed recovery modified live directory: %q %v", raw, err)
 	}
 }
+
+func TestArchivePublicationPartialReasonsSurviveRestart(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		status   string
+		note     string
+		failures []string
+		total    int
+		want     string
+	}{
+		{name: "complete", status: "не запрашивались", total: 1},
+		{name: "comments", status: "частично", note: "Не все ответы", total: 1, want: "Не все ответы"},
+		{name: "comments error", status: "ошибка получения", total: 1, want: "не удалось получить все комментарии"},
+		{name: "media gap", total: 2, want: "Медиа: сохранено 1 из 2"},
+		{name: "unsupported", total: 1, failures: []string{"Не отображено 1 блок"}, want: "Ошибок сохранения: 1"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root, key, job, _ := archiveUpdateFixture(t, true)
+			s, err := newStorage(root, key)
+			if err != nil {
+				t.Fatal(err)
+			}
+			stage := archiveUpdateWriteStage(t, s, job)
+			_, man, err := readArchiveManifestNoFollow(stage.Path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			man.CommentsStatus, man.CommentsNote, man.Failures = tc.status, tc.note, tc.failures
+			if err := writeJSON(filepath.Join(stage.Path, "manifest.json"), man); err != nil {
+				t.Fatal(err)
+			}
+			job.TotalFiles = tc.total
+			ok, err := s.publishArchiveUpdate(job, stage)
+			if err != nil || !ok {
+				t.Fatalf("publication failed: %v %v", ok, err)
+			}
+			reopened, err := newStorage(root, key)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, ok := reopened.get(job.ID)
+			if !ok || !got.SharedForAll || got.DoneFiles != 1 {
+				t.Fatalf("publication lost data: %+v", got)
+			}
+			if tc.want == "" {
+				if got.State != "done" || got.Error != "" || got.CommentsPartial {
+					t.Fatalf("complete archive marked partial: %+v", got)
+				}
+			} else if got.State != "partial" || !got.CommentsPartial || !strings.Contains(got.Error, tc.want) {
+				t.Fatalf("partial archive lost diagnostic: %+v", got)
+			}
+		})
+	}
+}
+
+func TestUnpublishedArchiveAttemptCannotBecomePartial(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		err      error
+		stopping bool
+		state    string
+	}{
+		{name: "disk full", err: syscall.ENOSPC, state: "failed"},
+		{name: "missing commit", state: "failed"},
+		{name: "shutdown", err: errors.New("interrupted"), stopping: true, state: "queued"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			job := Job{State: "running", CommentsPartial: true, SharedForAll: true}
+			finishUnpublishedArchiveAttempt(&job, tc.err, tc.stopping)
+			if job.State != tc.state || job.CommentsPartial || !job.SharedForAll ||
+				(job.Error == "") != tc.stopping {
+				t.Fatalf("uncommitted attempt misclassified: %+v", job)
+			}
+		})
+	}
+}
