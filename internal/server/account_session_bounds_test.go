@@ -2,6 +2,8 @@ package server
 
 import (
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -111,5 +113,142 @@ func TestUserTokenVaultRejectsUnsafeFiles(t *testing.T) {
 	}
 	if _, err := s.loadUserTokens("alice"); err == nil {
 		t.Fatal("oversized vault accepted")
+	}
+}
+
+func TestSessionIssuanceRejectsChangedAccount(t *testing.T) {
+	a := &Accounts{path: filepath.Join(t.TempDir(), "accounts.json"), data: accountFile{
+		Accounts: map[string]Account{"a": {ID: "a", Username: "alice", Password: "previous"}},
+		Sessions: map[string]LoginSession{},
+	}}
+	previous := a.data.Accounts["a"]
+	current := previous
+	current.Password = "changed"
+	a.data.Accounts["a"] = current
+	if token, err := a.sessionForAccount(previous); err == nil || token != "" || len(a.data.Sessions) != 0 {
+		t.Fatal("session issued for stale account")
+	}
+	token, err := a.sessionForAccount(current)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := a.current(token); !ok || got != current {
+		t.Fatal("current account session rejected")
+	}
+}
+
+func TestUnknownLoginUsesPasswordVerification(t *testing.T) {
+	a := &Accounts{data: accountFile{Accounts: map[string]Account{}}}
+	called := false
+	_, err := a.authenticateWith("missing", "long-password", "peer", func(_, stored string) bool {
+		called = strings.HasPrefix(stored, "pbkdf2-sha256:310000:")
+		return true
+	})
+	if !called || err == nil {
+		t.Fatal("unknown account did not perform bounded work or was authenticated")
+	}
+}
+
+func TestAccountFileRejectsUnsafeOrEmptyExistingDatabase(t *testing.T) {
+	for _, scenario := range []string{"empty-accounts", "null", "public", "symlink", "oversized"} {
+		t.Run(scenario, func(t *testing.T) {
+			root := t.TempDir()
+			path := filepath.Join(root, "accounts.json")
+			switch scenario {
+			case "symlink":
+				target := filepath.Join(root, "other")
+				if err := os.WriteFile(target, []byte("{}"), 0600); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Symlink(target, path); err != nil {
+					t.Fatal(err)
+				}
+			case "oversized":
+				f, err := os.Create(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := f.Chmod(0600); err != nil {
+					f.Close()
+					t.Fatal(err)
+				}
+				err = f.Truncate((64 << 20) + 1)
+				closeErr := f.Close()
+				if err != nil || closeErr != nil {
+					t.Fatal(err, closeErr)
+				}
+			default:
+				raw := []byte(`{"accounts":{},"sessions":{}}`)
+				if scenario == "null" {
+					raw = []byte("null")
+				}
+				if err := os.WriteFile(path, raw, 0600); err != nil {
+					t.Fatal(err)
+				}
+				if scenario == "public" {
+					if err := os.Chmod(path, 0644); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			before, err := os.Lstat(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := newAccounts(root, "admin", "strong-password-123"); err == nil {
+				t.Fatal("unsafe account database accepted")
+			}
+			after, err := os.Lstat(path)
+			if err != nil || !os.SameFile(before, after) || before.Size() != after.Size() {
+				t.Fatal("rejected database was replaced")
+			}
+		})
+	}
+}
+
+func TestVaultWriteRejectsSymlinkDirectory(t *testing.T) {
+	root := t.TempDir()
+	s, err := newStorage(root, testKey(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	outside := t.TempDir()
+	vault := filepath.Join(root, "vault")
+	if err := os.Remove(vault); err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, vault); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.saveUserTokens("alice", boosty.Tokens{AccessToken: "secret"}); err == nil {
+		t.Fatal("symlinked vault accepted for write")
+	}
+	if entries, err := os.ReadDir(outside); err != nil || len(entries) != 0 {
+		t.Fatal("credentials written outside the vault", err)
+	}
+}
+
+func TestDecodeRequestStrictMediaType(t *testing.T) {
+	for _, item := range []struct {
+		ct string
+		ok bool
+	}{
+		{"application/json", true},
+		{"application/json; charset=utf-8", true},
+		{"application/jsonp", false},
+		{"application/json-invalid", false},
+		{"application/json; malformed", false},
+		{"text/plain", false},
+	} {
+		r := httptest.NewRequest("POST", "/", strings.NewReader(`{"value":"ok"}`))
+		r.Header.Set("Content-Type", item.ct)
+		rec := httptest.NewRecorder()
+		var body struct {
+			Value string `json:"value"`
+		}
+		err := decodeRequest(rec, r, &body)
+		if item.ok && (err != nil || body.Value != "ok") || !item.ok && (err == nil || rec.Code != http.StatusUnsupportedMediaType) {
+			t.Fatalf("wrong media type handling for %q: %d %v", item.ct, rec.Code, err)
+		}
 	}
 }

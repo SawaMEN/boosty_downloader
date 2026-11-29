@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"html/template"
 	"io"
+	"mime"
 	"net/http"
 	"net/url"
 	"os"
@@ -499,7 +500,8 @@ func (a *App) Handler() http.Handler {
 	}))
 }
 func decodeRequest(w http.ResponseWriter, r *http.Request, v any) error {
-	if ct := r.Header.Get("Content-Type"); !strings.HasPrefix(ct, "application/json") {
+	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil || mediaType != "application/json" {
 		fail(w, 415, "требуется application/json")
 		return errors.New("content-type")
 	}
@@ -529,7 +531,7 @@ func (a *App) login(w http.ResponseWriter, r *http.Request) {
 		fail(w, 401, err.Error())
 		return
 	}
-	token, err := a.accounts.session(acc.ID)
+	token, err := a.accounts.sessionForAccount(acc)
 	if err != nil {
 		fail(w, 500, "не удалось открыть сессию")
 		return
@@ -550,7 +552,7 @@ func (a *App) register(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, err.Error())
 		return
 	}
-	token, err := a.accounts.session(acc.ID)
+	token, err := a.accounts.sessionForAccount(acc)
 	if err != nil {
 		fail(w, 500, "не удалось открыть сессию")
 		return

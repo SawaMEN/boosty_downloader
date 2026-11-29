@@ -114,7 +114,8 @@ func newAccounts(root, adminUser, adminPassword string) (*Accounts, error) {
 		return nil, errors.New("недопустимый логин администратора")
 	}
 	a := &Accounts{path: filepath.Join(root, "accounts.json"), data: accountFile{Accounts: map[string]Account{}, Sessions: map[string]LoginSession{}}, failed: make(map[string][]time.Time)}
-	raw, err := os.ReadFile(a.path)
+	raw, err := readPrivateCredentialFile(root, "accounts.json", 64<<20)
+	existing := err == nil
 	if err == nil {
 		if err = json.Unmarshal(raw, &a.data); err != nil {
 			return nil, fmt.Errorf("база пользователей повреждена: %w", err)
@@ -129,6 +130,9 @@ func newAccounts(root, adminUser, adminPassword string) (*Accounts, error) {
 		a.data.Sessions = map[string]LoginSession{}
 	}
 	if len(a.data.Accounts) == 0 {
+		if existing {
+			return nil, errors.New("существующая база пользователей пуста; автоматическое создание администратора запрещено")
+		}
 		hash, err := hashPassword(adminPassword)
 		if err != nil {
 			return nil, err
@@ -224,8 +228,16 @@ func (a *Accounts) authenticateWith(user, password, peer string, verify func(str
 	}
 	a.mu.Unlock()
 
-	if candidate.ID == "" || len(password) < 12 || len(password) > 1024 || !usernamePattern.MatchString(user) ||
-		!verify(password, candidate.Password) {
+	if len(password) < 12 || len(password) > 1024 || !usernamePattern.MatchString(user) {
+		return Account{}, errors.New("неверный логин или пароль")
+	}
+	// Unknown names still perform the same bounded password derivation.
+	// The dummy hash cannot authorize an account, even if it matches.
+	stored := candidate.Password
+	if candidate.ID == "" {
+		stored = "pbkdf2-sha256:310000:" + strings.Repeat("A", 32) + ":" + strings.Repeat("A", 43)
+	}
+	if !verify(password, stored) || candidate.ID == "" {
 		return Account{}, errors.New("неверный логин или пароль")
 	}
 
@@ -240,6 +252,14 @@ func (a *Accounts) authenticateWith(user, password, peer string, verify func(str
 }
 
 func (a *Accounts) session(id string) (string, error) {
+	return a.issueSession(id, nil)
+}
+
+func (a *Accounts) sessionForAccount(account Account) (string, error) {
+	return a.issueSession(account.ID, &account)
+}
+
+func (a *Accounts) issueSession(id string, expected *Account) (string, error) {
 	token, err := randomHex(32)
 	if err != nil {
 		return "", err
@@ -248,8 +268,12 @@ func (a *Accounts) session(id string) (string, error) {
 	key := hex.EncodeToString(digest[:])
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if _, ok := a.data.Accounts[id]; !ok {
+	current, ok := a.data.Accounts[id]
+	if !ok {
 		return "", errors.New("учётная запись отсутствует")
+	}
+	if expected != nil && current != *expected {
+		return "", errors.New("учётная запись изменилась; повторите вход")
 	}
 	before := a.data.Sessions
 	a.data.Sessions = boundedLoginSessions(before, a.data.Accounts, id, time.Now().UTC())

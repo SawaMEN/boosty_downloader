@@ -329,7 +329,7 @@ func (s *Storage) saveTokens(t boosty.Tokens) error {
 	return writeAtomic(filepath.Join(s.root, "boosty-auth.enc"), out)
 }
 func (s *Storage) loadTokens() (boosty.Tokens, error) {
-	b, e := os.ReadFile(filepath.Join(s.root, "boosty-auth.enc"))
+	b, e := readPrivateCredentialFile(s.root, "boosty-auth.enc", maxUserTokenVaultBytes)
 	if os.IsNotExist(e) {
 		return boosty.Tokens{}, nil
 	}
@@ -421,8 +421,13 @@ func (s *Storage) saveUserTokens(owner string, t boosty.Tokens) error {
 	if _, e = rand.Read(nonce); e != nil {
 		return e
 	}
-	if e = os.MkdirAll(filepath.Join(s.root, "vault"), 0700); e != nil {
+	vault := filepath.Join(s.root, "vault")
+	if e = os.Mkdir(vault, 0700); e != nil && !os.IsExist(e) {
 		return e
+	}
+	info, e := os.Lstat(vault)
+	if e != nil || !info.IsDir() || info.Mode().Perm()&0077 != 0 {
+		return errors.New("небезопасный каталог учётных данных")
 	}
 	sealed := gcm.Seal(nonce, nonce, b, []byte(owner))
 	if len(sealed) > maxUserTokenVaultBytes {
@@ -474,11 +479,17 @@ func (s *Storage) loadUserTokens(owner string) (boosty.Tokens, error) {
 }
 func (s *Storage) migrateLegacyAuth() error {
 	old := filepath.Join(s.root, "boosty-auth.enc")
-	if _, e := os.Stat(old); os.IsNotExist(e) {
+	if _, e := os.Lstat(old); os.IsNotExist(e) {
 		return nil
+	} else if e != nil {
+		return e
 	}
-	if _, e := os.Stat(filepath.Join(s.root, "vault", "admin.enc")); e == nil {
-		return nil
+	if _, e := os.Lstat(filepath.Join(s.root, "vault", "admin.enc")); e == nil {
+		// A valid newer vault must never be overwritten by legacy tokens.
+		_, e = s.loadUserTokens("admin")
+		return e
+	} else if !os.IsNotExist(e) {
+		return e
 	}
 	t, e := s.loadTokens()
 	if e != nil {
