@@ -81,13 +81,21 @@ func newCatalogSelection(page, perPage int, orderBy, direction string) *catalogS
 }
 
 func (s *catalogSelection) add(item catalogItem) {
-	s.total++
-	r := catalogRankedItem{item: item}
+	var key string
 	switch s.orderBy {
 	case "title":
-		r.text = strings.ToLower(item.Title)
+		key = strings.ToLower(item.Title)
 	case "author":
-		r.text = strings.ToLower(item.Author)
+		key = strings.ToLower(item.Author)
+	}
+	s.addWithText(item, key)
+}
+
+func (s *catalogSelection) addWithText(item catalogItem, key string) {
+	s.total++
+	r := catalogRankedItem{item: item, text: key}
+	switch s.orderBy {
+	case "title", "author":
 	case "created":
 		r.date = item.CreatedAt
 	default:

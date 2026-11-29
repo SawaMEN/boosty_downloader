@@ -109,9 +109,12 @@ func (a *App) catalog(w http.ResponseWriter, r *http.Request) {
 	// Opt-in SQL shadow candidate parity retains the existing detached
 	// snapshot path. All candidates pass the same ACL and filters.
 	jobs, _ := a.store.catalogJobs(r.Context(), viewer.ID, scope, a.catalogSQLReads)
+	if filter.query != "" || filter.author != "" || orderBy == "author" {
+		filter = filter.withTextCache()
+	}
 	for _, job := range jobs {
-		if item, ok := filter.item(job); ok {
-			selection.add(item)
+		if item, key, ok := filter.itemWithSort(job, orderBy); ok {
+			selection.addWithText(item, key)
 		}
 	}
 	reply(w, 200, selection.result())

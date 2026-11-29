@@ -3,6 +3,7 @@ package server
 import (
 	"fmt"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 )
@@ -154,6 +155,121 @@ func BenchmarkCatalogJSONPageDeep(b *testing.B) {
 				}
 				if len(result.Items) != 20 || result.Total < 20000 {
 					b.Fatal("invalid deep page")
+				}
+			}
+		})
+	}
+}
+
+// Independent reference preserves the former search predicate and ordering.
+func legacyCatalogSearchItem(f catalogFilter, job Job) (catalogItem, bool) {
+	if !catalogJobVisible(job, f.viewer, f.scope) {
+		return catalogItem{}, false
+	}
+	author := strings.ToLower(job.Author)
+	if f.author != "" && !strings.Contains(author, f.author) {
+		return catalogItem{}, false
+	}
+	if f.status == "active" {
+		if job.State != "queued" && job.State != "running" {
+			return catalogItem{}, false
+		}
+	} else if f.status != "" && job.State != f.status {
+		return catalogItem{}, false
+	}
+	owner := ""
+	if f.scope == "shared" {
+		owner = f.ownerNames[job.OwnerID]
+	}
+	if f.query != "" && !strings.Contains(strings.ToLower(job.Title), f.query) &&
+		!strings.Contains(author, f.query) &&
+		!(f.scope == "shared" && strings.Contains(strings.ToLower(owner), f.query)) {
+		return catalogItem{}, false
+	}
+	if f.scope == "shared" {
+		job.SharedWith = nil
+		job.Subscription = nil
+		job.OwnerID = ""
+		job.Error = ""
+	}
+	return catalogItem{Job: job, OwnerName: owner}, true
+}
+
+func TestCatalogSearchNormalizationParity(t *testing.T) {
+	s := jsonCatalogFixture(18000)
+	for _, job := range s.jobs {
+		job.Title = "КОНЦЕРТ " + job.Title + " K"
+		job.Author = "Автор İ"
+	}
+	for _, scope := range []string{"mine", "shared"} {
+		for _, query := range []string{"", "концерт", "k", "автор", "имя", "absent"} {
+			for _, order := range []string{"title", "author", "updated"} {
+				for _, page := range []int{1, 206} {
+					filter := catalogFilter{viewer: "viewer", scope: scope, query: query, author: "автор",
+						status: "done", ownerNames: map[string]string{"other": "ИМЯ"}}
+					var input []catalogItem
+					for _, job := range s.jobs {
+						if item, ok := legacyCatalogSearchItem(filter, *job); ok {
+							input = append(input, item)
+						}
+					}
+					want := referenceCatalogPage(input, page, 20, order, "asc")
+					got, ok := s.catalogJSONPage(filter, newCatalogSelection(page, 20, order, "asc"))
+					if !ok || !reflect.DeepEqual(got, want) {
+						t.Fatalf("search changed: %s %q %s %d", scope, query, order, page)
+					}
+				}
+			}
+		}
+	}
+}
+
+func TestCatalogTextCacheBoundedAndRequestLocal(t *testing.T) {
+	f := catalogFilter{}.withTextCache()
+	for i := 0; i < 2*catalogTextCacheLimit; i++ {
+		name := fmt.Sprintf("Автор-%d", i)
+		if f.lowerName(name) != strings.ToLower(name) {
+			t.Fatal("normalization changed beyond cache capacity")
+		}
+	}
+	if len(f.textCache) != catalogTextCacheLimit {
+		t.Fatal("request cache not bounded")
+	}
+	next := f.withTextCache()
+	if len(next.textCache) != 0 {
+		t.Fatal("cache reused across requests")
+	}
+}
+
+func BenchmarkCatalogSearch(b *testing.B) {
+	s := jsonCatalogFixture(100000)
+	for _, job := range s.jobs {
+		job.Title = "КОНЦЕРТ " + job.Title
+		job.Author = "Автор"
+	}
+	filter := catalogFilter{viewer: "viewer", scope: "shared", query: "концерт", author: "автор",
+		ownerNames: map[string]string{"other": "ВЛАДЕЛЕЦ"}}
+	for _, mode := range []string{"previous", "optimized"} {
+		b.Run(mode, func(b *testing.B) {
+			b.ReportAllocs()
+			b.ResetTimer()
+			for i := 0; i < b.N; i++ {
+				selection := newCatalogSelection(1, 20, "title", "asc")
+				current := filter
+				if mode == "optimized" {
+					current = filter.withTextCache()
+				}
+				for _, job := range s.jobs {
+					if mode == "previous" {
+						if item, ok := legacyCatalogSearchItem(current, *job); ok {
+							selection.add(item)
+						}
+					} else if item, key, ok := current.itemWithSort(*job, selection.orderBy); ok {
+						selection.addWithText(item, key)
+					}
+				}
+				if result := selection.result(); result.Total < 20 || len(result.Items) != 20 {
+					b.Fatal("invalid search result")
 				}
 			}
 		})

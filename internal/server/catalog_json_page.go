@@ -9,6 +9,28 @@ import (
 type catalogFilter struct {
 	viewer, scope, query, author, status string
 	ownerNames                           map[string]string
+	textCache                            map[string]string
+}
+
+// Request-local cache for repeated author and account names only. The cap
+// prevents a large inventory with distinct authors from retaining all keys.
+// Never cache ACL decisions or mutable records across requests.
+const catalogTextCacheLimit = 512
+
+func (f catalogFilter) withTextCache() catalogFilter {
+	f.textCache = make(map[string]string)
+	return f
+}
+
+func (f catalogFilter) lowerName(value string) string {
+	if lower, ok := f.textCache[value]; ok {
+		return lower
+	}
+	lower := strings.ToLower(value)
+	if f.textCache != nil && len(f.textCache) < catalogTextCacheLimit {
+		f.textCache[value] = lower
+	}
+	return lower
 }
 
 func (a *Accounts) catalogOwnerNames() map[string]string {
@@ -24,28 +46,53 @@ func (a *Accounts) catalogOwnerNames() map[string]string {
 // This function never mutates references contained in Job. Shared fields
 // are removed from the local value only; the canonical record is untouched.
 func (f catalogFilter) item(job Job) (catalogItem, bool) {
+	item, _, ok := f.itemWithSort(job, "")
+	return item, ok
+}
+
+// Compute a normalized sort key at most once per candidate. Cheap state
+// and access checks run before Unicode case conversion. Search semantics
+// remain literal substring matching with strings.ToLower, not SQL LIKE.
+func (f catalogFilter) itemWithSort(job Job, order string) (catalogItem, string, bool) {
 	if !catalogJobVisible(job, f.viewer, f.scope) {
-		return catalogItem{}, false
-	}
-	author := strings.ToLower(job.Author)
-	if f.author != "" && !strings.Contains(author, f.author) {
-		return catalogItem{}, false
+		return catalogItem{}, "", false
 	}
 	if f.status == "active" {
 		if job.State != "queued" && job.State != "running" {
-			return catalogItem{}, false
+			return catalogItem{}, "", false
 		}
 	} else if f.status != "" && job.State != f.status {
-		return catalogItem{}, false
+		return catalogItem{}, "", false
+	}
+	var author, title string
+	if f.author != "" || f.query != "" || order == "author" {
+		author = f.lowerName(job.Author)
+	}
+	if f.author != "" && !strings.Contains(author, f.author) {
+		return catalogItem{}, "", false
 	}
 	owner := ""
 	if f.scope == "shared" {
 		owner = f.ownerNames[job.OwnerID]
 	}
-	if f.query != "" && !strings.Contains(strings.ToLower(job.Title), f.query) &&
-		!strings.Contains(author, f.query) &&
-		!(f.scope == "shared" && strings.Contains(strings.ToLower(owner), f.query)) {
-		return catalogItem{}, false
+	titleReady := false
+	if f.query != "" && !strings.Contains(author, f.query) &&
+		!(f.scope == "shared" && strings.Contains(f.lowerName(owner), f.query)) {
+		title = strings.ToLower(job.Title)
+		titleReady = true
+		if !strings.Contains(title, f.query) {
+			return catalogItem{}, "", false
+		}
+	}
+	var key string
+	switch order {
+	case "title":
+		if !titleReady {
+			title = strings.ToLower(job.Title)
+		}
+		key = title
+	case "author":
+		key = author
 	}
 	if f.scope == "shared" {
 		job.SharedWith = nil
@@ -53,7 +100,7 @@ func (f catalogFilter) item(job Job) (catalogItem, bool) {
 		job.OwnerID = ""
 		job.Error = ""
 	}
-	return catalogItem{Job: job, OwnerName: owner}, true
+	return catalogItem{Job: job, OwnerName: owner}, key, true
 }
 
 // Select directly from the authoritative map, including SQL-primary
@@ -69,12 +116,15 @@ func (s *Storage) catalogJSONPage(filter catalogFilter, selection *catalogSelect
 		// Never fall back to an older JSON generation after SQL drift.
 		return selection.result(), true
 	}
+	if filter.query != "" || filter.author != "" || selection.orderBy == "author" {
+		filter = filter.withTextCache()
+	}
 	if selection.limit == 0 {
 		return compactCatalogPage(s.jobs, filter, selection), true
 	}
 	for _, job := range s.jobs {
-		if item, ok := filter.item(*job); ok {
-			selection.add(item)
+		if item, key, ok := filter.itemWithSort(*job, selection.orderBy); ok {
+			selection.addWithText(item, key)
 		}
 	}
 	page := selection.result()
@@ -101,25 +151,25 @@ func compactCatalogPage(jobs map[string]*Job, filter catalogFilter, selection *c
 	start := (selection.page - 1) * selection.perPage
 	var ranks []compactCatalogRank
 	for _, job := range jobs {
-		if _, ok := filter.item(*job); !ok {
-			continue
-		}
-		selection.total++
+		order := selection.orderBy
 		if start >= len(jobs) {
-			continue
+			order = "" // only count matches for a provably empty page
 		}
-		rank := compactCatalogRank{job: job}
-		switch selection.orderBy {
-		case "title":
-			rank.text = strings.ToLower(job.Title)
-		case "author":
-			rank.text = strings.ToLower(job.Author)
-		case "created":
-			rank.date = job.CreatedAt
-		default:
-			rank.date = catalogDate(*job)
+		if _, key, ok := filter.itemWithSort(*job, order); ok {
+			selection.total++
+			if start >= len(jobs) {
+				continue
+			}
+			rank := compactCatalogRank{job: job, text: key}
+			switch selection.orderBy {
+			case "title", "author":
+			case "created":
+				rank.date = job.CreatedAt
+			default:
+				rank.date = catalogDate(*job)
+			}
+			ranks = append(ranks, rank)
 		}
-		ranks = append(ranks, rank)
 	}
 	page := catalogPage{
 		Items: make([]catalogItem, 0), Total: selection.total,
