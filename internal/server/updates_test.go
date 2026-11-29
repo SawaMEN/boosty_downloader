@@ -237,3 +237,36 @@ func TestExplicitUpdateChannelCompatibility(t *testing.T) {
 		}
 	}
 }
+
+func TestConfirmedUpdateCandidate(t *testing.T) {
+	sha := strings.Repeat("b", 40)
+	manifest := strings.Repeat("c", 64)
+	candidate := updateCandidate{Channel: "dev", Version: "dev-" + sha, SHA: sha, ManifestSHA: manifest}
+	if !candidate.valid() {
+		t.Fatal("valid candidate rejected")
+	}
+	root := t.TempDir()
+	run, err := queueHostUpdate(root, "apply", &candidate)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pendingUpdateRun(root) != run {
+		t.Fatal("pinned request is not visible")
+	}
+	raw, err := os.ReadFile(filepath.Join(root, updateRequestFile))
+	if err != nil || string(raw) != "apply "+run+" dev dev-"+sha+" "+sha+" "+manifest+"\n" {
+		t.Fatalf("unexpected pinned request: %q %v", raw, err)
+	}
+	for _, invalid := range []updateCandidate{
+		{Channel: "dev", Version: "dev-" + strings.Repeat("a", 40), SHA: sha, ManifestSHA: manifest},
+		{Channel: "stable", Version: "v01.0.0", SHA: sha, ManifestSHA: manifest},
+		{Channel: "stable", Version: "v1.0.0", SHA: sha, ManifestSHA: "wrong"},
+	} {
+		if invalid.valid() {
+			t.Fatal("invalid candidate accepted")
+		}
+	}
+	if _, err := queueHostUpdate(t.TempDir(), "apply", nil); err == nil {
+		t.Fatal("unpinned apply accepted")
+	}
+}

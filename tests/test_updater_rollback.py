@@ -211,6 +211,40 @@ cp "$FIXTURE/release/$asset" "${@: -1}"
         self.assertFalse((self.etc / "update-latest-release").exists())
         self.assertEqual(self.server.read_text(), "original\n")
 
+    def queue_confirmed(self, status):
+        run_id = "0123456789abcdef" * 2
+        (self.data / "update-request.txt").write_text(
+            f"apply {run_id} {status['channel']} {status['latest']} {status['latestSha']} {status['manifestSha']}\n")
+
+    def test_confirmed_dev_refuses_new_commit(self):
+        self.publish("b", b"candidate\n")
+        self.queue_confirmed(self.run_updater("--check"))
+        self.publish("c", b"new candidate\n")
+        self.assertEqual(self.run_updater(code=1)["state"], "failed")
+        self.assertEqual(self.server.read_bytes(), b"original\n")
+        self.assertFalse((self.etc / "native-update-pending").exists())
+
+    def test_confirmed_stable_refuses_rebuilt_manifest(self):
+        self.stable_policy()
+        self.stable_release("v1.0.0")
+        self.queue_confirmed(self.run_updater("--check"))
+        self.stable_release("v1.0.0", payload=b"rebuilt\n")
+        self.assertEqual(self.run_updater(code=1)["state"], "failed")
+        self.assertEqual(self.server.read_bytes(), b"original\n")
+
+    def test_confirmed_channel_change_refuses_install(self):
+        self.publish("b", b"candidate\n")
+        self.queue_confirmed(self.run_updater("--check"))
+        self.stable_policy()
+        self.assertEqual(self.run_updater(code=1)["state"], "failed")
+        self.assertEqual(self.server.read_bytes(), b"original\n")
+
+    def test_legacy_apply_cannot_trigger_auto_update(self):
+        self.publish("b", b"candidate\n")
+        (self.data / "update-request.txt").write_text("apply " + "a" * 32 + "\n")
+        self.assertEqual(self.run_updater(code=1)["state"], "failed")
+        self.assertEqual(self.server.read_bytes(), b"original\n")
+
     def test_unified_release_with_legacy_checksum_alias(self):
         release = self.publish("b", b"unified\n", legacy_alias=True)
         self.assertFalse((self.release / "boosty-dbcheck-linux-amd64").exists())
@@ -249,7 +283,8 @@ cp "$FIXTURE/release/$asset" "${@: -1}"
 
         run_id = "0123456789abcdef" * 2
         request = self.data / "update-request.txt"
-        request.write_text(f"apply {run_id}\n")
+        checked = self.run_updater("--check")
+        request.write_text(f"apply {run_id} dev {checked['latest']} {checked['latestSha']} {checked['manifestSha']}\n")
         result = self.run_updater()
         self.assertEqual((result["state"], result["installed"]), ("updated", release))
         self.assertEqual(result["runId"], run_id)

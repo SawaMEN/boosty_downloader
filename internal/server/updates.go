@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 )
 
@@ -68,6 +69,8 @@ type updateStatus struct {
 	Detail            string `json:"detail"`
 	Channel           string `json:"channel"`
 	Latest            string `json:"latest"`
+	LatestSHA         string `json:"latestSha,omitempty"`
+	ManifestSHA       string `json:"manifestSha,omitempty"`
 	Installed         string `json:"installed"`
 	AutoApply         bool   `json:"autoApply"`
 	AutoApplyHeld     bool   `json:"autoApplyHeld,omitempty"`
@@ -97,7 +100,7 @@ func readUpdateStatus(path string) (updateStatus, error) {
 	if err := json.Unmarshal(b, &result); err != nil {
 		return updateStatus{}, errors.New("повреждён журнал обновлений")
 	}
-	if len(result.Detail) > 1024 || len(result.Latest) > 128 || len(result.Installed) > 128 || len(result.RunID) > 32 {
+	if len(result.Detail) > 1024 || len(result.Latest) > 128 || len(result.Installed) > 128 || len(result.RunID) > 32 || len(result.LatestSHA) > 40 || len(result.ManifestSHA) > 64 {
 		return updateStatus{}, errors.New("журнал обновлений содержит слишком длинные поля")
 	}
 	return result, nil
@@ -130,26 +133,69 @@ func updateBridgeReady(root string) bool {
 	return err == nil && info.Mode().IsRegular()
 }
 
+type updateCandidate struct {
+	Channel     string `json:"channel"`
+	Version     string `json:"version"`
+	SHA         string `json:"sha"`
+	ManifestSHA string `json:"manifestSha"`
+}
+
+var stableUpdateVersion = regexp.MustCompile(`^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$`)
+
+func validUpdateHex(value string, size int) bool {
+	if len(value) != size || strings.ToLower(value) != value {
+		return false
+	}
+	_, err := hex.DecodeString(value)
+	return err == nil
+}
+
+func (c updateCandidate) valid() bool {
+	if !validUpdateHex(c.SHA, 40) || !validUpdateHex(c.ManifestSHA, 64) {
+		return false
+	}
+	switch c.Channel {
+	case "dev":
+		return c.Version == "dev-"+c.SHA
+	case "stable":
+		return len(c.Version) <= 64 && stableUpdateVersion.MatchString(c.Version)
+	default:
+		return false
+	}
+}
+
+func (s updateStatus) candidate() updateCandidate {
+	return updateCandidate{Channel: s.Channel, Version: s.Latest, SHA: s.LatestSHA, ManifestSHA: s.ManifestSHA}
+}
+
+const maxUpdateRequestBytes = 256
+
 func pendingUpdateRun(root string) string {
 	f, err := openArchiveRegular(root, updateRequestFile)
 	if err != nil {
 		return ""
 	}
 	defer f.Close()
-	data, err := io.ReadAll(io.LimitReader(f, 65))
+	data, err := io.ReadAll(io.LimitReader(f, maxUpdateRequestBytes+1))
 	fields := strings.Fields(string(data))
-	if err != nil || len(data) > 64 || len(fields) != 2 || len(fields[1]) != 32 {
+	if err != nil || len(data) > maxUpdateRequestBytes || len(fields) < 2 || !validUpdateHex(fields[1], 32) {
 		return ""
 	}
-	if _, err := hex.DecodeString(fields[1]); err != nil {
-		return ""
+	if len(fields) == 2 && (fields[0] == "check" || fields[0] == "rollback" || fields[0] == "apply") {
+		return fields[1]
 	}
-	return fields[1]
+	if len(fields) == 6 && fields[0] == "apply" && (updateCandidate{fields[2], fields[3], fields[4], fields[5]}).valid() {
+		return fields[1]
+	}
+	return ""
 }
 
 // Publish a complete request in one operation without replacing a queued or
 // running operation. The host removes the request after writing its outcome.
-func queueHostUpdate(root, action string) (string, error) {
+func queueHostUpdate(root, action string, candidate *updateCandidate) (string, error) {
+	if action == "apply" && (candidate == nil || !candidate.valid()) {
+		return "", errors.New("неподтверждённая сборка")
+	}
 	var random [16]byte
 	if _, err := rand.Read(random[:]); err != nil {
 		return "", err
@@ -160,7 +206,11 @@ func queueHostUpdate(root, action string) (string, error) {
 		return "", err
 	}
 	defer os.Remove(f.Name())
-	_, writeErr := io.WriteString(f, action+" "+runID+"\n")
+	line := action + " " + runID
+	if candidate != nil {
+		line += " " + candidate.Channel + " " + candidate.Version + " " + candidate.SHA + " " + candidate.ManifestSHA
+	}
+	_, writeErr := io.WriteString(f, line+"\n")
 	closeErr := f.Close()
 	if err := errors.Join(writeErr, closeErr); err != nil {
 		return "", err
@@ -188,7 +238,26 @@ func (a *App) adminRunUpdate(w http.ResponseWriter, r *http.Request) {
 		fail(w, 503, "служба обновлений ещё не подключена к панели")
 		return
 	}
-	runID, err := queueHostUpdate(root, action)
+	if _, err := os.Lstat(filepath.Join(root, updateRequestFile)); !os.IsNotExist(err) {
+		fail(w, 409, "другое действие уже выполняется")
+		return
+	}
+	var candidate *updateCandidate
+	if action == "apply" {
+		var requested updateCandidate
+		if err := decodeRequest(w, r, &requested); err != nil {
+			return
+		}
+		status, err := readUpdateStatus(filepath.Join(root, "update-status.json"))
+		if err != nil || !requested.valid() || requested != status.candidate() ||
+			requested.Channel != a.accounts.policy().Updates.Channel || status.Latest == status.Installed ||
+			(status.State != "available" && status.State != "held") {
+			fail(w, 409, "сборка изменилась или не проверена; выполните новую проверку")
+			return
+		}
+		candidate = &requested
+	}
+	runID, err := queueHostUpdate(root, action, candidate)
 	if errors.Is(err, os.ErrExist) {
 		fail(w, 409, "другое действие уже выполняется")
 		return

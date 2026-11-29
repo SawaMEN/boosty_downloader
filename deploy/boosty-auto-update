@@ -88,6 +88,13 @@ check_only=0
 apply_override=0
 rollback=0
 web_run=''
+confirmed_channel=''
+confirmed_version=''
+confirmed_sha=''
+confirmed_manifest=''
+legacy_apply=0
+latest_sha=''
+manifest_sha=''
 case "${1:-}" in
   '') ;;
   --force) force=1 ;;
@@ -171,21 +178,31 @@ fd=os.open(sys.argv[1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
 with os.fdopen(fd, 'rb') as f:
     if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):
         sys.exit(1)
-    data=f.read(65)
+    data=f.read(257)
     match=re.fullmatch(rb'(check|apply|rollback) ([0-9a-f]{32})\n', data)
-    if not match:
-        sys.exit(1)
-    print(match[1].decode(), match[2].decode())
+    if match:
+        print(match[1].decode(), match[2].decode())
+    else:
+        match=re.fullmatch(rb'apply ([0-9a-f]{32}) (dev|stable) (dev-[0-9a-f]{40}|v(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)) ([0-9a-f]{40}) ([0-9a-f]{64})\n', data)
+        if not match or len(data)>256 or len(match[3])>64:
+            sys.exit(1)
+        if match[2]==b'dev' and match[3]!=b'dev-'+match[4] or match[2]==b'stable' and not match[3].startswith(b'v'):
+            sys.exit(1)
+        print('apply', *(field.decode() for field in match.groups()))
 PY
 )"; then
-    read -r action web_run <<< "$request"
+    read -r action web_run confirmed_channel confirmed_version confirmed_sha confirmed_manifest <<< "$request"
     case "$action" in
       check) force=1; check_only=1 ;;
-      apply) force=1; apply_override=1 ;;
+      apply)
+        force=1
+        if [[ -z "$confirmed_sha" ]]; then legacy_apply=1; else apply_override=1; fi ;;
       rollback) rollback=1 ;;
     esac
   else
     rm -f -- "$REQUEST"
+    # Invalid web requests must not fall through to scheduled installation.
+    exit 1
   fi
 fi
 
@@ -217,13 +234,14 @@ status() {
     can_rollback=1
   fi
   if release_is_held; then held_candidate=1; fi
-  BD_HELD="$held_candidate" BD_RUN="$web_run" BD_ROLLBACK="$can_rollback" BD_STATE="$state" BD_DETAIL="$message" BD_CHANNEL="$channel" BD_LATEST="$latest" BD_INSTALLED="$current" BD_APPLY="$apply" \
+  BD_HELD="$held_candidate" BD_RUN="$web_run" BD_ROLLBACK="$can_rollback" BD_STATE="$state" BD_DETAIL="$message" BD_CHANNEL="$channel" BD_LATEST="$latest" BD_LATEST_SHA="$latest_sha" BD_MANIFEST_SHA="$manifest_sha" BD_INSTALLED="$current" BD_APPLY="$apply" \
     python3 - "$STATUS" <<'PY' || return 1
 import datetime,json,os,sys,tempfile
 path=sys.argv[1]
 data={'checkedAt':datetime.datetime.now(datetime.timezone.utc).isoformat(),
       'state':os.environ['BD_STATE'],'detail':os.environ['BD_DETAIL'],
       'channel':os.environ['BD_CHANNEL'],'latest':os.environ['BD_LATEST'],
+      'latestSha':os.environ['BD_LATEST_SHA'],'manifestSha':os.environ['BD_MANIFEST_SHA'],
       'installed':os.environ['BD_INSTALLED'],'autoApply':os.environ['BD_APPLY']=='1',
       'runId':os.environ['BD_RUN'],'rollbackAvailable':os.environ['BD_ROLLBACK']=='1',
       'autoApplyHeld':os.environ['BD_HELD']=='1'}
@@ -622,6 +640,15 @@ if [[ -e "$NATIVE_TXN" || -L "$NATIVE_TXN" ]]; then
   exit 0
 fi
 
+if ((legacy_apply)); then
+  status failed 'Запрос не содержит подтверждённую сборку; выполните новую проверку.'
+  exit 1
+fi
+if [[ -n "$confirmed_channel" && "$confirmed_channel" != "$channel" ]]; then
+  status failed 'Канал изменился после подтверждения; выполните новую проверку.'
+  exit 1
+fi
+
 if ((rollback)); then
   operation_pending=1
   status rolling_back 'Восстанавливаем предыдущую версию.'
@@ -698,6 +725,14 @@ if [[ ! "$build_sha" =~ ^[a-f0-9]{40}$ ]]; then
   exit 0
 fi
 if [[ "$channel" == stable ]]; then latest="$tag"; else latest="dev-$build_sha"; fi
+latest_sha="$build_sha"
+manifest_sha="$(sha256sum "$work/SHA256SUMS" | cut -d ' ' -f1)"
+if [[ -n "$confirmed_sha" && ( "$confirmed_version" != "$latest" || "$confirmed_sha" != "$latest_sha" || "$confirmed_manifest" != "$manifest_sha" ) ]]; then
+  latest_sha=''
+  manifest_sha=''
+  status failed 'Релиз изменился после подтверждения; выполните новую проверку.'
+  exit 1
+fi
 printf '%s\n' "$latest" > "$LATEST_RELEASE.tmp"
 mv -fT -- "$LATEST_RELEASE.tmp" "$LATEST_RELEASE"
 if [[ "$latest" == "$current" || ( "$channel" == dev && "$current" == "edge-${build_sha:0:12}" ) ]]; then

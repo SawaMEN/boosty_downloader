@@ -739,7 +739,8 @@ class BrowserE2E(unittest.TestCase):
             candidate = root / ".browser-update-status"
             candidate.write_text(json.dumps({
                 "state": "available", "runId": run_id, "channel": "dev",
-                "installed": "dev-current", "latest": "dev-next",
+                "installed": "dev-current", "latest": "dev-" + "b" * 40,
+                "latestSha": "b" * 40, "manifestSha": "c" * 64,
             }))
             candidate.replace(status)
             request.unlink()
@@ -765,7 +766,8 @@ class BrowserE2E(unittest.TestCase):
             expect(page.locator("#updateConfirmDialog")).to_be_visible()
             expect(page.locator("#settingsUpdates")).to_be_visible()
             expect(page.locator("#updateInstalled")).to_have_text("dev-current")
-            expect(page.locator("#updateLatest")).to_have_text("dev-next")
+            expect(page.locator("#updateLatest")).to_have_text("dev-" + "b" * 12)
+            expect(page.locator("#updateConfirmDetail")).to_contain_text("b" * 40)
             expect(page.locator("#updateProgress")).to_be_hidden()
 
             page.set_viewport_size({"width": 320, "height": 800})
@@ -778,10 +780,13 @@ class BrowserE2E(unittest.TestCase):
             page.locator("#adminUpdateApply").click()
             page.locator("#confirmUpdateAction").click()
             expect(page.locator("#adminUpdateReport")).to_contain_text("Запрос передан")
-            self.assertTrue(request.read_text().startswith("apply "))
+            fields = request.read_text().split()
+            self.assertEqual(fields[0], "apply")
+            self.assertEqual(fields[2:], ["dev", "dev-" + "b" * 40, "b" * 40, "c" * 64])
             candidate.write_text(json.dumps({
                 "state": "held", "runId": request.read_text().split()[1], "channel": "dev",
-                "installed": "dev-current", "latest": "dev-next", "autoApplyHeld": True,
+                "installed": "dev-current", "latest": "dev-" + "b" * 40, "autoApplyHeld": True,
+                "latestSha": "b" * 40, "manifestSha": "c" * 64,
             }))
             candidate.replace(status)
             request.unlink()

@@ -390,10 +390,12 @@ const updateStates = {
   unavailable: ['Служба обновлений недоступна', 'failed'],
 };
 const updateConfirmation = {
-  apply: ['Установить обновление?', 'Будет установлен актуальный релиз сохранённого канала. При смене канала возможна установка более ранней версии. Сделайте резервную копию; откат бинарника не откатывает данные.', 'Установить'],
+  apply: ['Установить обновление?', 'Будет установлена только подтверждённая сборка. При смене канала возможна установка более ранней версии. Сделайте резервную копию; откат бинарника не откатывает данные.', 'Установить'],
   rollback: ['Вернуть предыдущую версию?', 'Панель перезапустится. Архивы и настройки останутся на месте.', 'Откатить'],
 };
 let updateActionToConfirm;
+let updateCandidate = null;
+let confirmedUpdateCandidate = null;
 
 function renderUpdateStatus(label, tone, detail, busy = false) {
   const badge = $('updateState');
@@ -430,7 +432,9 @@ function loadAdminUpdates() {
       const expired = active && Date.now() >= updatePollUntil;
       const sameChannel = !updatePolicy?.channel || current.channel===updatePolicy.channel;
       const available = Boolean(sameChannel && current.latest && current.latest !== current.installed &&
-        !['not_checked', 'updated', 'up_to_date'].includes(current.state));
+        ['available', 'held'].includes(current.state) &&
+        /^[a-f0-9]{40}$/.test(current.latestSha || '') && /^[a-f0-9]{64}$/.test(current.manifestSha || ''));
+      updateCandidate = available ? {channel:current.channel, version:current.latest, sha:current.latestSha, manifestSha:current.manifestSha} : null;
       const canAct = webActions && !active && !updateCommandPending;
 
       const notice = $('updateNotice');
@@ -469,6 +473,7 @@ function loadAdminUpdates() {
         renderUpdateStatus(label, tone, detail, active);
       }
     } catch (error) {
+      updateCandidate = null;
       $('updateNotice').disabled = true;
       for (const id of Object.values(updateButtons)) $(id).disabled = true;
       if (Date.now() < updatePollUntil) {
@@ -487,9 +492,13 @@ function loadAdminUpdates() {
 
 function confirmAdminUpdate(action) {
   const [title, detail, label] = updateConfirmation[action];
+  if (action === 'apply' && !updateCandidate) return;
   updateActionToConfirm = action;
+  confirmedUpdateCandidate = action === 'apply' ? {...updateCandidate} : null;
   $('updateConfirmTitle').textContent = title;
-  $('updateConfirmDetail').textContent = detail;
+  $('updateConfirmDetail').textContent = confirmedUpdateCandidate
+    ? `Канал: ${confirmedUpdateCandidate.channel}. Версия: ${confirmedUpdateCandidate.version}. SHA: ${confirmedUpdateCandidate.sha}. ${detail}`
+    : detail;
   $('confirmUpdateAction').textContent = label;
   openDialog('updateConfirmDialog');
 }
@@ -497,12 +506,15 @@ function confirmAdminUpdate(action) {
 async function requestAdminUpdate(action) {
   const trigger = $(updateButtons[action]);
   if (updateCommandPending || trigger.disabled || trigger.hidden) return;
+  const candidate = action === 'apply' ? confirmedUpdateCandidate : null;
+  if (action === 'apply' && !candidate) return;
+  confirmedUpdateCandidate = null;
   updateCommandPending = true;
   $('updateNotice').disabled = true;
   for (const id of Object.values(updateButtons)) $(id).disabled = true;
   renderUpdateStatus('Передаём запрос службе', 'queued', '', true);
   try {
-    await api(`/api/admin/updates/${action}`, {method:'POST', signal: AbortSignal.timeout(10000)});
+    await api(`/api/admin/updates/${action}`, {method:'POST', ...(candidate ? {body:candidate} : {}), signal: AbortSignal.timeout(10000)});
     updatePollUntil = Date.now() + 46 * 60 * 1000;
   } catch (error) {
     toast(error.message, true);
