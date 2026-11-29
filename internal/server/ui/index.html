@@ -7,17 +7,31 @@
 </head>
 <body>
   <div class="night-sky" aria-hidden="true"><span class="moon"></span></div>
-  <section id="loginScreen" class="auth-layout">
+  <section id="sessionScreen" class="auth-layout">
+    <p id="sessionLoading" class="session-loading" role="status">Проверяем сессию…</p>
+    <div id="sessionFailure" class="session-failure card" hidden>
+      <p id="sessionError" role="alert"></p>
+      <button id="retrySession" class="btn subtle" type="button">Повторить</button>
+    </div>
+    <noscript>Для входа в Boosty Downloader нужен JavaScript.</noscript>
+  </section>
+
+  <section id="loginScreen" class="auth-layout" aria-labelledby="authTitle" hidden>
     <div class="auth-card card">
-      <div class="auth-brand"><span>Boosty</span> Downloader</div>
-      <h1 id="authTitle">Вход в загрузчик</h1>
-      <form id="loginForm" class="form-grid">
-        <label>Логин<input id="loginUser" autocomplete="username" required minlength="3" maxlength="32"></label>
-        <label>Пароль<input id="loginPass" type="password" autocomplete="current-password" required minlength="12"></label>
-        <button class="btn primary" id="submitLogin" type="submit">Войти</button>
-      </form>
-      <p id="authError" class="error" role="alert"></p>
-      <div class="auth-bottom" id="registerHint"><span id="registrationMessage">Проверка регистрации…</span><button id="switchAuth" class="text-button" type="button" hidden>Создать аккаунт</button></div>
+      <div class="auth-hero">
+        <div class="auth-brand"><span>Boosty</span> <span>Downloader</span></div>
+        <span class="moon auth-moon" aria-hidden="true"></span>
+      </div>
+      <div class="auth-form">
+        <h1 id="authTitle">Войти</h1>
+        <form id="loginForm" class="form-grid" method="post">
+          <label for="loginUser">Логин<input id="loginUser" name="username" autocomplete="username" required minlength="3" maxlength="32"></label>
+          <label for="loginPass">Пароль<input id="loginPass" name="password" type="password" autocomplete="current-password" required minlength="12"></label>
+          <button class="btn primary" id="submitLogin" type="submit"><span id="submitLoginLabel">Войти</span> <span class="glyph arrow-right" aria-hidden="true"></span></button>
+        </form>
+        <p id="authError" class="error" role="alert"></p>
+        <div class="auth-bottom" id="registerHint"><span id="registrationMessage"></span><button id="switchAuth" class="text-button" type="button" hidden>Создать аккаунт</button></div>
+      </div>
     </div>
   </section>
 

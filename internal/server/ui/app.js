@@ -1,8 +1,9 @@
 'use strict';
 const $ = id => document.getElementById(id);
-const state = {user:null, post:null, jobs:[], boosty:false, feedAuthor:'', nextOffset:'', canMore:false, register:false, authMode:'login', toastTimer:0};
+const state = {user:null, post:null, jobs:[], boosty:false, feedAuthor:'', nextOffset:'', canMore:false, authMode:'login', toastTimer:0};
 let jobsRequest;
 let postRequest = 0;
+let sessionCheckPending = false;
 const optionNames=['Comments','Files','Video','Audio','Sync'];
 const text = (tag,value,cls) => {const node=document.createElement(tag);node.textContent=String(value??'');if(cls)node.className=cls;return node};
 function el(tag,cls,attrs={}){const node=document.createElement(tag);if(cls)node.className=cls;for(const [key,value] of Object.entries(attrs))node.setAttribute(key,value);return node}
@@ -43,30 +44,71 @@ async function api(path,opts={}){
   if(!resp.ok){const error=new Error(result?.error||`HTTP ${resp.status}`);error.status=resp.status;throw error;}
   return result;
 }
-function switchAuth(mode){state.authMode=mode;$('authTitle').textContent=mode==='register'?'Создать аккаунт':'Вход в загрузчик';$('submitLogin').textContent=mode==='register'?'Зарегистрироваться':'Войти';$('loginPass').autocomplete=mode==='register'?'new-password':'current-password';$('switchAuth').textContent=mode==='register'?'У меня есть аккаунт':'Создать аккаунт';$('authError').textContent=''}
-async function publicConfig(){try{const data=await api('/api/public-config');state.register=data.registrationOpen;$('switchAuth').hidden=!state.register;$('registrationMessage').textContent=state.register?'Нет аккаунта?':'Регистрация закрыта администратором';if(!state.register && state.authMode==='register')switchAuth('login')}catch{$('registrationMessage').textContent='Регистрация временно недоступна'}}
-async function init() {
-  publicConfig();
+function switchAuth(mode) {
+  state.authMode = mode;
+  const register = mode === 'register';
+  $('authTitle').textContent = register ? 'Создать аккаунт' : 'Войти';
+  $('submitLoginLabel').textContent = register ? 'Зарегистрироваться' : 'Войти';
+  $('loginPass').autocomplete = register ? 'new-password' : 'current-password';
+  $('switchAuth').textContent = register ? 'У меня есть аккаунт' : 'Создать аккаунт';
+  $('registrationMessage').hidden = register;
+  $('authError').textContent = '';
+}
+
+async function publicConfig() {
   try {
-    state.user = await api('/api/account');
-    enterApp();
-  } catch (error) {
-    if (error.status !== 401) $('authError').textContent = error.message;
+    const {registrationOpen} = await api('/api/public-config', {signal: AbortSignal.timeout(12000)});
+    $('switchAuth').hidden = !registrationOpen;
+    $('registrationMessage').textContent = registrationOpen ? 'Нет аккаунта?' : 'Регистрация закрыта администратором';
+  } catch {
+    $('registrationMessage').textContent = 'Регистрация временно недоступна';
   }
+}
+
+async function init() {
+  if (sessionCheckPending) return;
+  sessionCheckPending = true;
+  $('sessionFailure').hidden = true;
+  $('sessionLoading').hidden = false;
+  try {
+    state.user = await api('/api/account', {signal: AbortSignal.timeout(12000)});
+  } catch (error) {
+    $('sessionLoading').hidden = true;
+    if (error.status === 401) {
+      $('sessionScreen').hidden = true;
+      $('loginScreen').hidden = false;
+      publicConfig();
+    } else {
+      $('sessionError').textContent = error.message;
+      $('sessionFailure').hidden = false;
+    }
+    return;
+  } finally {
+    sessionCheckPending = false;
+  }
+
+  let page = 'home';
+  try {
+    page = sessionStorage.getItem('boosty-page:' + state.user.id) || page;
+  } catch {
+    // Storage can be blocked by browser privacy settings.
+  }
+  enterApp({page});
 }
 async function onLogin(event){event.preventDefault();$('authError').textContent='';$('submitLogin').disabled=true;
  try{const method=state.authMode==='register'?'register':'login';await api(`/api/account/${method}`,{method:'POST',body:{username:$('loginUser').value.trim(),password:$('loginPass').value}});
-  try{state.user=await api('/api/account')}catch(e){if(e.status===401)throw new Error('Пароль принят, но браузер не сохранил сессию. Разрешите cookies для HTTPS-адреса панели и повторите вход.');throw e}
+  try{state.user=await api('/api/account', {signal: AbortSignal.timeout(12000)})}catch(e){if(e.status===401)throw new Error('Пароль принят, но браузер не сохранил сессию. Разрешите cookies для HTTPS-адреса панели и повторите вход.');throw e}
   $('loginPass').value='';enterApp({focus: true})}
  catch(e){$('authError').textContent=e.message}finally{$('submitLogin').disabled=false}}
-function enterApp({focus = false} = {}) {
+function enterApp({focus = false, page = 'home'} = {}) {
+  $('sessionScreen').hidden = true;
   $('loginScreen').hidden = true;
   $('appScreen').hidden = false;
   $('userName').textContent = state.user.username;
   $('userInitial').textContent = state.user.username.slice(0,1).toUpperCase();
   $('userRole').textContent = state.user.admin ? 'Администратор' : 'Участник';
   updatePermissionUI();
-  nav('home', {focus});
+  if (!nav(page, {focus})) nav('home', {focus});
   refreshAll();
   if (state.user.admin) loadAdminUpdates();
 }
@@ -80,6 +122,11 @@ function nav(page, {focus = true} = {}) {
   if (!button || button.hidden) return;
   const previous = state.page;
   state.page = page;
+  try {
+    sessionStorage.setItem('boosty-page:' + state.user.id, page);
+  } catch {
+    // Navigation works even without session storage.
+  }
   document.querySelectorAll('.page').forEach(node => node.classList.toggle('active', node.id === `page-${page}`));
   document.querySelectorAll('#navigation [data-page]').forEach(node => {
     node.classList.toggle('active', node === button);
@@ -102,6 +149,7 @@ function nav(page, {focus = true} = {}) {
   if (page === 'shared') refreshShared();
   if (page === 'boosty') refreshBoosty();
   if (page === 'settings' && state.user?.admin && !currentPolicy) loadAdminPanel();
+  return true;
 }
 function showSettings(section) {
   if (section === 'updates') loadAdminUpdates();
@@ -336,6 +384,7 @@ async function connectBoosty(method) {
 function events(){
  $('loginForm').addEventListener('submit',onLogin);
  $('switchAuth').onclick=()=>switchAuth(state.authMode==='login'?'register':'login');
+ $('retrySession').onclick=init;
  $('logout').onclick=async()=>{
    try { await api('/api/account/logout', {method:'POST'}); }
    catch (error) { toast(error.message, true); return; }
