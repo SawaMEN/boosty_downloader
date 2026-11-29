@@ -70,7 +70,7 @@ jobs:
         with:
           name: server-race-test
           path: ${{ runner.temp }}/server-race.test
-          retention-days: 3
+          retention-days: 1
           compression-level: 0
           if-no-files-found: error
   server-tests:
@@ -220,7 +220,7 @@ jobs:
         with:
           name: boosty-downloader-linux-${{ matrix.arch }}
           path: dist/*
-          retention-days: 14
+          retention-days: 7
           if-no-files-found: error
           compression-level: 0
   installation-smoke:
