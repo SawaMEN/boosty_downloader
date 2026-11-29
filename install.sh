@@ -669,12 +669,9 @@ if [[ "$(cat "$ETC/tls/mode" 2>/dev/null || echo '')" == letsencrypt ]]; then
 fi
 install -m 0755 "$ROOT/deploy/boosty-auto-update" /usr/local/bin/bdy-auto-update
 install -m 0644 "$ROOT/deploy/systemd/boosty-downloader-update.service" /etc/systemd/system/
-install -m 0644 "$ROOT/deploy/systemd/boosty-downloader-update.timer" /etc/systemd/system/
 systemctl daemon-reload
-systemctl enable --now boosty-downloader-update.timer ||
-  say 'Предупреждение: таймер проверки обновлений не запущен.'
 /usr/local/bin/bdy-auto-update --enable-web ||
-  say 'Предупреждение: веб-управление обновлениями подключится при запуске таймера.'
+  say 'Предупреждение: проверьте запуск таймера и веб-службы обновлений.'
 
 display="$PUBLIC_HOST"
 [[ "$display" == *:* ]] && display="[$display]"

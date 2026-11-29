@@ -57,16 +57,16 @@ async function init() {
 async function onLogin(event){event.preventDefault();$('authError').textContent='';$('submitLogin').disabled=true;
  try{const method=state.authMode==='register'?'register':'login';await api(`/api/account/${method}`,{method:'POST',body:{username:$('loginUser').value.trim(),password:$('loginPass').value}});
   try{state.user=await api('/api/account')}catch(e){if(e.status===401)throw new Error('Пароль принят, но браузер не сохранил сессию. Разрешите cookies для HTTPS-адреса панели и повторите вход.');throw e}
-  $('loginPass').value='';enterApp()}
+  $('loginPass').value='';enterApp({focus: true})}
  catch(e){$('authError').textContent=e.message}finally{$('submitLogin').disabled=false}}
-function enterApp() {
+function enterApp({focus = false} = {}) {
   $('loginScreen').hidden = true;
   $('appScreen').hidden = false;
   $('userName').textContent = state.user.username;
   $('userInitial').textContent = state.user.username.slice(0,1).toUpperCase();
   $('userRole').textContent = state.user.admin ? 'Администратор' : 'Участник';
   updatePermissionUI();
-  nav('home');
+  nav('home', {focus});
   refreshAll();
   if (state.user.admin) loadAdminUpdates();
 }
@@ -75,7 +75,7 @@ function toggleSidebar(open) {
   $('sidebarBackdrop').hidden = !open;
   $('mobileMenu').setAttribute('aria-expanded', String(open));
 }
-function nav(page) {
+function nav(page, {focus = true} = {}) {
   const button = [...$('navigation').querySelectorAll('[data-page]')].find(node => node.dataset.page === page);
   if (!button || button.hidden) return;
   const previous = state.page;
@@ -89,11 +89,13 @@ function nav(page) {
   const menuWasOpen = $('sidebar').classList.contains('open');
   toggleSidebar(false);
 
-  if (page !== previous || menuWasOpen) {
+  if (focus && (page !== previous || menuWasOpen)) {
     const title = $(`page-${page}`).querySelector('.page-heading h2');
     title.tabIndex = -1;
     title.focus({preventScroll:true});
-    if (title.getBoundingClientRect().top < 0) title.scrollIntoView({block:'start'});
+    if (title.getBoundingClientRect().top < document.querySelector('.topbar').getBoundingClientRect().bottom) {
+      title.scrollIntoView({block:'start'});
+    }
   }
   if (page === 'library') { refreshLibraryCatalog(); loadAuthors(); refreshTrash(); }
   if (page === 'authors') { loadAuthors(); refreshImports(); }
@@ -374,6 +376,7 @@ function events(){
    const heading = $('updatesTitle');
    heading.focus({preventScroll:true});
    heading.scrollIntoView({block:'nearest'});
+   confirmAdminUpdate('apply');
  };
  $('quickPost').onclick=()=>openDialog('postEntryDialog');
  $('closePostEntry').onclick=()=>$('postEntryDialog').close();

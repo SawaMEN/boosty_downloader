@@ -15,23 +15,38 @@ import (
 // The host updater verifies and applies releases. The web panel can only
 // queue predefined operations.
 type AutoUpdatePolicy struct {
-	Channel    string `json:"channel"`
-	CheckHours int    `json:"checkHours"`
-	AutoApply  bool   `json:"autoApply"`
+	Channel      string `json:"channel"`
+	CheckSeconds int    `json:"checkSeconds"`
+	CheckHours   int    `json:"checkHours"` // Compatibility with older host updaters and API clients.
+	AutoApply    bool   `json:"autoApply"`
 }
 
 func defaultAutoUpdatePolicy() AutoUpdatePolicy {
-	return AutoUpdatePolicy{Channel: "dev", CheckHours: 24, AutoApply: false}
+	return AutoUpdatePolicy{Channel: "dev", CheckSeconds: 86400, CheckHours: 24}
 }
 
 func validateAutoUpdatePolicy(p AutoUpdatePolicy) error {
 	if p.Channel != "stable" && p.Channel != "dev" {
 		return errors.New("канал обновлений: dev (stable поддерживается для старых настроек)")
 	}
-	if p.CheckHours < 1 || p.CheckHours > 168 {
-		return errors.New("интервал проверки обновлений: от 1 до 168 часов")
+	if p.CheckSeconds == 0 && p.CheckHours >= 1 && p.CheckHours <= 168 {
+		return nil
+	}
+	if p.CheckSeconds < 30 || p.CheckSeconds > 86400 || p.CheckSeconds%30 != 0 {
+		return errors.New("интервал проверки обновлений: от 30 секунд до суток с шагом 30 секунд")
 	}
 	return nil
+}
+
+func (p AutoUpdatePolicy) withCheckSeconds() AutoUpdatePolicy {
+	if p.CheckSeconds == 0 {
+		p.CheckSeconds = 86400
+		if p.CheckHours >= 1 && p.CheckHours <= 24 {
+			p.CheckSeconds = p.CheckHours * 3600
+		}
+	}
+	p.CheckHours = (p.CheckSeconds + 3599) / 3600
+	return p
 }
 
 type updateStatus struct {

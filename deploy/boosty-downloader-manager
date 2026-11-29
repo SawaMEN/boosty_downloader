@@ -21,7 +21,7 @@ need_root() { [[ $EUID -eq 0 ]] || die 'Запустите через sudo: sudo
 maintenance_lock() {
   mkdir -p /run/lock
   exec 9>/run/lock/boosty-downloader-maintenance.lock
-  flock -n 9 || die 'Обслуживание уже выполняется. Повторите после завершения.'
+  flock -w "${1:-0}" 9 || die 'Обслуживание уже выполняется. Повторите после завершения.'
 }
 docker_cmd() {
   local -a files=(-f "$PROJECT/compose.yaml")
@@ -226,7 +226,7 @@ uninstall() {
       [[ "$answer" == y || "$answer" == Y ]] || { echo 'Удаление отменено.'; return 0; }
     fi
   fi
-  maintenance_lock
+  maintenance_lock 30
   kind="$(mode)"
   local -a roots=(/usr/local/boosty-downloader "$PROJECT" "$PROJECT.prev" /opt/boosty-downloader-go)
   # These root-owned installer staging/rollback directories are project-specific.
@@ -360,7 +360,7 @@ case "${1:-menu}" in
   start|stop|restart) maintenance_lock; operate "$1"; ok 'Команда выполнена.';;
   logs) case "${2:-}" in '') operate logs;; --follow|-f) operate follow;; *) die 'logs [--follow]';; esac;;
   reset-password|credentials) reset_password;;
-  update) update "${2:---force}";;
+  update) update "${2:---check}";;
   rollback) update --rollback;;
   reinstall) curl -fsSL --retry 2 "$REPO" | bash;;
   uninstall|remove) shift; uninstall "$@";;
