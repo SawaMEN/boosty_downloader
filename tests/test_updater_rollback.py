@@ -190,5 +190,124 @@ esac
         self.assertEqual((result["state"], result["latest"]), ("held", release))
 
 
+
+class CertRenewalTest(unittest.TestCase):
+    """Exercise TLS publication with real PEMs and isolated service stubs."""
+
+    def setUp(self):
+        scratch = tempfile.TemporaryDirectory(prefix="boosty-renew-")
+        self.addCleanup(scratch.cleanup)
+        self.root = Path(scratch.name)
+        self.etc = self.root / "etc"
+        self.tls = self.etc / "tls"
+        self.acme = self.etc / "acme/live/boosty-downloader"
+        self.bin = self.root / "bin"
+        for path in (self.tls, self.acme, self.bin):
+            path.mkdir(parents=True)
+        (self.tls / "mode").write_text("letsencrypt\n")
+        (self.etc / "mode").write_text("native\n")
+        (self.etc / "environment").write_text("BD_PORT=18443\n")
+        for path, cn in ((self.tls, "old"), (self.acme, "new")):
+            subprocess.run(["openssl", "req", "-x509", "-newkey", "ec",
+                            "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes",
+                            "-days", "2", "-subj", f"/CN={cn}",
+                            "-keyout", str(path / "privkey.pem"),
+                            "-out", str(path / "fullchain.pem")],
+                           check=True, capture_output=True)
+        self.old = self.pair(self.tls)
+        self.new = self.pair(self.acme)
+        source = Path(__file__).resolve().parents[1] / "deploy/boosty-downloader-cert-renew"
+        script = source.read_text()
+        for original, replacement in {
+            "/etc/boosty-downloader": str(self.etc),
+            "/var/lib/boosty-downloader": str(self.root / "data"),
+            "/opt/boosty-downloader": str(self.root / "project"),
+            "/run/lock": str(self.root / "lock"),
+            "-o root -g boosty-downloader ": "",
+        }.items():
+            self.assertIn(original, script)
+            script = script.replace(original, replacement)
+        self.script = self.root / "renew"
+        self.script.write_text(script)
+        self.stub("certbot", 'exit 0')
+        self.stub("curl", '[[ ! -e "$FIXTURE/unhealthy" ]] || ! cmp -s "$FIXTURE/etc/tls/fullchain.pem" "$FIXTURE/etc/acme/live/boosty-downloader/fullchain.pem"')
+        self.stub("sleep", 'exit 0')
+        self.stub("systemctl", 'echo native >> "$FIXTURE/restarts"; [[ ! -e "$FIXTURE/fail-once" ]] || { rm "$FIXTURE/fail-once"; exit 1; }')
+        self.stub("docker", 'echo "$*" >> "$FIXTURE/restarts"')
+
+    def stub(self, name, body):
+        path = self.bin / name
+        path.write_text("#!/usr/bin/env bash\nset -eu\n" + body + "\n")
+        path.chmod(0o755)
+
+    @staticmethod
+    def pair(path):
+        return tuple((path / name).read_bytes() for name in ("fullchain.pem", "privkey.pem"))
+
+    def run_renew(self, code=0):
+        result = subprocess.run(["bash", str(self.script)], capture_output=True,
+                                text=True, timeout=15, env=dict(os.environ,
+                                PATH=f"{self.bin}:{os.environ['PATH']}", FIXTURE=str(self.root)))
+        self.assertEqual(result.returncode, code, result.stdout + result.stderr)
+
+    def test_success_and_noop(self):
+        self.run_renew()
+        self.assertEqual(self.pair(self.tls), self.new)
+        self.run_renew()
+        self.assertEqual((self.root / "restarts").read_text(), "native\n")
+        self.assertFalse((self.tls / ".renew-pending").exists())
+
+    def test_mismatched_key_rejected_before_restart(self):
+        (self.acme / "privkey.pem").write_bytes(self.old[1])
+        self.run_renew(1)
+        self.assertEqual(self.pair(self.tls), self.old)
+        self.assertFalse((self.root / "restarts").exists())
+        self.assertFalse((self.tls / ".renew-pending").exists())
+
+    def test_restart_failure_rolls_back_and_retries(self):
+        (self.root / "fail-once").touch()
+        self.run_renew(1)
+        self.assertEqual(self.pair(self.tls), self.old)
+        self.assertFalse((self.tls / ".renew-pending").exists())
+        self.run_renew()
+        self.assertEqual(self.pair(self.tls), self.new)
+
+    def test_unhealthy_new_service_rolls_back(self):
+        (self.root / "unhealthy").touch()
+        self.run_renew(1)
+        self.assertEqual(self.pair(self.tls), self.old)
+        self.assertEqual((self.root / "restarts").read_text(), "native\nnative\n")
+
+    def test_interrupted_pair_recovers_before_renewal(self):
+        pending = self.tls / ".renew-pending/old"
+        pending.mkdir(parents=True)
+        for name, content in zip(("fullchain.pem", "privkey.pem"), self.old):
+            (pending / name).write_bytes(content)
+        (self.tls / "fullchain.pem").write_bytes(self.new[0])
+        self.stub("certbot", 'exit 1')
+        self.run_renew(1)
+        self.assertEqual(self.pair(self.tls), self.old)
+        self.assertFalse(pending.parent.exists())
+
+    def test_docker_gpu_restart(self):
+        (self.etc / "mode").write_text("docker\n")
+        (self.etc / "video-mode").write_text("nvidia\n")
+        self.run_renew()
+        self.assertEqual(self.pair(self.tls), self.new)
+        command = (self.root / "restarts").read_text()
+        self.assertIn("compose.gpu-nvidia.yaml", command)
+        self.assertTrue(command.rstrip().endswith("restart"))
+
+    def test_failed_recovery_retains_journal(self):
+        self.stub("systemctl", 'exit 1')
+        self.run_renew(1)
+        self.assertEqual(self.pair(self.tls), self.old)
+        self.assertTrue((self.tls / ".renew-pending/old/privkey.pem").exists())
+        self.stub("systemctl", 'exit 0')
+        self.run_renew()
+        self.assertEqual(self.pair(self.tls), self.new)
+        self.assertFalse((self.tls / ".renew-pending").exists())
+
+
 if __name__ == "__main__":
     unittest.main()

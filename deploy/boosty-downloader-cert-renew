@@ -1,26 +1,101 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
+umask 077
 ETC=/etc/boosty-downloader
 DATA=/var/lib/boosty-downloader
-MODE="$ETC/tls/mode"
-[[ -f "$MODE" && "$(cat "$MODE")" == letsencrypt ]] || exit 0
-command -v certbot >/dev/null || { echo 'certbot не найден.' >&2;exit 1; }
+TLS="$ETC/tls"
+PENDING="$TLS/.renew-pending"
+[[ -f "$TLS/mode" && "$(cat "$TLS/mode")" == letsencrypt ]] || exit 0
 mkdir -p /run/lock
 exec 9>/run/lock/boosty-downloader-maintenance.lock
 flock -n 9 || { echo 'Обслуживание уже выполняется; продление будет повторено таймером.'; exit 0; }
+mode="$(cat "$ETC/mode" 2>/dev/null || echo none)"
+case "$mode" in native|docker) ;; *) echo 'Неизвестный режим установки.' >&2; exit 1;; esac
+
+health() {
+  local port host probe=127.0.0.1 i
+  port="$(sed -nE 's/^BD_PORT="?([0-9]+)"?$/\1/p' "$ETC/environment" | head -n1)" || return 1
+  host="$(cat "$ETC/public-host" 2>/dev/null || true)"
+  if [[ "$host" == ::1 || ( "$mode" == docker && "$host" == *:* ) ]]; then probe='[::1]'; fi
+  [[ "$port" =~ ^[0-9]{1,5}$ ]] || return 1
+  for i in {1..25}; do
+    if curl --noproxy '*' --silent --show-error --insecure --fail --max-time 3 "https://$probe:$port/healthz" >/dev/null 2>&1; then return 0; fi
+    sleep 2
+  done
+  return 1
+}
+
+restart() {
+  if [[ "$mode" == native ]]; then
+    systemctl restart boosty-downloader.service || return 1
+  else
+    local project=/opt/boosty-downloader gpu
+    local -a files=(-f "$project/compose.yaml")
+    gpu="$(cat "$ETC/video-mode" 2>/dev/null || echo none)"
+    case "$gpu" in amd|intel) files+=(-f "$project/compose.gpu-amd.yaml");; nvidia) files+=(-f "$project/compose.gpu-nvidia.yaml");; esac
+    docker compose --project-name boosty-downloader --project-directory "$project" "${files[@]}" restart || return 1
+  fi
+  health
+}
+
+valid_pair() {
+  local cert_pub key_pub
+  cert_pub="$(openssl x509 -in "$1" -noout -pubkey)" || return 1
+  key_pub="$(openssl pkey -in "$2" -passin pass: -pubout)" || return 1
+  [[ -n "$cert_pub" && "$cert_pub" == "$key_pub" ]]
+}
+
+# Each rename replaces one complete PEM. The private transaction directory
+# remains until BOTH files and the restarted service are known to be good.
+publish_pair() {
+  local source="$1" name
+  for name in fullchain.pem privkey.pem; do
+    cp -p -- "$source/$name" "$PENDING/$name.next" || return 1
+    mv -fT -- "$PENDING/$name.next" "$TLS/$name" || return 1
+  done
+}
+
+finish_transaction() {
+  local retired
+  retired="$(mktemp -d "$TLS/.renew-retired.XXXXXXXX")" || return 1
+  rmdir -- "$retired" || return 1
+  mv -T -- "$PENDING" "$retired" || return 1
+  rm -rf -- "$retired"
+}
+
+restore_previous() {
+  valid_pair "$PENDING/old/fullchain.pem" "$PENDING/old/privkey.pem" || return 1
+  publish_pair "$PENDING/old" && restart && finish_transaction
+}
+
+# Recover a previously interrupted publication before asking ACME to renew.
+if [[ -e "$PENDING" || -L "$PENDING" ]]; then
+  [[ -d "$PENDING" && ! -L "$PENDING" ]] || { echo 'Некорректный журнал продления TLS.' >&2; exit 1; }
+  if ! restore_previous; then
+    echo 'Не удалось восстановить TLS; журнал сохранён.' >&2
+    exit 1
+  fi
+fi
+
+command -v certbot >/dev/null || { echo 'certbot не найден.' >&2; exit 1; }
 certbot renew --non-interactive --quiet --config-dir "$ETC/acme" --work-dir "$DATA/acme-work" --logs-dir "$DATA/acme-logs"
 certdir="$ETC/acme/live/boosty-downloader"
-[[ -r "$certdir/fullchain.pem" && -r "$certdir/privkey.pem" ]] || { echo 'Нет сертификатов для продления.' >&2;exit 1; }
-if cmp -s "$certdir/fullchain.pem" "$ETC/tls/fullchain.pem" && cmp -s "$certdir/privkey.pem" "$ETC/tls/privkey.pem";then exit 0;fi
-install -m 0640 -o root -g boosty-downloader "$certdir/fullchain.pem" "$ETC/tls/fullchain.pem"
-install -m 0640 -o root -g boosty-downloader "$certdir/privkey.pem" "$ETC/tls/privkey.pem"
-mode="$(cat "$ETC/mode" 2>/dev/null || echo none)"
-if [[ "$mode" == native ]];then systemctl restart boosty-downloader.service
-elif [[ "$mode" == docker ]];then
-  project=/opt/boosty-downloader
-  files=(-f "$project/compose.yaml")
-  gpu="$(cat "$ETC/video-mode" 2>/dev/null || echo none)"
-  case "$gpu" in amd|intel) files+=(-f "$project/compose.gpu-amd.yaml");; nvidia) files+=(-f "$project/compose.gpu-nvidia.yaml");; esac
-  docker compose --project-name boosty-downloader --project-directory "$project" "${files[@]}" restart
+if cmp -s "$certdir/fullchain.pem" "$TLS/fullchain.pem" && cmp -s "$certdir/privkey.pem" "$TLS/privkey.pem"; then exit 0; fi
+valid_pair "$TLS/fullchain.pem" "$TLS/privkey.pem" || { echo 'Текущая пара TLS повреждена; требуется ручное восстановление.' >&2; exit 1; }
+stage="$(mktemp -d "$TLS/.renew-stage.XXXXXXXX")"
+trap 'rm -rf -- "$stage"' EXIT
+mkdir "$stage/old" "$stage/new"
+for name in fullchain.pem privkey.pem; do
+  cp -p -- "$TLS/$name" "$stage/old/$name"
+  install -m 0640 -o root -g boosty-downloader "$certdir/$name" "$stage/new/$name"
+done
+valid_pair "$stage/new/fullchain.pem" "$stage/new/privkey.pem" && openssl x509 -in "$stage/new/fullchain.pem" -checkend 0 -noout >/dev/null || { echo 'Новая пара TLS недействительна.' >&2; exit 1; }
+mv -T -- "$stage" "$PENDING"
+if publish_pair "$PENDING/new" && restart; then
+  finish_transaction
+  echo 'Сертификаты Boosty Downloader обновлены.'
+else
+  echo 'Не удалось применить сертификаты TLS; выполняется откат.' >&2
+  if ! restore_previous; then echo 'Откат TLS не завершён; журнал сохранён для повторной попытки.' >&2; fi
+  exit 1
 fi
-echo 'Сертификаты Boosty Downloader обновлены.'
