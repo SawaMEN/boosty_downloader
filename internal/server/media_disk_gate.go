@@ -6,8 +6,8 @@ import (
 )
 
 // One process serves a single data directory. Coordinate ordinary guarded
-// writes across owners, not whole downloads. This cannot reserve space
-// against subprocesses, unguarded metadata or external writers.
+// writes across owners, not whole downloads. Active FFmpeg reservations
+// are registered under this same gate. External writers are not covered.
 var mediaDiskWriteGate = make(chan struct{}, 1)
 
 func acquireMediaDiskWrite(ctx context.Context) (func(), error) {

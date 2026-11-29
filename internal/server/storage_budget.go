@@ -184,7 +184,7 @@ func (w guardedWriter) Write(p []byte) (int, error) {
 	// The process-wide gate covers the physical free-space check and the
 	// actual write, including writers whose policy currently has no quota.
 	// Network reads happen outside this gate. Acquire it before budget.mu.
-	release, err := acquireMediaDiskWrite(w.ctx)
+	release, err := acquireMediaDiskWriteFor(w.ctx, int64(len(p)))
 	if err != nil {
 		return 0, err
 	}

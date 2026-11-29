@@ -1,10 +1,12 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -123,5 +125,110 @@ func TestMediaMuxSlotReleasedAfterProcessFailure(t *testing.T) {
 	output = filepath.Join(dir, "next.mp4")
 	if err := runBoundedMediaMuxFor(context.Background(), "/bin/sh", []string{"-c", "printf 123 > \"$1\"", "fixture", output}, output, 5, time.Second); err != nil {
 		t.Fatal("failed process retained mux slot", err)
+	}
+}
+
+func TestMediaMuxReservationBlocksCompetingWritesAndReleases(t *testing.T) {
+	root := t.TempDir()
+	_, free, err := filesystemBytes(root)
+	if err != nil || free < 4<<20 {
+		t.Skip("not enough fixture disk space")
+	}
+	ctx := withStorageBudget(context.Background(), root, "owner", 1, 0)
+	b := ctx.Value(storageBudgetKey{}).(*storageBudget)
+	// Consume almost all admissible headroom without allocating the disk.
+	b.minFree = free - (1 << 20)
+	limit, release, err := reserveMediaMuxOutput(ctx, filepath.Join(root, "mux.mp4"), 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	if limit <= 0 || limit > 1<<20 {
+		t.Fatalf("invalid reserved limit %d", limit)
+	}
+	// A write larger than the unreserved headroom cannot proceed even
+	// when its own policy has no disk limit.
+	for _, base := range []context.Context{context.Background(), ctx} {
+		wait, cancel := context.WithTimeout(base, 40*time.Millisecond)
+		var out bytes.Buffer
+		n, err := guardedCopy(wait, &out, strings.NewReader(strings.Repeat("a", guardedCopyChunkBytes)))
+		cancel()
+		if !errors.Is(err, context.DeadlineExceeded) || n != 0 || out.Len() != 0 {
+			t.Fatalf("writer bypassed reservation: %d %v", n, err)
+		}
+	}
+	wait, cancel := context.WithTimeout(context.Background(), 40*time.Millisecond)
+	meta := filepath.Join(root, "manifest.json")
+	err = writeBudgetedArchiveFile(wait, meta, bytes.Repeat([]byte("x"), guardedCopyChunkBytes))
+	cancel()
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("metadata bypassed reservation: %v", err)
+	}
+	if _, err := os.Lstat(meta); !os.IsNotExist(err) {
+		t.Fatal("blocked metadata was written")
+	}
+	release()
+	release()
+	var out bytes.Buffer
+	if n, err := guardedCopy(context.Background(), &out, strings.NewReader("ok")); n != 2 || err != nil {
+		t.Fatalf("writer did not resume after release: %d %v", n, err)
+	}
+}
+
+func TestMediaMuxReservationDoesNotCreditSparseLength(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "mux.mp4")
+	limit, release, err := reserveMediaMuxOutput(context.Background(), path, 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	f, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Truncate(limit); err != nil {
+		f.Close()
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	unlock, err := acquireMediaDiskWrite(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	left := activeMediaMuxReservation.remaining()
+	unlock()
+	if left != limit {
+		t.Fatalf("sparse apparent length was credited: %d of %d", left, limit)
+	}
+}
+
+func TestMediaMuxReservationReleasedAfterFailedProcess(t *testing.T) {
+	for _, mode := range []string{"start", "overflow", "timeout"} {
+		t.Run(mode, func(t *testing.T) {
+			output := filepath.Join(t.TempDir(), "out.mp4")
+			binary := "/bin/sh"
+			args := []string{"-c", "printf 123456 > \"$1\"", "fixture", output}
+			if mode == "start" {
+				binary = filepath.Join(t.TempDir(), "nonexistent")
+			}
+			if mode == "timeout" {
+				args = []string{"-c", "while :; do :; done"}
+			}
+			if err := runBoundedMediaMuxFor(context.Background(), binary, args, output, 5, 100*time.Millisecond); err == nil {
+				t.Fatal("expected failed mux")
+			}
+			unlock, err := acquireMediaDiskWrite(context.Background())
+			if err != nil {
+				t.Fatal(err)
+			}
+			active := activeMediaMuxReservation != nil
+			unlock()
+			if active {
+				t.Fatal("failed mux retained reservation")
+			}
+		})
 	}
 }

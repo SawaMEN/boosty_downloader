@@ -11,7 +11,7 @@ import (
 // The old inode and temporary replacement coexist until rename, so check
 // the entire new size before writing, then credit the replaced pathname.
 func writeBudgetedArchiveFile(ctx context.Context, path string, data []byte) error {
-	release, err := acquireMediaDiskWrite(ctx)
+	release, err := acquireMediaDiskWriteFor(ctx, int64(len(data)))
 	if err != nil {
 		return err
 	}

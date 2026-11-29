@@ -13,7 +13,8 @@ const mediaMuxPollInterval = 100 * time.Millisecond
 var errMediaMuxLimit = errors.New("FFmpeg: превышен допустимый размер или резерв диска")
 
 // Remux and rendition encoding share a process-wide slot. Network downloads
-// still use their own workers; never hold the media disk-write gate here.
+// still use their own workers; the disk gate is held only to register or
+// release the reservation, never for the lifetime of the subprocess.
 var mediaMuxSlot = make(chan struct{}, 1)
 
 func acquireMediaMuxSlot(ctx context.Context) (func(), error) {
@@ -34,7 +35,7 @@ func acquireMediaMuxSlot(ctx context.Context) (func(), error) {
 
 // The output does not exist yet. Calculate its maximum allowed size from
 // the archive cap, current logical user quota and actual free disk space.
-// This is an upper bound, not a reservation against concurrent workers.
+// The runner registers this upper bound with the shared disk-write gate.
 func mediaMuxOutputLimit(ctx context.Context, maximum int64) (int64, error) {
 	if err := ctx.Err(); err != nil {
 		return 0, err
@@ -116,13 +117,11 @@ func runBoundedMediaMuxFor(ctx context.Context, ffmpeg string, args []string, ou
 		return err
 	}
 	defer release()
-	limit, err := mediaMuxOutputLimit(muxCtx, maximum)
+	limit, releaseDisk, err := reserveMediaMuxOutput(muxCtx, output, maximum)
 	if err != nil {
 		return err
 	}
-	if _, err := os.Lstat(output); !os.IsNotExist(err) {
-		return errors.New("FFmpeg: временный выход уже существует или недоступен")
-	}
+	defer releaseDisk()
 	cmd := exec.CommandContext(muxCtx, ffmpeg, args...)
 	// Do not buffer arbitrary subprocess diagnostics in memory or expose
 	// local paths in an archive error. os/exec discards nil stdout/stderr.
