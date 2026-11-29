@@ -425,12 +425,9 @@ func (s *Storage) restoreArchiveRevision(owner, id, rev string, limits ...int) (
 			return Job{}, errors.New("временное место восстановления занято или небезопасно")
 		}
 	}
-	// Keep the previous finished version before touching its live directory.
-	// A pre-journal crash can leave an extra history snapshot, but never loses
-	// the original live archive or changes ownership/grants.
-	if _, err := s.saveArchiveRevisionLocked(old); err != nil {
-		return Job{}, err
-	}
+	// Prepare and validate the requested history before saving the current
+	// version or publishing a journal. A damaged source must not add a
+	// misleading history entry or replace any live files.
 	if err := os.Mkdir(stage, 0700); err != nil {
 		return Job{}, err
 	}
@@ -454,6 +451,17 @@ func (s *Storage) restoreArchiveRevision(owner, id, rev string, limits ...int) (
 			_ = os.RemoveAll(stage)
 			return Job{}, err
 		}
+	}
+	if s.primary == nil {
+		if err := verifyRevisionRestoreMedia(stage, man); err != nil {
+			_ = os.RemoveAll(stage)
+			return Job{}, err
+		}
+	}
+	// Preserve the current version before changing its live directory.
+	if _, err := s.saveArchiveRevisionLocked(old); err != nil {
+		_ = os.RemoveAll(stage)
+		return Job{}, err
 	}
 	journal.NewManifest, err = revisionRestoreManifestDigest(stage, old.Author, old.PostID)
 	if err != nil {
@@ -636,14 +644,19 @@ func restoredArchiveJob(current Job, man ArchiveManifest) Job {
 	current.ArchiveUpdatedAt = man.CapturedAt
 	current.Subscription = man.Subscription
 	current.RequiredTier = man.RequiredTier
-	current.DoneFiles = len(man.Assets)
-	current.TotalFiles = len(man.Assets)
-	current.CommentsPartial = len(man.Failures) > 0 || man.CommentsStatus == "частично"
+	current.DoneFiles = 0
+	for _, asset := range man.Assets {
+		if asset.Type != "transcoded_video" {
+			current.DoneFiles++
+		}
+	}
+	current.TotalFiles = current.DoneFiles
+	current.Error = archivePartialReason(man, current.DoneFiles, current.TotalFiles)
+	current.CommentsPartial = current.Error != ""
 	current.State = "done"
 	if current.CommentsPartial {
 		current.State = "partial"
 	}
-	current.Error = ""
 	current.AutoSync = false
 	current.SharedWith = nil
 	current.SharedForAll = false
@@ -741,5 +754,5 @@ func (a *App) revisionFile(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	serveArchiveRegular(w, r, base, file)
+	serveArchiveRegular(a.archiveTransfer(w, r, job), r, base, file)
 }

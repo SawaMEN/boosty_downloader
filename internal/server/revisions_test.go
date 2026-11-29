@@ -1,6 +1,9 @@
 package server
 
 import (
+	"bytes"
+	"crypto/sha256"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -192,5 +195,116 @@ func TestRevisionPruningKeepsRecentSnapshots(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(base, "index.html")); err != nil {
 		t.Fatal("pruning touched live archive")
+	}
+}
+
+func TestRevisionRestoreRejectsDamagedMediaBeforePublication(t *testing.T) {
+	for _, mode := range []string{"same-size corruption", "wrong size", "invalid hash", "duplicate", "missing"} {
+		t.Run(mode, func(t *testing.T) {
+			root, key, job, rev, live := revisionRestoreFixture(t)
+			store, err := newStorage(root, key)
+			if err != nil {
+				t.Fatal(err)
+			}
+			history := filepath.Join(store.revisionsDir(job), rev)
+			if err := os.MkdirAll(filepath.Join(history, "media"), 0700); err != nil {
+				t.Fatal(err)
+			}
+			_, man, err := readArchiveManifestNoFollow(history)
+			if err != nil {
+				t.Fatal(err)
+			}
+			original := []byte("original")
+			asset := ArchiveAsset{Filename: "clip.mp4", Type: "ok_video", Size: int64(len(original)), SHA256: fmt.Sprintf("%x", sha256.Sum256(original))}
+			payload := original
+			switch mode {
+			case "same-size corruption":
+				payload = []byte("modified")
+			case "wrong size":
+				payload = []byte("truncated")
+			case "invalid hash":
+				asset.SHA256 = "invalid"
+			}
+			man.Assets = []ArchiveAsset{asset}
+			if mode == "duplicate" {
+				man.Assets = append(man.Assets, asset)
+			}
+			if mode != "missing" {
+				if err := writeAtomic(filepath.Join(history, "media", asset.Filename), payload); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := writeJSON(filepath.Join(history, "manifest.json"), man); err != nil {
+				t.Fatal(err)
+			}
+			before, err := os.ReadFile(filepath.Join(root, "jobs.json"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := store.restoreArchiveRevision(job.OwnerID, job.ID, rev); err == nil {
+				t.Fatal("damaged version was restored")
+			}
+			after, err := os.ReadFile(filepath.Join(root, "jobs.json"))
+			if err != nil || !bytes.Equal(before, after) {
+				t.Fatal("rejected restore changed metadata", err)
+			}
+			html, err := os.ReadFile(filepath.Join(live, "index.html"))
+			if err != nil || string(html) != "current HTML" {
+				t.Fatal("rejected restore changed current files", err)
+			}
+			items, err := store.listArchiveRevisions(job)
+			if err != nil || len(items) != 1 || items[0].ID != rev {
+				t.Fatal("rejected restore created extra history", err)
+			}
+			if _, err := os.Stat(filepath.Join(root, revisionRestoreJournalName)); !os.IsNotExist(err) {
+				t.Fatal("rejected restore published a journal", err)
+			}
+			entries, err := os.ReadDir(filepath.Dir(live))
+			if err != nil || len(entries) != 1 {
+				t.Fatal("rejected restore left a stage", err)
+			}
+		})
+	}
+}
+
+func TestRevisionRestoreVerifiedMediaAndPartialStatus(t *testing.T) {
+	for _, legacy := range []bool{false, true} {
+		root, key, job, rev, live := revisionRestoreFixture(t)
+		store, err := newStorage(root, key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		history := filepath.Join(store.revisionsDir(job), rev)
+		if err := os.MkdirAll(filepath.Join(history, "media"), 0700); err != nil {
+			t.Fatal(err)
+		}
+		_, man, err := readArchiveManifestNoFollow(history)
+		if err != nil {
+			t.Fatal(err)
+		}
+		payload := []byte("verified media")
+		asset := ArchiveAsset{Filename: "clip.mp4", Type: "ok_video", Size: int64(len(payload)), SHA256: fmt.Sprintf("%x", sha256.Sum256(payload))}
+		if legacy {
+			asset.Size, asset.SHA256 = 0, ""
+		}
+		if err := writeAtomic(filepath.Join(history, "media", asset.Filename), payload); err != nil {
+			t.Fatal(err)
+		}
+		man.Assets = []ArchiveAsset{asset}
+		man.CommentsStatus = "ошибка получения"
+		man.CommentsNote = "Ответы недоступны"
+		if err := writeJSON(filepath.Join(history, "manifest.json"), man); err != nil {
+			t.Fatal(err)
+		}
+		restored, err := store.restoreArchiveRevision(job.OwnerID, job.ID, rev)
+		if err != nil || restored.State != "partial" || !restored.CommentsPartial ||
+			!strings.Contains(restored.Error, man.CommentsNote) || restored.SharedForAll ||
+			len(restored.SharedWith) != 0 || restored.AutoSync {
+			t.Fatalf("restored history lost partial status or privacy: %+v %v", restored, err)
+		}
+		actual, err := os.ReadFile(filepath.Join(live, "media", asset.Filename))
+		if err != nil || !bytes.Equal(actual, payload) {
+			t.Fatalf("wrong historical media: %q %v", actual, err)
+		}
 	}
 }
