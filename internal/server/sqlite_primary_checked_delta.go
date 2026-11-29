@@ -31,7 +31,7 @@ func (m *sqliteMetadata) applyCheckedPrimaryDelta(ctx context.Context,
 			if err := sqliteApplyArchive(ctx, tx, sqliteArchiveChange{After: want}); err != nil {
 				return err
 			}
-		} else if !sqliteShadowEqual(have, want) {
+		} else if !sqliteShadowEqualJob(&have, &want) {
 			if err := sqliteApplyArchive(ctx, tx, sqliteArchiveChange{Before: &have, After: want}); err != nil {
 				return err
 			}
@@ -55,7 +55,7 @@ func (m *sqliteMetadata) applyCheckedPrimaryDelta(ctx context.Context,
 			if err := sqliteApplyImport(ctx, tx, sqliteImportChange{After: want}); err != nil {
 				return err
 			}
-		} else if !sqliteShadowEqual(have, want) {
+		} else if !sqliteShadowEqualImport(&have, &want) {
 			if err := sqliteApplyImport(ctx, tx, sqliteImportChange{Before: &have, After: want}); err != nil {
 				return err
 			}

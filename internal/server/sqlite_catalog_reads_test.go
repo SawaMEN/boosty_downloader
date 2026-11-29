@@ -41,6 +41,16 @@ func TestSQLiteCatalogReadsOwnerScopeAndJSONACL(t *testing.T) {
 	if err := app.store.syncSQLiteShadow(context.Background()); err != nil {
 		t.Fatalf("failed to prepare SQL projection: %v", err)
 	}
+	// The worker can finish a redundant full audit between SQL reads.
+	// Freeze it for deterministic assertions of the chosen read path and
+	// forged-grant fallback, without changing production safety checks.
+	app.store.shadow.syncMu.Lock()
+	locked := true
+	defer func() {
+		if locked {
+			app.store.shadow.syncMu.Unlock()
+		}
+	}()
 	mine, sqlUsed := app.store.catalogJobs(context.Background(), "admin", "mine", true)
 	if !sqlUsed || len(mine) != 2 {
 		t.Fatalf("owner catalog SQL index not used: used=%t jobs=%d", sqlUsed, len(mine))
@@ -116,21 +126,21 @@ func TestSQLiteCatalogReadsOwnerScopeAndJSONACL(t *testing.T) {
 
 	// A pending JSON change must not be hidden by a stale SQL query. Holding
 	// the synchronizer lock makes this deterministic even with its worker on.
-	app.store.shadow.syncMu.Lock()
 	private.Title = "New JSON title"
 	if err := app.store.upsert(private); err != nil {
-		app.store.shadow.syncMu.Unlock()
 		t.Fatal(err)
 	}
 	_, sqlUsed = app.store.catalogJobs(context.Background(), "admin", "mine", true)
 	if sqlUsed {
-		app.store.shadow.syncMu.Unlock()
 		t.Fatal("catalog used a stale SQL generation after JSON update")
 	}
+	locked = false
 	app.store.shadow.syncMu.Unlock()
 	if err := app.store.syncSQLiteShadow(context.Background()); err != nil {
 		t.Fatal(err)
 	}
+	app.store.shadow.syncMu.Lock()
+	locked = true
 	_, sqlUsed = app.store.catalogJobs(context.Background(), "admin", "mine", true)
 	if !sqlUsed {
 		t.Fatal("SQL catalog did not recover after reconciliation")

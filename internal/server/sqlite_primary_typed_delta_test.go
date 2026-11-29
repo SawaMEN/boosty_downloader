@@ -103,7 +103,7 @@ func BenchmarkSQLPrimaryTypedDelta(b *testing.B) {
 		if err != nil {
 			b.Fatal(err)
 		}
-		for _, mode := range []string{"generic", "typed"} {
+		for _, mode := range []string{"generic", "typed", "typed-proof"} {
 			b.Run(fmt.Sprintf("%d/%s", n, mode), func(b *testing.B) {
 				b.ReportAllocs()
 				b.ResetTimer()
@@ -112,14 +112,78 @@ func BenchmarkSQLPrimaryTypedDelta(b *testing.B) {
 					var ok bool
 					if mode == "generic" {
 						delta, ok = sqlitePrimaryMakeDelta(img)
-					} else {
+					} else if mode == "typed" {
 						delta, ok = sqlitePrimaryTypedDelta(img, before, after)
+					} else {
+						delta, ok = sqlitePrimaryTypedDeltaWithEqual(img, before, after, sqliteMetadataEqualJob)
 					}
 					if !ok || len(delta.Rows) != 3 {
 						b.Fatal("incorrect delta")
 					}
 				}
 			})
+		}
+	}
+}
+
+func TestSQLPrimaryTypedProofDeltaMatchesGeneric(t *testing.T) {
+	before, after, img, err := typedDeltaFixture(100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := fmt.Sprintf("%024x", 1)
+	job := after[id]
+	job.SharedWith = []string{"new-member"}
+	after[id] = job
+	img.After, err = json.MarshalIndent(after, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	img.NewHash = metadataDigest(img.After)
+	want, ok := sqlitePrimaryMakeDelta(img)
+	got, proved := sqlitePrimaryTypedDeltaWithEqual(img, before, after, sqliteMetadataEqualJob)
+	if !ok || !proved || len(got.Rows) != 4 {
+		t.Fatal("typed proof failed to capture changes")
+	}
+	wantRaw, err := json.Marshal(want)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gotRaw, err := json.Marshal(got)
+	if err != nil || !bytes.Equal(wantRaw, gotRaw) {
+		t.Fatal("typed proof changed journal bytes", err)
+	}
+	// An overly permissive proof must never bypass the exact byte check.
+	if _, ok := sqlitePrimaryTypedDeltaWithEqual(img, before, after, func(_, _ *Job) bool { return true }); ok {
+		t.Fatal("incorrect equality proof bypassed reconstruction")
+	}
+}
+
+func TestSQLPrimaryImportTypedProofDelta(t *testing.T) {
+	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	old := AuthorImport{ID: "import", OwnerID: "owner", Author: "creator", State: "running", CreatedAt: now, UpdatedAt: now}
+	next := old
+	next.NextOffset = "next"
+	next.Scanned = 20
+	before := map[string]AuthorImport{old.ID: old}
+	after := map[string]AuthorImport{next.ID: next}
+	oldRaw, err := json.MarshalIndent(before, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	newRaw, err := json.MarshalIndent(after, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	img := metadataImage{Existed: true, Before: oldRaw, After: newRaw, OldHash: metadataDigest(oldRaw), NewHash: metadataDigest(newRaw)}
+	delta, ok := sqlitePrimaryTypedDeltaWithEqual(img, before, after, sqliteMetadataEqualImport)
+	if !ok || len(delta.Rows) != 1 {
+		t.Fatal("import checkpoint missing from journal")
+	}
+	for _, raw := range [][]byte{oldRaw, newRaw} {
+		recovered, err := sqlitePrimaryExpandDelta(raw, delta)
+		if err != nil || !bytes.Equal(recovered.Before, oldRaw) || !bytes.Equal(recovered.After, newRaw) {
+			t.Fatal("import delta recovery differs", err)
 		}
 	}
 }

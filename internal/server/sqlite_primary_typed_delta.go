@@ -12,6 +12,12 @@ import (
 // an optimization: canonical before bytes and exact reconstructed after bytes
 // are required before selecting the existing v2 journal format.
 func sqlitePrimaryTypedDelta[T any](img metadataImage, before, after map[string]T) (sqlitePrimaryDeltaImage, bool) {
+	return sqlitePrimaryTypedDeltaWithEqual(img, before, after, func(a, b *T) bool {
+		return reflect.DeepEqual(*a, *b)
+	})
+}
+
+func sqlitePrimaryTypedDeltaWithEqual[T any](img metadataImage, before, after map[string]T, equal func(*T, *T) bool) (sqlitePrimaryDeltaImage, bool) {
 	if !img.Existed {
 		return sqlitePrimaryDeltaImage{}, false
 	}
@@ -38,7 +44,7 @@ func sqlitePrimaryTypedDelta[T any](img metadataImage, before, after map[string]
 			delete(rows, id)
 			continue
 		}
-		if reflect.DeepEqual(old, next) {
+		if equal(&old, &next) {
 			continue
 		}
 		encoded, err := json.Marshal(next)
@@ -73,8 +79,8 @@ func sqlitePrimaryTypedDelta[T any](img metadataImage, before, after map[string]
 func encodeSQLitePrimaryTypedJournal(journal sqlitePrimaryTransaction,
 	beforeJobs map[string]Job, beforeImports map[string]AuthorImport,
 	jobs map[string]Job, imports map[string]AuthorImport, limit int) ([]byte, error) {
-	jobDelta, jobsOK := sqlitePrimaryTypedDelta(journal.Jobs, beforeJobs, jobs)
-	importDelta, importsOK := sqlitePrimaryTypedDelta(journal.Imports, beforeImports, imports)
+	jobDelta, jobsOK := sqlitePrimaryTypedDeltaWithEqual(journal.Jobs, beforeJobs, jobs, sqliteMetadataEqualJob)
+	importDelta, importsOK := sqlitePrimaryTypedDeltaWithEqual(journal.Imports, beforeImports, imports, sqliteMetadataEqualImport)
 	if jobsOK && importsOK {
 		raw, err := json.Marshal(sqlitePrimaryDeltaJournal{
 			Version: sqlitePrimaryDeltaVersion, Jobs: jobDelta, Imports: importDelta,

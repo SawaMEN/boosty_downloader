@@ -84,6 +84,12 @@ func sqlitePrimaryExpandDelta(raw []byte, delta sqlitePrimaryDeltaImage) (metada
 	if !ok || delta.Rows == nil {
 		return metadataImage{}, errors.New("invalid SQL delta target or row inventory")
 	}
+	// A canonical, unchanged mirror is already both exact images.
+	// Do not clone its entire row inventory or marshal it twice again.
+	// A nonempty delta or unequal hashes must still take the full path.
+	if len(delta.Rows) == 0 && delta.OldHash == delta.NewHash {
+		return metadataImage{Existed: true, Before: raw, After: raw, OldHash: hash, NewHash: hash}, nil
+	}
 	before := make(map[string]json.RawMessage, len(rows))
 	after := make(map[string]json.RawMessage, len(rows))
 	for id, value := range rows {

@@ -172,3 +172,33 @@ func TestSQLPrimaryDeltaSIGKILL(t *testing.T) {
 		})
 	}
 }
+
+func TestSQLPrimaryExpandUnchangedDelta(t *testing.T) {
+	raw := []byte("{\n  \"a\": 1\n}")
+	hash := metadataDigest(raw)
+	delta := sqlitePrimaryDeltaImage{OldHash: hash, NewHash: hash, Rows: map[string]sqlitePrimaryRowDelta{}}
+	got, err := sqlitePrimaryExpandDelta(raw, delta)
+	if err != nil || !bytes.Equal(got.Before, raw) || !bytes.Equal(got.After, raw) {
+		t.Fatal("unchanged image not recovered", err)
+	}
+	for _, mode := range []string{"missing-rows", "different-hash", "unexpected-row", "noncanonical"} {
+		t.Run(mode, func(t *testing.T) {
+			bad := delta
+			current := raw
+			switch mode {
+			case "missing-rows":
+				bad.Rows = nil
+			case "different-hash":
+				bad.NewHash = metadataDigest([]byte("{}"))
+			case "unexpected-row":
+				bad.Rows = map[string]sqlitePrimaryRowDelta{"a": {Before: json.RawMessage("1"), After: json.RawMessage("2")}}
+			case "noncanonical":
+				current = []byte("{ \"a\": 1 }")
+				bad.OldHash, bad.NewHash = metadataDigest(current), metadataDigest(current)
+			}
+			if _, err := sqlitePrimaryExpandDelta(current, bad); err == nil {
+				t.Fatal("invalid unchanged delta accepted")
+			}
+		})
+	}
+}
