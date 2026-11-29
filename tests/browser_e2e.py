@@ -738,7 +738,7 @@ class BrowserE2E(unittest.TestCase):
             run_id = request.read_text().split()[1]
             candidate = root / ".browser-update-status"
             candidate.write_text(json.dumps({
-                "state": "available", "runId": run_id,
+                "state": "available", "runId": run_id, "channel": "dev",
                 "installed": "dev-current", "latest": "dev-next",
             }))
             candidate.replace(status)
@@ -780,7 +780,7 @@ class BrowserE2E(unittest.TestCase):
             expect(page.locator("#adminUpdateReport")).to_contain_text("Запрос передан")
             self.assertTrue(request.read_text().startswith("apply "))
             candidate.write_text(json.dumps({
-                "state": "held", "runId": request.read_text().split()[1],
+                "state": "held", "runId": request.read_text().split()[1], "channel": "dev",
                 "installed": "dev-current", "latest": "dev-next", "autoApplyHeld": True,
             }))
             candidate.replace(status)
@@ -788,6 +788,26 @@ class BrowserE2E(unittest.TestCase):
             expect(page.locator("#adminUpdateReport")).to_contain_text("Автоустановка пропущена")
             expect(page.locator("#updateNotice")).to_be_hidden()
             expect(page.locator("#adminUpdateApply")).to_be_enabled()
+
+            # Switching policy must hide the result of a previous channel.
+            page.locator("#updateSchedule summary").click()
+            channel = page.locator("#adminUpdateChannel")
+            expect(channel).to_have_value("dev")
+            channel.select_option("stable")
+            with page.expect_response(lambda response: response.url.endswith("/api/admin/policy")
+                                      and response.request.method == "PUT") as saved:
+                page.locator("#adminSavePolicy").click()
+            self.assertEqual(saved.value.json()["updates"]["channel"], "stable")
+            expect(page.locator("#adminUpdateApply")).to_be_hidden(timeout=20000)
+            expect(page.locator("#updateLatest")).to_have_text("—")
+            expect(page.locator("#updateNotice")).to_be_hidden()
+            expect(page.locator("#updateDetail")).to_contain_text("Выполните новую проверку")
+            expect(page.locator("#updateChannelLink")).to_have_text(re.compile("Выпуски Stable"))
+            channel.select_option("dev")
+            with page.expect_response(lambda response: response.url.endswith("/api/admin/policy")
+                                      and response.request.method == "PUT") as saved:
+                page.locator("#adminSavePolicy").click()
+            self.assertEqual(saved.value.json()["updates"]["channel"], "dev")
         finally:
             for path in (marker, request, status):
                 path.unlink(missing_ok=True)

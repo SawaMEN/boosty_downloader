@@ -156,6 +156,61 @@ cp "$FIXTURE/release/$asset" "${@: -1}"
         self.assertEqual(self.run_updater()["state"], "available")
         self.assertEqual(self.server.read_bytes(), b"dev\n")
 
+    def test_stable_source_sha_mismatch_preserves_previous_installation(self):
+        self.stable_policy()
+        self.stable_release("v1.0.0")
+        (self.release / "sha").write_text("c" * 40 + "\n")
+        result = self.run_updater("--apply", code=1)
+        self.assertEqual(result["state"], "failed")
+        self.assertEqual(result["installed"], self.initial)
+        self.assertEqual(self.server.read_bytes(), b"original\n")
+        self.assertFalse((self.etc / "native-update-pending").exists())
+
+    def test_stable_native_sigkill_recovers_after_channel_change(self):
+        self.stable_policy()
+        self.stable_release("v1.0.0", payload=b"candidate\n")
+        self.crash_after_native_rename("etc/installed-release.tmp")
+        self.assertEqual((self.etc / "installed-release").read_text().strip(), "v1.0.0")
+        (self.release / "SHA256SUMS").unlink()
+        (self.release / "stable.json").unlink()
+        self.stable_policy(explicit=False)
+        result = self.run_updater("--check")
+        self.assertEqual((result["channel"], result["state"], result["installed"], result["latest"]),
+                         ("stable", "rolled_back", self.initial, "v1.0.0"))
+        self.assertEqual(self.server.read_bytes(), b"original\n")
+        self.assertEqual((self.tools / "boosty-dbcheck").read_bytes(), b"original\n")
+        self.assertEqual((self.etc / "update-held-release").read_text().strip(), "v1.0.0")
+        self.assertFalse((self.etc / "native-update-pending").exists())
+
+    def test_stable_docker_sigkill_restores_offline(self):
+        project = self.setup_docker_fixture()
+        self.stable_policy()
+        self.stable_release("v1.0.0")
+        (self.root / "crash-build").touch()
+        self.run_updater("--apply", code=-9)
+        (self.root / "crash-build").unlink()
+        self.assertTrue((self.etc / "docker-update-pending").is_dir())
+        (self.release / "SHA256SUMS").unlink()
+        (self.release / "stable.json").unlink()
+        result = self.run_updater("--check")
+        self.assertEqual((result["channel"], result["state"], result["installed"], result["latest"]),
+                         ("stable", "rolled_back", self.initial, "v1.0.0"))
+        self.assertEqual((project / "compose.yaml").read_text(), "original compose\n")
+        self.assertFalse((self.etc / "docker-update-pending").exists())
+        self.assertEqual((self.root / "docker-builds").read_text(), "build\n")
+
+    def test_channel_change_clears_old_candidate_if_release_unavailable(self):
+        self.stable_policy()
+        self.stable_release("v1.0.0")
+        self.assertEqual(self.run_updater("--check")["latest"], "v1.0.0")
+        self.stable_policy(explicit=False)
+        (self.release / "SHA256SUMS").unlink()
+        result = self.run_updater("--check")
+        self.assertEqual((result["channel"], result["state"], result["latest"]),
+                         ("dev", "unavailable", ""))
+        self.assertFalse((self.etc / "update-latest-release").exists())
+        self.assertEqual(self.server.read_text(), "original\n")
+
     def test_unified_release_with_legacy_checksum_alias(self):
         release = self.publish("b", b"unified\n", legacy_alias=True)
         self.assertFalse((self.release / "boosty-dbcheck-linux-amd64").exists())

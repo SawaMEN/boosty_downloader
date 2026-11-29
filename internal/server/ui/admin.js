@@ -390,7 +390,7 @@ const updateStates = {
   unavailable: ['Служба обновлений недоступна', 'failed'],
 };
 const updateConfirmation = {
-  apply: ['Установить обновление?', 'Панель ненадолго перезапустится. Прогресс и результат будут здесь.', 'Установить'],
+  apply: ['Установить обновление?', 'Будет установлен актуальный релиз сохранённого канала. При смене канала возможна установка более ранней версии. Сделайте резервную копию; откат бинарника не откатывает данные.', 'Установить'],
   rollback: ['Вернуть предыдущую версию?', 'Панель перезапустится. Архивы и настройки останутся на месте.', 'Откатить'],
 };
 let updateActionToConfirm;
@@ -458,7 +458,13 @@ function loadAdminUpdates() {
         const [label, tone] = updateStates[current.state] || ['Неизвестный статус', ''];
         let detail = current.detail || '';
         if (!webActions) detail = 'Кнопки станут доступны после запуска обновлённой службы на сервере.';
-        else if (!sameChannel) detail = 'Канал изменён. Выполните новую проверку.';
+        else if (!sameChannel) {
+          detail = 'Канал изменён. Выполните новую проверку.';
+          if (!active) {
+            renderUpdateStatus('Требуется проверка', '', detail);
+            return;
+          }
+        }
         else if (['not_checked', 'up_to_date'].includes(current.state)) detail = '';
         renderUpdateStatus(label, tone, detail, active);
       }

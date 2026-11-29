@@ -485,6 +485,9 @@ native_finish() {
 recover_native_transaction() {
   native_validate || return 1
   latest="$(cat "$NATIVE_TXN/candidate")" || return 1
+  # The administrator may have changed policy since the interrupted update.
+  # Report the candidate's actual channel, never relabel a stale candidate.
+  if [[ "$latest" == v* ]]; then channel=stable; else channel=dev; fi
   local old
   old="$(cat "$NATIVE_TXN/previous")" || return 1
   hold_release "$latest" &&
@@ -570,6 +573,9 @@ docker_finish() {
 recover_docker_transaction() {
   docker_validate || return 1
   latest="$(cat "$DOCKER_TXN/candidate")" || return 1
+  # The administrator may have changed policy since the interrupted update.
+  # Report the candidate's actual channel, never relabel a stale candidate.
+  if [[ "$latest" == v* ]]; then channel=stable; else channel=dev; fi
   local old
   old="$(cat "$DOCKER_TXN/previous")" || return 1
   hold_release "$latest" &&
@@ -638,6 +644,10 @@ if ((force)); then
   now="$(date +%s)"
 elif ! schedule_due; then
   exit 0
+fi
+if [[ "$(cat "$ETC/update-last-channel" 2>/dev/null || true)" != "$channel" ]]; then
+  latest=''
+  rm -f -- "$LATEST_RELEASE"
 fi
 printf '%s\n' "$now" > "$ETC/update-last-check"
 printf '%s\n' "$channel" > "$ETC/update-last-channel"
