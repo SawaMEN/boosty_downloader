@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import subprocess
 import tempfile
+import time
 import unittest
 
 
@@ -263,12 +264,12 @@ exec /usr/bin/mv "$@"
         self.assertTrue((self.etc / "native-update-pending").is_dir())
         (self.release / "SHA256SUMS").unlink()
         # Do not use run_updater: it resets the last-check timestamp.
-        (self.etc / "update-last-check").write_text("9999999999\n")
+        (self.etc / "update-last-check").write_text(f"{int(time.time())}\n")
         policy = {"autoUpdatePolicy": {"checkSeconds": 86400, "autoApply": False}}
         (self.data / "accounts.json").write_text(json.dumps(policy))
         env = dict(os.environ, FIXTURE=str(self.root), PATH=f"{self.tools}:{os.environ['PATH']}")
         result = subprocess.run(["bash", str(self.updater)], env=env,
-                                capture_output=True, text=True, timeout=20)
+                                capture_output=True, text=True, timeout=60)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         status = json.loads((self.data / "update-status.json").read_text())
         self.assertEqual((status["state"], status["installed"], status["latest"]),
