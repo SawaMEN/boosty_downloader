@@ -19,7 +19,7 @@ curl -fsSL https://raw.githubusercontent.com/SawaMEN/boosty_downloader/main/inst
 
 ## Откуда берутся бинарники
 
-1. **Dev:** единственный обновляемый релиз `dev` после успешного CI main. Манифест содержит SHA проверенного коммита.
+1. **Dev:** обновляемый релиз `dev` после успешного CI main. Манифест содержит SHA проверенного коммита. Отдельный ручной stable workflow описан в [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md); он не меняет используемый по умолчанию канал.
 2. **Fallback:** если подходящего релиза нет, выполняется сборка из текущих исходников. При отсутствии Go установщик скачивает официальный архив Go и проверяет SHA-256.
 
 Готовые бинарники `boosty-downloader-linux-amd64` и `boosty-downloader-linux-arm64` публикуются вместе с `SHA256SUMS` в [GitHub Releases](https://github.com/SawaMEN/boosty_downloader/releases/tag/dev). Команда обслуживания встроена: `boosty-downloader dbcheck --help`. Отдельных файлов dbcheck в релизе нет. Native создаёт локальную совместимую копию из проверенного основного бинарника, Docker собирает только основной бинарник. Для старых автообновлений SHA256SUMS сохраняет виртуальные псевдонимы с тем же хешем; проверяйте скачанные файлы через `sha256sum --strict --ignore-missing -c SHA256SUMS` (должен присутствовать бинарник нужной архитектуры). Dev не является стабильным выпуском.

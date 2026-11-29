@@ -1,0 +1,127 @@
+name: Publish stable binaries
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Stable version (vX.Y.Z)
+        required: true
+        type: string
+      commit:
+        description: Exact tested main SHA (40 lowercase hex digits)
+        required: true
+        type: string
+      acceptance_issue:
+        description: Completed maintainer acceptance issue number
+        required: true
+        type: string
+      publish:
+        description: Confirm actual publication after reviewing all real acceptance evidence
+        required: true
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+  actions: read
+  issues: read
+
+concurrency:
+  group: stable-releases
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      identity: ${{ steps.gate.outputs.identity }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Verify acceptance and exact successful CI attempt
+        id: gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+          SHA: ${{ inputs.commit }}
+          ISSUE: ${{ inputs.acceptance_issue }}
+        run: |
+          set -euo pipefail
+          [[ "$SHA" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$ISSUE" =~ ^[1-9][0-9]{0,9}$ ]]
+          test "$(git rev-parse HEAD)" = "$SHA"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$SHA"
+          gh api "repos/$GITHUB_REPOSITORY/issues/$ISSUE" > "$RUNNER_TEMP/acceptance.json"
+          gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?branch=main&event=push&head_sha=$SHA&per_page=100" > "$RUNNER_TEMP/runs.json"
+          identity=$(python3 tests/stable_release_gate.py --version "$VERSION" --sha "$SHA" --repository "$GITHUB_REPOSITORY" --issue-number "$ISSUE" --issue "$RUNNER_TEMP/acceptance.json" --runs "$RUNNER_TEMP/runs.json")
+          printf 'identity=%s\nrun_id=%s\n' "$identity" "${identity%:*}" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.gate.outputs.run_id }}
+          pattern: boosty-downloader-linux-*
+          merge-multiple: true
+          path: dist
+      - name: Validate exact release files
+        env:
+          SHA: ${{ inputs.commit }}
+        run: python3 tools/verify_release_assets.py prepare dist "$SHA"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verified-stable-candidate
+          path: dist/
+          if-no-files-found: error
+          retention-days: 3
+
+  publish:
+    if: github.ref == 'refs/heads/main' && inputs.publish
+    needs: verify
+    permissions:
+      contents: write
+      actions: read
+      issues: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: verified-stable-candidate
+          path: dist
+      - name: Stage and verify immutable version before publication
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+          SHA: ${{ inputs.commit }}
+          ISSUE: ${{ inputs.acceptance_issue }}
+          IDENTITY: ${{ needs.verify.outputs.identity }}
+        run: |
+          set -euo pipefail
+          [[ "$SHA" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$ISSUE" =~ ^[1-9][0-9]{0,9}$ ]]
+          test "$(git rev-parse HEAD)" = "$SHA"
+          recheck() {
+            test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$SHA"
+            gh api "repos/$GITHUB_REPOSITORY/issues/$ISSUE" > "$RUNNER_TEMP/acceptance.json"
+            gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?branch=main&event=push&head_sha=$SHA&per_page=100" > "$RUNNER_TEMP/runs.json"
+            actual=$(python3 tests/stable_release_gate.py --version "$VERSION" --sha "$SHA" --repository "$GITHUB_REPOSITORY" --issue-number "$ISSUE" --issue "$RUNNER_TEMP/acceptance.json" --runs "$RUNNER_TEMP/runs.json")
+            test "$actual" = "$IDENTITY"
+          }
+          recheck
+          (cd dist && sha256sum --strict --ignore-missing -c SHA256SUMS)
+          # Create-only ref. Never force, overwrite, or delete an existing version.
+          gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$VERSION" -f sha="$SHA" >/dev/null
+          notes="Stable build from CI $IDENTITY, commit $SHA. Maintainer acceptance: issue #$ISSUE. JSON remains the default; SQLite-primary is experimental."
+          gh release create "$VERSION" dist/boosty-downloader-linux-amd64 dist/boosty-downloader-linux-arm64 dist/SHA256SUMS --verify-tag --draft --latest=false --title "$VERSION" --notes "$notes" --repo "$GITHUB_REPOSITORY"
+          remote=$(mktemp -d "$RUNNER_TEMP/stable-verify.XXXXXX")
+          gh release download "$VERSION" --repo "$GITHUB_REPOSITORY" --dir "$remote"
+          python3 tools/verify_release_assets.py compare dist "$remote"
+          recheck
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$VERSION" --jq .object.sha)" = "$SHA"
+          gh release edit "$VERSION" --draft=false --prerelease=false --latest=true --repo "$GITHUB_REPOSITORY"

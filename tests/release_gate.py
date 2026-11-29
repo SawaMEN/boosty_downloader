@@ -4,7 +4,7 @@ import re
 import sys
 
 
-def verified_main_run(payload, sha, repository):
+def verified_main_attempt(payload, sha, repository):
     if not re.fullmatch(r"[0-9a-f]{40}", sha):
         raise ValueError("invalid commit SHA")
     runs = payload["workflow_runs"]
@@ -23,7 +23,13 @@ def verified_main_run(payload, sha, repository):
     latest = max(matching, key=lambda run: (run["run_number"], run["run_attempt"], run["id"]))
     if latest.get("status") != "completed" or latest.get("conclusion") != "success":
         raise ValueError("latest matching CI has not succeeded")
-    return latest["id"]
+    if type(latest["id"]) is not int or latest["id"] <= 0 or type(latest["run_attempt"]) is not int or latest["run_attempt"] <= 0:
+        raise ValueError("invalid CI identity")
+    return latest["id"], latest["run_attempt"]
+
+
+def verified_main_run(payload, sha, repository):
+    return verified_main_attempt(payload, sha, repository)[0]
 
 
 if __name__ == "__main__":
