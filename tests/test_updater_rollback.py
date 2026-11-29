@@ -140,7 +140,7 @@ cp "$FIXTURE/release/$asset" "${@: -1}"
         self.assertFalse(request.exists())
         self.assertFalse((self.etc / "update-held-release").exists())
 
-    def test_docker_rollback_holds_the_failed_build(self):
+    def setup_docker_fixture(self):
         (self.etc / "mode").write_text("docker\n")
         project = self.root / "project"
         project.mkdir()
@@ -162,17 +162,34 @@ case "$1" in
 esac
 """)
         self.stub("docker", """
+image="sha256:$(printf '%064d' 1)"
 case "$1" in
-  image|tag) exit 0 ;;
-  compose) for arg; do
-              if [[ "$arg" == build ]]; then
-                  echo build >> "$FIXTURE/docker-builds"
-                  exit 1
-              fi
-          done ;;
+  image)
+    if [[ "$2" == inspect ]]; then
+        [[ ! -e "$FIXTURE/missing-image" ]] || exit 1
+        printf '%s\n' "$image"
+    fi ;;
+  tag) printf '%s\n' "$*" >> "$FIXTURE/docker-tags" ;;
+  compose)
+    for arg; do
+      case "$arg" in
+        build)
+          echo build >> "$FIXTURE/docker-builds"
+          if [[ -e "$FIXTURE/crash-build" ]]; then kill -KILL "$PPID"; exit 0; fi
+          [[ ! -e "$FIXTURE/fail-build" ]] || exit 1 ;;
+        up)
+          echo "$*" >> "$FIXTURE/docker-starts"
+          [[ ! -e "$FIXTURE/fail-up" ]] || exit 1 ;;
+      esac
+    done ;;
   *) exit 2 ;;
 esac
 """)
+        return project
+
+    def test_docker_rollback_holds_the_failed_build(self):
+        project = self.setup_docker_fixture()
+        (self.root / "fail-build").touch()
         release = self.publish("f", b"unused native binary\n")
         result = self.run_updater(code=1)
         self.assertEqual((result["state"], result["installed"]), ("rolled_back", self.initial))
@@ -182,6 +199,79 @@ esac
         self.assertEqual((result["state"], result["latest"]), ("held", release))
         self.assertEqual((self.root / "docker-builds").read_text(), "build\n")
 
+
+
+    def crash_docker_build(self):
+        project = self.setup_docker_fixture()
+        candidate = self.publish("b", b"candidate\n")
+        (self.root / "crash-build").touch()
+        self.run_updater("--apply", code=-9)
+        (self.root / "crash-build").unlink()
+        self.assertTrue((self.etc / "docker-update-pending").is_dir())
+        self.assertEqual((project / "compose.yaml").read_text(), "candidate\n")
+        return project, candidate
+
+    def test_docker_sigkill_restores_project_offline(self):
+        project, candidate = self.crash_docker_build()
+        (self.release / "SHA256SUMS").unlink()
+        (self.etc / "update-last-check").write_text(f"{int(time.time())}\n")
+        (self.data / "accounts.json").write_text(json.dumps({
+            "autoUpdatePolicy": {"checkSeconds": 86400, "autoApply": False},
+        }))
+        env = dict(os.environ, FIXTURE=str(self.root), PATH=f"{self.tools}:{os.environ['PATH']}")
+        result = subprocess.run(["bash", str(self.updater)], env=env,
+                                capture_output=True, text=True, timeout=60)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        status = json.loads((self.data / "update-status.json").read_text())
+        self.assertEqual((status["state"], status["installed"], status["latest"]),
+                         ("rolled_back", self.initial, candidate))
+        self.assertEqual((project / "compose.yaml").read_text(), "original compose\n")
+        self.assertEqual((project / ".env").read_text(), "BD_PORT=18443\n")
+        self.assertFalse((self.etc / "docker-update-pending").exists())
+        self.assertEqual((self.root / "docker-builds").read_text(), "build\n")
+        self.assertIn("--no-build", (self.root / "docker-starts").read_text())
+        self.assertIn("sha256:" + "0" * 63 + "1 boosty-downloader:rollback",
+                      (self.root / "docker-tags").read_text())
+
+    def test_docker_corrupt_project_snapshot_blocks_update(self):
+        project, _ = self.crash_docker_build()
+        journal = self.etc / "docker-update-pending"
+        (journal / "project.tar").write_bytes(b"corrupt")
+        self.publish("c", b"next\n")
+        result = self.run_updater("--apply", code=1)
+        self.assertEqual(result["state"], "failed")
+        self.assertTrue(journal.is_dir())
+        self.assertEqual((project / "compose.yaml").read_text(), "candidate\n")
+
+    def test_docker_missing_previous_image_blocks_then_recovers(self):
+        project, _ = self.crash_docker_build()
+        (self.root / "missing-image").touch()
+        self.assertEqual(self.run_updater("--check", code=1)["state"], "failed")
+        self.assertTrue((self.etc / "docker-update-pending").is_dir())
+        (self.root / "missing-image").unlink()
+        self.assertEqual(self.run_updater()["state"], "rolled_back")
+        self.assertEqual((project / "compose.yaml").read_text(), "original compose\n")
+
+    def test_docker_failed_recovery_retries_without_build(self):
+        project, _ = self.crash_docker_build()
+        (self.root / "fail-up").touch()
+        self.assertEqual(self.run_updater(code=1)["state"], "failed")
+        self.assertTrue((self.etc / "docker-update-pending").is_dir())
+        (self.root / "fail-up").unlink()
+        self.assertEqual(self.run_updater()["state"], "rolled_back")
+        self.assertFalse((self.etc / "docker-update-pending").exists())
+        self.assertEqual((project / "compose.yaml").read_text(), "original compose\n")
+        self.assertEqual((self.root / "docker-builds").read_text(), "build\n")
+
+    def test_docker_sigkill_after_release_marker(self):
+        project = self.setup_docker_fixture()
+        candidate = self.publish("b", b"candidate\n")
+        self.crash_after_native_rename("etc/installed-release.tmp")
+        self.assertEqual((self.etc / "installed-release").read_text().strip(), candidate)
+        result = self.run_updater("--check")
+        self.assertEqual((result["state"], result["installed"]), ("rolled_back", self.initial))
+        self.assertEqual((project / "compose.yaml").read_text(), "original compose\n")
+        self.assertEqual(self.run_updater()["state"], "held")
 
     def test_native_staging_failure_preserves_existing_rollback(self):
         release = self.publish("b", b"first release\n")

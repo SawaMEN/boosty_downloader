@@ -17,6 +17,7 @@ TIMER_SCHEDULE="OnCalendar=*-*-* *:*:00,30"
 LATEST_RELEASE="$ETC/update-latest-release"
 HELD_RELEASE="$ETC/update-held-release"
 NATIVE_TXN="$ETC/native-update-pending"
+DOCKER_TXN="$ETC/docker-update-pending"
 
 [[ ${EUID:-$(id -u)} -eq 0 ]] || { echo 'Updater requires root.' >&2; exit 1; }
 [[ -d "$DATA" && -f "$ETC/mode" && -f "$ETC/environment" ]] || { echo 'Boosty Downloader is not installed.' >&2; exit 1; }
@@ -133,6 +134,7 @@ schedule_due() {
 # Web requests and timer or watcher migrations still take the normal lock.
 if [[ $# == 0 && ! -e "$REQUEST" && ! -L "$REQUEST" &&
       ! -e "$NATIVE_TXN" && ! -L "$NATIVE_TXN" &&
+      ! -e "$DOCKER_TXN" && ! -L "$DOCKER_TXN" &&
       -f "$BRIDGE" && -f "/etc/systemd/system/$PATH_UNIT" ]] &&
    grep -Fxq "$TIMER_SCHEDULE" "$TIMER_FILE" 2>/dev/null; then
   read_update_policy
@@ -301,20 +303,8 @@ restore_docker() {
   rm -rf -- "$PROJECT" || return 1
   cp -a "$PROJECT.prev" "$PROJECT" || return 1
   docker tag boosty-downloader:rollback boosty-downloader:local || return 1
-  compose up -d --force-recreate || return 1
+  compose up -d --no-build --force-recreate || return 1
   health
-}
-
-# Persist the version represented by the saved rollback binary/image. This
-# metadata never grants access to media and remains private to the host.
-remember_previous_release() {
-  local before="$current"
-  if [[ ! "$before" =~ ^(v[0-9]+\.[0-9]+\.[0-9]+([-+][A-Za-z0-9.-]+)?|edge-[a-f0-9]{12}|dev-[a-f0-9]{40})$ ]]; then
-    before='unknown'
-  fi
-  printf '%s\n' "$before" > "$ETC/installed-release.prev.tmp"
-  chmod 0640 "$ETC/installed-release.prev.tmp"
-  mv -f "$ETC/installed-release.prev.tmp" "$ETC/installed-release.prev"
 }
 
 hold_release() {
@@ -323,18 +313,6 @@ hold_release() {
   printf '%s\n' "$release" > "$HELD_RELEASE.tmp" &&
     mv -fT -- "$HELD_RELEASE.tmp" "$HELD_RELEASE" || return 1
   held="$release"
-}
-
-rollback_failed_update() {
-  local restore="$1" restored="$2" failed="$3" hold_saved=1
-  hold_release "$latest" || hold_saved=0
-  if ! "$restore"; then
-    status failed "$failed"
-  elif ((!hold_saved)); then
-    status failed 'Предыдущая версия восстановлена, но запрет повторной автоустановки не сохранён.'
-  else
-    status rolled_back "$restored Повторная автоустановка пропущена."
-  fi
 }
 
 # The journal lives in the root-owned configuration directory, not in DATA.
@@ -428,7 +406,103 @@ recover_native_transaction() {
   native_finish
 }
 
+# Pin the previous image under a dedicated tag before publishing a journal.
+# Its exact immutable ID, not a mutable tag, authorizes restoration.
+docker_begin() {
+  local stage image
+  image="$(docker image inspect --format '{{.Id}}' boosty-downloader:local)" || return 1
+  [[ "$image" =~ ^sha256:[a-f0-9]{64}$ ]] || return 1
+  stage="$(mktemp -d "$ETC/.docker-stage.XXXXXXXX")" || return 1
+  if ! (
+    tar -C "$PROJECT" -cpf "$stage/project.tar" . &&
+    printf '%s\n' "$image" > "$stage/image" &&
+    printf '%s\n' "$current" > "$stage/previous" &&
+    printf '%s\n' "$latest" > "$stage/candidate" &&
+    (cd "$stage" && sha256sum project.tar image previous candidate > SHA256SUMS) &&
+    sync -f "$stage" &&
+    docker tag "$image" boosty-downloader:update-pending
+  ); then
+    rm -rf -- "$stage"
+    return 1
+  fi
+  mv -T -- "$stage" "$DOCKER_TXN" || return 1
+  sync -f "$ETC"
+}
+
+docker_validate() {
+  [[ -d "$DOCKER_TXN" && ! -L "$DOCKER_TXN" ]] || return 1
+  local name old candidate image actual
+  for name in project.tar image previous candidate SHA256SUMS; do
+    [[ -f "$DOCKER_TXN/$name" && ! -L "$DOCKER_TXN/$name" ]] || return 1
+  done
+  (cd "$DOCKER_TXN" && sha256sum project.tar image previous candidate | cmp -s - SHA256SUMS) || return 1
+  old="$(cat "$DOCKER_TXN/previous")" || return 1
+  candidate="$(cat "$DOCKER_TXN/candidate")" || return 1
+  image="$(cat "$DOCKER_TXN/image")" || return 1
+  [[ "$old" =~ ^(unknown|v[0-9]+\.[0-9]+\.[0-9]+([-+][A-Za-z0-9.-]+)?|edge-[a-f0-9]{12}|dev-[a-f0-9]{40})$ &&
+     "$candidate" =~ ^dev-[a-f0-9]{40}$ &&
+     "$image" =~ ^sha256:[a-f0-9]{64}$ ]] || return 1
+  actual="$(docker image inspect --format '{{.Id}}' "$image")" || return 1
+  [[ "$actual" == "$image" ]]
+}
+
+docker_save_previous() {
+  docker_validate || return 1
+  local stage image
+  stage="$(mktemp -d "$(dirname "$PROJECT")/.docker-prev.XXXXXXXX")" || return 1
+  if ! tar -C "$stage" -xpf "$DOCKER_TXN/project.tar" ||
+     [[ ! -f "$stage/compose.yaml" || ! -f "$stage/.env" ]]; then
+    rm -rf -- "$stage"
+    return 1
+  fi
+  image="$(cat "$DOCKER_TXN/image")" || return 1
+  docker tag "$image" boosty-downloader:rollback &&
+    rm -rf -- "$PROJECT.prev" &&
+    mv -T -- "$stage" "$PROJECT.prev" &&
+    cp -- "$DOCKER_TXN/previous" "$ETC/installed-release.prev.tmp" &&
+    chmod 0640 "$ETC/installed-release.prev.tmp" &&
+    mv -fT "$ETC/installed-release.prev.tmp" "$ETC/installed-release.prev"
+}
+
+docker_finish() {
+  local retired
+  sync -f "$(dirname "$PROJECT")" && sync -f "$ETC" || return 1
+  retired="$(mktemp -d "$ETC/.docker-retired.XXXXXXXX")" || return 1
+  mv -T -- "$DOCKER_TXN" "$retired/journal" || return 1
+  sync -f "$ETC" || return 1
+  # Rollback tag still pins the previous image. Remove only the extra tag.
+  docker image rm boosty-downloader:update-pending >/dev/null 2>&1 || true
+  rm -rf -- "$retired" || true
+}
+
+recover_docker_transaction() {
+  docker_validate || return 1
+  latest="$(cat "$DOCKER_TXN/candidate")" || return 1
+  local old
+  old="$(cat "$DOCKER_TXN/previous")" || return 1
+  hold_release "$latest" &&
+    docker_save_previous &&
+    restore_docker &&
+    native_write_release "$old" || return 1
+  current="$old"
+  docker_finish
+}
+
 # Recovery takes precedence over the timer interval, network and user action.
+if [[ ( -e "$NATIVE_TXN" || -L "$NATIVE_TXN" ) && ( -e "$DOCKER_TXN" || -L "$DOCKER_TXN" ) ]]; then
+  status failed 'Обнаружены конфликтующие журналы обновлений; требуется проверка администратора.'
+  exit 1
+fi
+if [[ -e "$DOCKER_TXN" || -L "$DOCKER_TXN" ]]; then
+  operation_pending=1
+  status rolling_back 'Обнаружено прерванное обновление Docker.'
+  if [[ "$mode" != docker ]] || ! recover_docker_transaction; then
+    status failed 'Не удалось восстановить Docker; журнал сохранён, новые обновления заблокированы.'
+    exit 1
+  fi
+  status rolled_back 'Прерванное обновление Docker восстановлено; повторная автоустановка пропущена.'
+  exit 0
+fi
 if [[ -e "$NATIVE_TXN" || -L "$NATIVE_TXN" ]]; then
   operation_pending=1
   status rolling_back 'Обнаружено прерванное обновление Native.'
@@ -579,12 +653,12 @@ else
   command -v docker >/dev/null || { status failed 'Для обновления Docker нужен docker compose.';exit 1; }
   [[ -d "$PROJECT" && ! -L "$PROJECT" && -f "$PROJECT/.env" ]] || { status failed 'Каталог Docker не распознан.';exit 1; }
   [[ -f "$work/source/go.mod" && -f "$work/source/deploy/docker/compose.yaml" ]] || { status failed 'В релизе отсутствуют исходники сервиса.';exit 1; }
-  docker image inspect boosty-downloader:local >/dev/null || { status failed 'Предыдущий образ Docker не найден.';exit 1; }
-  rm -rf -- "$PROJECT.prev"
-  cp -a "$PROJECT" "$PROJECT.prev" || { status failed 'Не удалось сохранить предыдущие исходники Docker.';exit 1; }
-  docker tag boosty-downloader:local boosty-downloader:rollback
-  remember_previous_release
-  if ! rm -rf -- "$PROJECT/cmd" "$PROJECT/internal" ||
+  if ! docker_begin; then
+    status failed 'Не удалось подготовить журнал Docker; рабочий проект не изменён.'
+    exit 1
+  fi
+  if ! docker_save_previous ||
+     ! rm -rf -- "$PROJECT/cmd" "$PROJECT/internal" ||
      ! cp -a "$work/source/go.mod" "$work/source/cmd" "$work/source/internal" "$PROJECT/" ||
      { [[ -f "$work/source/go.sum" ]] && ! cp "$work/source/go.sum" "$PROJECT/go.sum"; } ||
      ! install -d -m 0755 "$PROJECT/deploy/docker" ||
@@ -592,19 +666,21 @@ else
      ! cp "$work/source/deploy/docker/compose.yaml" "$PROJECT/compose.yaml" ||
      ! cp "$work/source/deploy/docker/compose.gpu-amd.yaml" "$PROJECT/compose.gpu-amd.yaml" ||
      ! cp "$work/source/deploy/docker/compose.gpu-nvidia.yaml" "$PROJECT/compose.gpu-nvidia.yaml" ||
-     ! compose build || ! compose up -d --force-recreate || ! health; then
-    rollback_failed_update restore_docker \
-      'Docker-обновление не прошло проверку; восстановлен предыдущий образ.' \
-      'Не удалось обновить Docker или выполнить откат.'
+     ! compose build || ! compose up -d --no-build --force-recreate || ! health ||
+     ! native_write_release "$latest"; then
+    if recover_docker_transaction; then
+      status rolled_back 'Docker-обновление не прошло проверку; восстановлен предыдущий образ. Повторная автоустановка пропущена.'
+    else
+      status failed 'Не удалось завершить откат Docker; журнал сохранён.'
+    fi
+    exit 1
+  fi
+  if ! docker_finish; then
+    status failed 'Не удалось завершить транзакцию Docker; проверьте журнал.'
     exit 1
   fi
 fi
 current="$latest"
-if [[ "$mode" == docker ]]; then
-  printf '%s\n' "$current" > "$ETC/installed-release.tmp"
-  chmod 0640 "$ETC/installed-release.tmp"
-  mv -fT -- "$ETC/installed-release.tmp" "$ETC/installed-release"
-fi
 # Atomic replacement keeps a running updater on its old inode.
 for pair in 'boosty-downloader-manager:bdy' 'boosty-auto-update:bdy-auto-update' 'boosty-downloader-cert-renew:bdy-cert-renew'; do
   src="${pair%%:*}"; target="${pair#*:}"
