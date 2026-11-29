@@ -195,7 +195,7 @@ jobs:
           path: ${{ runner.temp }}/build
       - run: chmod +x "$RUNNER_TEMP/build/"boosty-*
       - name: Boot HTTPS and verify auth and persistence inside Debian ${{ matrix.release }}
-        run: bash tests/debian_runtime_smoke.sh '${{ matrix.release }}' "$RUNNER_TEMP/build/boosty-downloader-linux-amd64" "$RUNNER_TEMP/build/boosty-dbcheck-linux-amd64"
+        run: bash tests/debian_runtime_smoke.sh '${{ matrix.release }}' "$RUNNER_TEMP/build/boosty-downloader-linux-amd64"
 
   binaries:
     runs-on: ubuntu-latest
@@ -209,13 +209,11 @@ jobs:
           go-version-file: go.mod
           cache: true
       - run: mkdir -p dist && CGO_ENABLED=0 GOOS=linux GOARCH=${{ matrix.arch }} go build -trimpath -ldflags='-s -w' -o dist/boosty-downloader-linux-${{ matrix.arch }} ./cmd/boosty-downloader
-      - run: cp dist/boosty-downloader-linux-${{ matrix.arch }} dist/boosty-dbcheck-linux-${{ matrix.arch }}
       - name: Verify unified CLI (native architecture)
         if: matrix.arch == 'amd64'
         run: |
           dist/boosty-downloader-linux-amd64 dbcheck --help
-          dist/boosty-dbcheck-linux-amd64 --help
-      - run: cd dist && sha256sum boosty-downloader-linux-${{ matrix.arch }} boosty-dbcheck-linux-${{ matrix.arch }} > SHA256SUMS-${{ matrix.arch }}
+      - run: cd dist && sha256sum boosty-downloader-linux-${{ matrix.arch }} > SHA256SUMS-${{ matrix.arch }}
       - uses: actions/upload-artifact@v4
         with:
           name: boosty-downloader-linux-${{ matrix.arch }}
@@ -249,8 +247,7 @@ jobs:
           native_args=()
           if [[ "$MODE" == native ]]; then
             name="$RUNNER_TEMP/build/boosty-downloader-linux-amd64"
-            helper="$RUNNER_TEMP/build/boosty-dbcheck-linux-amd64"
-            native_args=("BD_NATIVE_BINARY=$name" "BD_NATIVE_SHA256=$(sha256sum "$name" | cut -d' ' -f1)" "BD_NATIVE_DBCHECK_BINARY=$helper" "BD_NATIVE_DBCHECK_SHA256=$(sha256sum "$helper" | cut -d' ' -f1)")
+            native_args=("BD_NATIVE_BINARY=$name" "BD_NATIVE_SHA256=$(sha256sum "$name" | cut -d' ' -f1)")
           fi
           (
             cd "$RUNNER_TEMP/standalone-install"
@@ -280,6 +277,7 @@ jobs:
           sudo systemctl stop boosty-downloader-update.timer boosty-downloader-update.path
           sudo flock -w 130 /run/lock/boosty-downloader-maintenance.lock true
           if [ "$MODE" = native ]; then
+            /usr/local/boosty-downloader/boosty-downloader dbcheck --help >/dev/null 2>&1
             command -v boosty-dbcheck
             boosty-dbcheck --help >/dev/null 2>&1
           fi

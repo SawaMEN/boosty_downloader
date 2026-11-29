@@ -692,30 +692,18 @@ if [[ "$mode" == native ]];then
     *) status failed 'Архитектура процессора не поддерживается релизными бинарниками.'; exit 1;;
   esac
   name="boosty-downloader-linux-$arch"
-  checker="boosty-dbcheck-linux-$arch"
   if ! curl -fLsS --retry 3 --connect-timeout 12 --max-time 90 "$release_url/$name" -o "$work/$name"; then
     status failed 'Не удалось скачать бинарник релиза.';exit 1
   fi
   expected="$(awk -v f="$name" '$2==f {print $1}' "$work/SHA256SUMS")"
-  helper_expected="$(awk -v f="$checker" '$2==f {print $1}' "$work/SHA256SUMS")"
-  if [[ "$expected" =~ ^[a-f0-9]{64}$ && "$helper_expected" == "$expected" ]]; then
-    cp -p "$work/$name" "$work/$checker"
-  elif ! curl -fLsS --retry 3 --connect-timeout 12 --max-time 90 "$release_url/$checker" -o "$work/$checker"; then
-    status failed 'Не удалось скачать совместимую утилиту базы данных.';exit 1
-  fi
-  for asset in "$name" "$checker"; do
-    [[ -s "$work/$asset" && -s "$work/SHA256SUMS" ]] ||
-      { status failed "Отсутствует бинарник $asset или контрольная сумма.";exit 1; }
-    expected="$(awk -v f="$asset" '$2==f {print $1}' "$work/SHA256SUMS")"
-    actual="$(sha256sum "$work/$asset" | cut -d' ' -f1)"
-    [[ "$expected" =~ ^[a-f0-9]{64}$ && "$actual" == "$expected" ]] ||
-      { status failed "SHA-256 бинарника $asset не совпала.";exit 1; }
-  done
+  actual="$(sha256sum "$work/$name" | cut -d ' ' -f1)"
+  [[ -s "$work/$name" && "$expected" =~ ^[a-f0-9]{64}$ && "$actual" == "$expected" ]] ||
+    { status failed "SHA-256 бинарника $name не совпала.";exit 1; }
   [[ -s "$BIN" ]] || { status failed 'Предыдущий бинарник отсутствует.';exit 1; }
-  # Prepare both binaries before changing the running version or its backup.
+  # Prepare the unified executable and its local compatibility copy before changing the running version or its backup.
   # An ENOSPC/permission failure during preparation must leave rollback intact.
   if ! install -m 0755 "$work/$name" "$BIN.new" ||
-     ! install -m 0755 "$work/$checker" /usr/local/bin/boosty-dbcheck.new; then
+     ! install -m 0755 "$work/$name" /usr/local/bin/boosty-dbcheck.new; then
     rm -f -- "$BIN.new" /usr/local/bin/boosty-dbcheck.new || true
     status failed 'Не удалось подготовить оба бинарника; текущая версия сохранена.'
     exit 1

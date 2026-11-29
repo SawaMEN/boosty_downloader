@@ -5,9 +5,8 @@ set -euo pipefail
 
 release="${1:-}"
 server_binary="${2:?missing server binary}"
-dbcheck_binary="${3:?missing dbcheck binary}"
 case "$release" in bookworm|trixie) ;; *) echo "unsupported Debian release: $release" >&2; exit 2 ;; esac
-test -f "$server_binary" && test -f "$dbcheck_binary"
+test -f "$server_binary"
 command -v docker >/dev/null
 command -v curl >/dev/null
 command -v openssl >/dev/null
@@ -27,8 +26,7 @@ cleanup() {
 trap cleanup EXIT
 
 cp -- "$server_binary" "$scratch/boosty-downloader"
-cp -- "$dbcheck_binary" "$scratch/boosty-dbcheck"
-chmod 0700 "$scratch/boosty-downloader" "$scratch/boosty-dbcheck"
+chmod 0700 "$scratch/boosty-downloader"
 openssl req -x509 -newkey rsa:2048 -nodes \
   -keyout "$scratch/key.pem" -out "$scratch/cert.pem" -days 1 \
   -subj '/CN=localhost' >/dev/null 2>&1
@@ -96,11 +94,11 @@ curl --silent --show-error --insecure --fail \
 curl --silent --show-error --insecure --fail \
   --cookie "$scratch/cookies.txt" "$url/api/jobs" > /dev/null
 
-# The offline auxiliary executable also runs inside Debian.
+# The integrated offline maintenance command runs inside Debian.
 docker rm -f "$container" >/dev/null
 docker run --rm --user "$(id -u):$(id -g)" --read-only \
   --cap-drop ALL --security-opt no-new-privileges \
   --mount "type=bind,source=${scratch},target=/srv" \
-  "$image" /srv/boosty-dbcheck --help >/dev/null 2>&1
+  "$image" /srv/boosty-downloader dbcheck --help >/dev/null 2>&1
 
 echo "Debian ${release}: HTTPS, access control, persistent login and dbcheck OK"

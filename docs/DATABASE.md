@@ -18,7 +18,7 @@ SQLite v1 используется для офлайн-экспорта, про�
 
 Схема: [schema_v1.sql](../deploy/sqlite/schema_v1.sql).
 
-При Native утилита `boosty-dbcheck` устанавливается вместе с сервером. Для Docker скачайте одноимённый бинарник своей архитектуры из GitHub Releases и проверьте его SHA-256, либо соберите `go build ./cmd/boosty-dbcheck` из исходников и запускайте на хосте. Docker-образ не получает root-доступ к хосту.
+При Native команда `boosty-dbcheck` остаётся локальной копией основного бинарника для совместимости. Рекомендуемая команда — `/usr/local/boosty-downloader/boosty-downloader dbcheck`. Для Docker скачайте основной бинарник своей архитектуры из GitHub Releases, проверьте SHA-256 и запускайте его с подкомандой `dbcheck` на хосте, либо соберите `go build ./cmd/boosty-downloader`. Docker-образ не получает root-доступ к хосту.
 
 
 **Блокировка каталога данных:** сервер удерживает системную эксклюзивную блокировку каталога до остановки. `boosty-dbcheck` (проверка, резервная копия, переиндексация, аудит), Python-экспорт `tools/sqlite_migrate.py` и сброс пароля администратора отказываются работать при занятом каталоге. Второй сервер с тем же `data-dir` не запускается. Блокировка не заменяет остановку всех сторонних процессов, которые могут напрямую редактировать файлы, и полный snapshot VPS. Удалять служебные файлы для обхода блокировки не требуется: она привязана к открытым дескрипторам каталога.
@@ -505,8 +505,8 @@ TLS-ключи и конфигурация хоста требуют отдел�
 ```bash
 scratch="$(mktemp -d)"
 trap 'rm -rf -- "$scratch"' EXIT
-go build -trimpath -o "$scratch/boosty-dbcheck" ./cmd/boosty-dbcheck
-BD_TEST_DBCHECK_BIN="$scratch/boosty-dbcheck" go test -race ./internal/server \
+go build -trimpath -o "$scratch/boosty-downloader" ./cmd/boosty-downloader
+BD_TEST_DBCHECK_BIN="$scratch/boosty-downloader" BD_TEST_DBCHECK_SUBCOMMAND=1 go test -race ./internal/server \
   -run '^TestSQLiteCLIRecoveryRehearsal$' -count=1 -v -timeout=5m
 ```
 
@@ -522,6 +522,6 @@ Boosty, systemd, Docker или реального VPS и не разрешени
 
 Команды обслуживания доступны как `boosty-downloader dbcheck --help`.
 Старое имя `boosty-dbcheck` и старые аргументы сохранены для установленных версий.
-Релизные файлы boosty-dbcheck-linux-* теперь побайтно совпадают с основным бинарником;
-отдельной компиляции нет. Все операции по-прежнему офлайн и требуют остановки сервера
+Отдельные релизные файлы boosty-dbcheck-linux-* больше не публикуются;
+в SHA256SUMS их имена остаются только псевдонимами для старого апдейтера. Все операции по-прежнему офлайн и требуют остановки сервера
 там, где это предусмотрено проверками блокировки.

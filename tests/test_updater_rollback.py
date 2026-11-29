@@ -83,14 +83,15 @@ cp "$FIXTURE/release/$asset" "${@: -1}"
         path.write_text("#!/usr/bin/env bash\nset -eu\n" + body + "\n")
         path.chmod(0o755)
 
-    def publish(self, character, payload):
+    def publish(self, character, payload, legacy_alias=False):
         sha = character * 40
         name = "boosty-downloader-linux-amd64"
         (self.release / "sha").write_text(sha + "\n")
         (self.release / name).write_bytes(payload)
         digest = hashlib.sha256(payload).hexdigest()
         (self.release / "SHA256SUMS").write_text(
-            f"# commit {sha}\n{digest}  {name}\n{digest}  boosty-dbcheck-linux-amd64\n"
+            f"# commit {sha}\n{digest}  {name}\n"
+            + (f"{digest}  boosty-dbcheck-linux-amd64\n" if legacy_alias else "")
         )
         return "dev-" + sha
 
@@ -103,6 +104,14 @@ cp "$FIXTURE/release/$asset" "${@: -1}"
         self.assertEqual(result.returncode, code, result.stdout + result.stderr)
         self.assertEqual(self.archived.read_bytes(), b"retained user media")
         return json.loads((self.data / "update-status.json").read_text())
+
+    def test_unified_release_with_legacy_checksum_alias(self):
+        release = self.publish("b", b"unified\n", legacy_alias=True)
+        self.assertFalse((self.release / "boosty-dbcheck-linux-amd64").exists())
+        self.assertEqual(self.run_updater()["installed"], release)
+        self.assertEqual(self.server.read_bytes(), b"unified\n")
+        self.assertEqual((self.tools / "boosty-dbcheck").read_bytes(), self.server.read_bytes())
+        self.assertEqual(self.run_updater("--rollback")["installed"], self.initial)
 
     def test_automatic_rollback_holds_only_the_failed_dev(self):
         failed = self.publish("b", b"broken\n")
