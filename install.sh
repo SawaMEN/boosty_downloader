@@ -375,8 +375,12 @@ if [[ "$TLS_MODE" == http ]]; then
   say 'HTTP: сертификат не нужен. Пароли и сессии не шифруются; используйте доверенную сеть или HTTPS-прокси.'
   # A released binary predating HTTP support must not be used by accident.
   if [[ "$MODE" == native && -z "${BD_NATIVE_BINARY:-}" ]]; then
-    [[ "$selected_tag" == dev ]] || die 'Для HTTP используйте релиз с поддержкой HTTP; пока выберите dev и сборку из исходников'
-    BD_BUILD_FROM_SOURCE=1
+    if [[ "$selected_tag" == dev ]]; then
+      BD_BUILD_FROM_SOURCE=1
+    else
+      grep -q 'BD_HTTP' "$ROOT/cmd/boosty-downloader/main.go" ||
+        die 'Выбранный стабильный релиз не поддерживает HTTP; выберите актуальный dev'
+    fi
   fi
 elif [[ -s "$cert" && -s "$key" && "$TLS_MODE" == "$saved_tls" ]]; then
   say 'Существующие сертификаты HTTPS сохранены.'
@@ -447,7 +451,7 @@ PY
       if [[ -n "$webroot" ]]; then
         [[ "$webroot" == /* && -d "$webroot" ]] || die 'BD_ACME_WEBROOT должен быть существующим абсолютным каталогом'
         challenge="$webroot/.well-known/acme-challenge"
-        mkdir -p -- "$challenge"
+        (umask 022; mkdir -p -- "$challenge")
         token="$(openssl rand -hex 24)"
         probe_file="$challenge/boosty-probe-$token"
         # Create a unique public probe, never overwrite a web-server file.
