@@ -1029,3 +1029,8 @@ body:has(#loginScreen:not([hidden])) .night-sky > .moon { display: none; }
 .boosty-login-help p { margin-block: 10px; }
 .boosty-method-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 145px), 1fr)); }
 .boosty-method-options .tab { white-space: normal; }
+
+.boosty-login-step { display: grid; gap: 10px; margin-block: 16px; }
+.boosty-login-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.boosty-login-step > a { justify-self: start; }
+.boosty-login-step input { min-width: 0; width: 100%; }

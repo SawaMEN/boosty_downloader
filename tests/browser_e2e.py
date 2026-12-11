@@ -742,12 +742,11 @@ class BrowserE2E(unittest.TestCase):
 
         page.locator('#navigation [data-page="boosty"]').click()
         page.locator("#openBoostyEntry").click()
-        page.locator('[data-connect="tokens"]').click()
-        expect(page.locator("#tokenFields")).to_be_visible()
-        page.locator("#accessToken").fill("fixture-value")
+        expect(page.locator("#boostyLoginValue")).to_be_visible()
+        page.locator("#boostyLoginValue").fill("fixture-value")
         page.keyboard.press("Escape")
         expect(page.locator("#boostyEntryDialog")).to_be_hidden()
-        expect(page.locator("#accessToken")).to_have_value("")
+        expect(page.locator("#boostyLoginValue")).to_have_value("")
 
 
     def test_video_setup_progress_and_verified_profile(self):
@@ -775,33 +774,32 @@ class BrowserE2E(unittest.TestCase):
         expect(page.locator("#adminVideoSetupStatus")).to_contain_text("подтверждён CPU / H264")
         self.assertEqual(len(queued), 1)
 
-    def test_boosty_connection_wizard_methods(self):
+    def test_boosty_single_field_connection(self):
         self.login()
         page = self.page
+        submitted = []
+        def auth(route):
+            if route.request.method == "POST":
+                submitted.append(route.request.post_data_json)
+                route.fulfill(status=502, json={"error": "Boosty не подтвердил ключ"})
+            else:
+                route.fulfill(json={"connected": False})
+        page.route("**/api/auth", auth)
         page.locator('#navigation [data-page="boosty"]').click()
         page.locator("#openBoostyEntry").click()
-        expect(page.locator("#cookieFields")).to_be_visible()
+        expect(page.locator("#boostyLoginValue")).to_be_visible()
         expect(page.locator('#boostyEntryDialog a[href="https://boosty.to/"]')).to_be_visible()
-        page.locator("#connectCookie").click()
-        expect(page.locator("#boostyFeedback")).to_contain_text("Вставьте данные")
-        page.locator('[data-connect="file"]').click()
-        expect(page.locator("#fileFields")).to_be_visible()
-        expect(page.locator("#connectFile")).to_be_disabled()
-        page.locator("#boostyAuthFile").set_input_files({
-            "name": "invalid.json", "mimeType": "application/json",
-            "buffer": b"not-json",
-        })
-        expect(page.locator("#connectFile")).to_be_enabled()
-        page.locator("#connectFile").click()
-        expect(page.locator("#boostyFeedback")).to_contain_text("Не удалось прочитать JSON")
-        page.locator('[data-connect="tokens"]').click()
-        page.locator("#connectTokens").click()
-        expect(page.locator("#boostyFeedback")).to_contain_text("Введите ключ доступа")
+        page.locator("#connectBoostyValue").click()
+        expect(page.locator("#boostyFeedback")).to_contain_text("Вставьте готовый ключ")
+        page.locator("#boostyLoginValue").fill(json.dumps({"accessToken": "fixture-key"}))
+        page.locator("#connectBoostyValue").click()
+        expect(page.locator("#boostyFeedback")).to_contain_text("Boosty не подтвердил ключ")
+        self.assertEqual(submitted[0]["method"], "verified")
+        self.assertEqual(submitted[0]["accessToken"], "fixture-key")
         page.keyboard.press("Escape")
         expect(page.locator("#boostyEntryDialog")).to_be_hidden()
         page.locator("#openBoostyEntry").click()
-        expect(page.locator("#cookieFields")).to_be_visible()
-        expect(page.locator("#boostyAuthFile")).to_have_value("")
+        expect(page.locator("#boostyLoginValue")).to_have_value("")
 
     def test_update_controls_follow_host_status(self):
         page = self.page

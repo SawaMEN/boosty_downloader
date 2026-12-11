@@ -35,8 +35,7 @@ function updatePermissionUI(){
   $('pickSubscriptions').hidden=!pick;
   $('pickSubscriptionsFromBoosty').hidden=!pick;
   $('startArchive').hidden=!can('createArchives');
-  $('connectCookie').disabled=!can('connectBoosty');
-  $('connectTokens').disabled=!can('connectBoosty');
+  $('connectBoostyValue').disabled=!can('connectBoosty')||boostyConnectionBusy;
   $('deleteAuthorArchives').hidden=!can('deleteArchives')||!$('archiveAuthorFilter').value;
   const keys={Comments:'saveComments',Files:'saveFiles',Video:'saveVideos',Audio:'saveAudio',Sync:'autoArchive'};
   for(const [suffix,key] of Object.entries(keys)){

@@ -656,13 +656,26 @@ func (a *App) boostyAuth(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		t = boosty.Tokens{AccessToken: raw.AccessToken, RefreshToken: raw.RefreshToken, DeviceID: raw.DeviceID}
-	} else if v.Method != "" && v.Method != "tokens" {
+	} else if v.Method != "" && v.Method != "tokens" && v.Method != "verified" {
 		fail(w, 400, "неподдерживаемый способ входа")
 		return
 	}
 	if len(t.AccessToken) == 0 || len(t.AccessToken) > 16384 || len(t.RefreshToken) > 16384 || len(t.DeviceID) > 1024 {
 		fail(w, 400, "укажите действительный access token")
 		return
+	}
+	if v.Method == "verified" {
+		// Check the explicitly supplied key in an isolated client. On failure,
+		// the owner's existing connection remains unchanged.
+		candidate := boosty.New(t, nil)
+		defer candidate.CloseIdleConnections()
+		ctx, cancel := context.WithTimeout(r.Context(), 25*time.Second)
+		defer cancel()
+		if _, err := candidate.Subscriptions(ctx); err != nil {
+			fail(w, 502, "Boosty не подтвердил ключ. Проверьте срок действия ключа и доступность Boosty; прежнее подключение сохранено.")
+			return
+		}
+		t = candidate.Snapshot()
 	}
 	if err = c.SetTokens(t); err != nil {
 		fail(w, 500, "не удалось сохранить токены")

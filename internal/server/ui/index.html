@@ -318,58 +318,33 @@
   </dialog>
   <dialog id="boostyEntryDialog" class="modal card drawer" aria-labelledby="boostyEntryTitle">
     <div class="panel-head"><h2 id="boostyEntryTitle">Подключение Boosty</h2><button class="icon-btn" id="closeBoostyEntry" type="button" aria-label="Закрыть"><span class="glyph close" aria-hidden="true"></span></button></div>
-    <div class="instruction boosty-login-intro">
-      <h3>1. Войдите в свой аккаунт на Boosty</h3>
-      <p>На официальном сайте нажмите «Войти». Используйте тот же способ, которым уже входили: электронная почта, социальная сеть или номер телефона (если доступен). Пароль и код подтверждения вводите только на Boosty.</p>
+    <div class="boosty-login-step">
+      <h3>1. Откройте Boosty</h3>
+      <p class="muted">Войдите на официальном сайте под своим аккаунтом. Пароль и код подтверждения вводятся только там.</p>
       <a class="btn subtle" href="https://boosty.to/" target="_blank" rel="noopener noreferrer">Открыть Boosty <span class="glyph external" aria-hidden="true"></span></a>
-      <p class="muted small">Вход на сайте не передаёт автоматически доступ загрузчику. Если у вас нет готовых данных подключения, см. справку ниже.</p>
     </div>
-    <details class="instruction boosty-login-help" open>
-      <summary>У меня нет данных подключения. Что делать?</summary>
-      <p>Обычный вход на Boosty и подключение стороннего загрузчика — разные действия. Публичный механизм выдачи доступа этому приложению пока не подтверждён. Не нужно искать пароль Boosty или вводить коды из SMS сюда.</p>
-      <p>Открытые публикации можно просматривать без подключения аккаунта. Для личных подписок требуется разрешённый доступ.</p>
-      <a class="btn subtle" href="https://boosty.to/app/help" target="_blank" rel="noopener noreferrer">Справка Boosty</a>
-      <button id="boostyPublicBrowse" class="btn subtle" type="button">Перейти к публикациям</button>
-    </details>
-    <h3>2. У меня уже есть данные подключения</h3>
-    <div class="tab-bar boosty-method-options" aria-label="Способы импорта доступа">
-      <button type="button" class="tab active" data-connect="cookie" aria-pressed="true">Вставить готовый текст</button>
-      <button type="button" class="tab" data-connect="file" aria-pressed="false">Выбрать файл</button>
-      <button type="button" class="tab" data-connect="tokens" aria-pressed="false">Расширенный способ</button>
-    </div>
-    <div id="cookieFields" class="form-grid">
-      <p class="muted">Если у вас уже есть разрешённые данные доступа одним текстом в формате JSON, вставьте их целиком в поле ниже. Не вставляйте пароль, коды подтверждения или данные другого пользователя.</p>
-      <details class="instruction"><summary>Как выглядит формат JSON?</summary>
-        <p class="muted small">Это только пустой шаблон, не готовые данные для входа.</p>
-        <pre id="boostyJSONExample" class="boosty-json-example">{
-  "accessToken": "",
-  "refreshToken": "",
-  "deviceId": ""
-}</pre>
-        <button id="copyBoostyExample" class="btn subtle" type="button">Скопировать шаблон</button>
-        <p id="boostyCopyStatus" class="muted small" role="status"></p>
+    <div class="boosty-login-step">
+      <h3>2. Вставьте готовый ключ подключения</h3>
+      <p class="muted">Если у вас уже есть ключ для своего аккаунта, в том числе готовый токен из lowfc Boosty Downloader, вставьте его целиком. Формат определяется автоматически.</p>
+      <label>Ключ подключения<input id="boostyLoginValue" type="password" autocomplete="off" spellcheck="false" maxlength="65536" placeholder="Вставьте полученный ключ"></label>
+      <div class="boosty-login-actions">
+        <button id="pasteBoostyValue" class="btn subtle" type="button">Вставить из буфера</button>
+        <button id="showBoostyValue" class="btn subtle" type="button" aria-pressed="false">Показать</button>
+      </div>
+      <details class="instruction"><summary>У меня ещё нет ключа</summary>
+        <p>Обычный вход на сайте не выдаёт этому загрузчику доступ автоматически. Сейчас поддерживается подключение уже имеющегося разрешённого ключа. Первичное получение ключа через официальный интерфейс выдачи доступа пока не реализовано.</p>
+        <button id="boostyPublicBrowse" class="btn subtle" type="button">Продолжить без подключения</button>
       </details>
-      <label>Данные подключения (JSON)<input id="cookieValue" type="password" autocomplete="off" placeholder="Вставьте готовый JSON" spellcheck="false"></label>
-      <button id="connectCookie" class="btn primary" type="button">Сохранить подключение</button>
     </div>
-    <div id="fileFields" class="form-grid" hidden>
-      <p class="muted">Выберите имеющийся у вас JSON-файл с разрешёнными данными доступа к вашему аккаунту. Файл читается только после выбора. Отправка начинается только по нажатию кнопки ниже.</p>
-      <label>Файл с данными подключения<input id="boostyAuthFile" type="file" accept=".json,application/json"></label>
-      <p id="boostyFileStatus" class="muted small" role="status">Файл не выбран.</p>
-      <button id="connectFile" class="btn primary" type="button" disabled>Сохранить подключение</button>
+    <div class="boosty-login-step">
+      <h3>3. Подключите аккаунт</h3>
+      <p class="muted">Сначала проверим доступ к вашим подпискам. Старое подключение сохраняется, если проверка не пройдёт.</p>
+      <button id="connectBoostyValue" class="btn primary full" type="button">Подключить и проверить</button>
+      <p id="boostyFeedback" class="error" role="alert"></p>
+      <p id="boostyLoginStatus" class="muted small" role="status" aria-live="polite"></p>
     </div>
-    <div id="tokenFields" class="form-grid" hidden>
-      <p class="muted">Этот способ подходит, если вы уже располагаете разрешёнными данными доступа в отдельных полях.</p>
-      <label>Ключ доступа (Access token)<input id="accessToken" type="password" autocomplete="off" spellcheck="false"><small class="muted">Обязательное поле. Это не пароль Boosty.</small></label>
-      <label>Ключ продления (Refresh token)<input id="refreshToken" type="password" autocomplete="off" spellcheck="false"><small class="muted">Необязательное поле, если продление не предусмотрено.</small></label>
-      <label>Идентификатор устройства (Device ID)<input id="deviceId" autocomplete="off" spellcheck="false"><small class="muted">Заполняйте, если он выдан вместе с ключом продления.</small></label>
-      <button id="connectTokens" class="btn primary" type="button">Сохранить подключение</button>
-    </div>
-    <h3>3. Проверьте подключение</h3>
-    <p class="muted small">После сохранения проверьте доступ кнопкой «Проверить подключение» в разделе «Аккаунт Boosty». Отсутствие подписок не означает ошибку входа.</p>
     <p id="boostyTransportWarning" class="error" hidden>Не передавайте ключи по открытому HTTP через интернет. Используйте HTTPS, локальный доступ или защищённый туннель.</p>
-    <p class="muted small">Данные доступа равнозначны секрету входа. Не отправляйте их в чат, на сторонние сайты или в публичные файлы.</p>
-    <div id="boostyFeedback" class="error" role="alert"></div>
+    <p class="muted small">Ключ равнозначен секрету входа. Никому его не передавайте. Пароль и полный набор браузерных cookies загрузчику не нужны.</p>
   </dialog>
   <dialog id="archiveDialog" class="modal card drawer" aria-labelledby="archiveDialogTitle"><div class="panel-head"><div><h2 id="archiveDialogTitle">Сохранить публикацию</h2></div><button id="closeArchive" class="icon-btn" aria-label="Закрыть"><span class="glyph close" aria-hidden="true"></span></button></div><p class="muted">Будет сохранён исходный текст и изображения. Опции включаются в настройках.</p><label class="check compact"><input type="checkbox" id="archiveComments" checked> Комментарии и ответы</label><label class="check compact"><input type="checkbox" id="archiveFiles" checked> Прикреплённые файлы</label><label class="check compact"><input type="checkbox" id="archiveVideo" checked> Видео</label><label class="check compact"><input type="checkbox" id="archiveAudio" checked> Аудио</label><label class="check compact"><input type="checkbox" id="archiveSync"> Автоматически проверять обновления</label><button id="confirmArchive" class="btn primary full">Добавить в очередь <span class="glyph arrow-right" aria-hidden="true"></span></button></dialog>
   <dialog id="revisionsDialog" class="modal card" aria-labelledby="revisionsDialogTitle"><div class="panel-head"><div><h2 id="revisionsDialogTitle">История версий</h2></div><button id="closeRevisions" class="icon-btn" type="button" aria-label="Закрыть"><span class="glyph close" aria-hidden="true"></span></button></div><p class="muted small">История доступна только владельцу. Медиафайлы повторно не копируются, используются жёсткие ссылки. Лимит истории задаётся в настройках сервера.</p><div id="revisionsList" class="participant-list"></div></dialog>

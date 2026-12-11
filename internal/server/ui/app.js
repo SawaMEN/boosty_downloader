@@ -431,85 +431,75 @@ async function loadFeed(reset = false) {
 function showArchiveDialog() {if(!permissionValue('createArchives')){toast('Архивация отключена администратором',true);return}if(!state.post||!state.post.hasAccess){toast('Сначала откройте доступную публикацию',true);return}for(const key of optionNames){const source=$('option'+key),target=$('archive'+key);target.checked=source.checked}$('archiveDialogTitle').textContent='Сохранить «'+(state.post.title||'публикацию')+'»';openDialog('archiveDialog')}
 async function submitArchive(){const url=state.post?.source;if(!url)return;const button=$('confirmArchive');button.disabled=true;try{const body={url,includeComments:$('archiveComments').checked,includeFiles:$('archiveFiles').checked,includeVideos:$('archiveVideo').checked,includeAudio:$('archiveAudio').checked,autoSync:$('archiveSync').checked};await api('/api/jobs',{method:'POST',body});$('archiveDialog').close();toast('Публикация добавлена в очередь');openLibrary('');refreshJobs()}catch(e){toast(e.message,true)}finally{button.disabled=false}}
 function resetBoostyEntry() {
-  for (const id of ['cookieValue','accessToken','refreshToken','deviceId','boostyAuthFile']) $(id).value = '';
-  $('boostyFileStatus').textContent = 'Файл не выбран.';
-  $('boostyCopyStatus').textContent = '';
+  $('boostyLoginValue').value = '';
+  $('boostyLoginValue').type = 'password';
+  $('showBoostyValue').textContent = 'Показать';
+  $('showBoostyValue').setAttribute('aria-pressed', 'false');
   $('boostyFeedback').textContent = '';
-  $('connectFile').disabled = true;
+  $('boostyLoginStatus').textContent = '';
 }
-function selectBoostyMethod(method) {
-  for (const tab of document.querySelectorAll('[data-connect]')) {
-    const selected = tab.dataset.connect === method;
-    tab.classList.toggle('active', selected);
-    tab.setAttribute('aria-pressed', String(selected));
-    tab.disabled = boostyConnectionBusy;
+// Interpret only a key explicitly supplied by the user. Never access
+// third-party browser storage or transfer an imported cookie collection.
+function suppliedBoostyKey(input) {
+  const value = input.trim();
+  if (!value) throw new Error('Вставьте готовый ключ подключения.');
+  if (value.length > 65536) throw new Error('Ключ слишком длинный.');
+  let data;
+  if (value.startsWith('{')) {
+    try { data = JSON.parse(value); } catch { throw new Error('Неверный формат ключа.'); }
+  } else {
+    try {
+      const decoded = new TextDecoder().decode(Uint8Array.from(atob(value), c => c.charCodeAt(0)));
+      if (decoded.trim().startsWith('{')) data = JSON.parse(decoded);
+    } catch { /* A plain supplied access key is also supported. */ }
   }
-  $('cookieFields').hidden = method !== 'cookie';
-  $('fileFields').hidden = method !== 'file';
-  $('tokenFields').hidden = method !== 'tokens';
+  if (data !== undefined && (!data || typeof data !== 'object' || Array.isArray(data))) throw new Error('Неверный формат ключа.');
+  const raw = data ? (data.accessToken || data.authorization) : value;
+  if (typeof raw !== 'string') throw new Error('В ключе отсутствуют данные доступа.');
+  const accessToken = raw.trim().replace(/^Bearer\s+/i, '');
+  if (!accessToken || accessToken.length > 16384 || /\s/.test(accessToken)) throw new Error('Неверный формат ключа доступа.');
+  if (data?.expires_in && Number(data.expires_in) <= Date.now()) throw new Error('Срок действия ключа истёк. Нужен новый ключ.');
+  const refreshToken = typeof data?.refreshToken === 'string' ? data.refreshToken.trim() : '';
+  const deviceId = typeof data?.deviceId === 'string' ? data.deviceId.trim() : '';
+  return {method:'verified', accessToken, refreshToken, deviceId};
 }
-async function copyBoostyExample() {
-  const example = $('boostyJSONExample');
+async function pasteBoostyValue() {
+  const field = $('boostyLoginValue');
   try {
-    await navigator.clipboard.writeText(example.textContent);
-    $('boostyCopyStatus').textContent = 'Пустой шаблон скопирован.';
+    field.value = await navigator.clipboard.readText();
+    $('boostyFeedback').textContent = '';
   } catch {
-    const selection = window.getSelection(), range = document.createRange();
-    range.selectNodeContents(example);
-    selection.removeAllRanges();
-    selection.addRange(range);
-    $('boostyCopyStatus').textContent = 'Шаблон выделен. Нажмите Ctrl+C или Cmd+C.';
+    $('boostyFeedback').textContent = 'Нажмите Ctrl+V (Cmd+V на Mac) или выберите «Вставить» в поле.';
   }
+  field.focus();
 }
-function updateBoostyFile() {
-  const file = $('boostyAuthFile').files[0];
-  const valid = file && file.size > 0 && file.size <= 32768;
-  $('boostyFileStatus').textContent = !file ? 'Файл не выбран.' :
-    valid ? 'Файл выбран. Нажмите «Сохранить подключение».' : 'Выберите непустой JSON-файл размером до 32 КиБ.';
-  $('connectFile').disabled = !valid || boostyConnectionBusy;
-}
-async function connectBoosty(method) {
+async function connectBoostyValue() {
   if (!permissionValue('connectBoosty') || boostyConnectionBusy) return;
-  const buttons = ['connectCookie','connectTokens','connectFile','closeBoostyEntry'].map($);
-  const fields = ['cookieValue','accessToken','refreshToken','deviceId','boostyAuthFile'].map($);
+  const ids = ['connectBoostyValue','pasteBoostyValue','showBoostyValue','closeBoostyEntry','boostyLoginValue'];
+  const controls = ids.map($);
+  const error = $('boostyFeedback'), status = $('boostyLoginStatus');
+  error.textContent = ''; status.textContent = '';
   boostyConnectionBusy = true;
-  buttons.forEach(button => button.disabled = true);
-  fields.forEach(field => field.disabled = true);
-  selectBoostyMethod(method);
-  $('boostyFeedback').textContent = '';
+  controls.forEach(node => node.disabled = true);
   try {
-    let body;
-    if (method === 'file') {
-      const file = $('boostyAuthFile').files[0];
-      if (!file || file.size < 1 || file.size > 32768) throw new Error('Выберите непустой JSON-файл размером до 32 КиБ.');
-      let value;
-      try { value = JSON.stringify(JSON.parse(await file.text())); }
-      catch { throw new Error('Не удалось прочитать JSON. Проверьте формат файла.'); }
-      body = {method:'json', value};
-    } else if (method === 'cookie') {
-      const value = $('cookieValue').value.trim();
-      if (!value) throw new Error('Вставьте данные подключения в поле JSON.');
-      body = {method:'json', value};
-    } else {
-      const accessToken = $('accessToken').value.trim();
-      if (!accessToken) throw new Error('Введите ключ доступа (Access token).');
-      body = {method:'tokens', accessToken, refreshToken:$('refreshToken').value.trim(), deviceId:$('deviceId').value.trim()};
-    }
-    await api('/api/auth', {method:'POST', body});
+    const body = suppliedBoostyKey($('boostyLoginValue').value);
+    status.textContent = 'Проверяем доступ к Boosty…';
+    await api('/api/auth', {method:'POST', body, signal:AbortSignal.timeout(35000)});
     ++boostyConnectionRevision;
-    $('boostyCheckStatus').textContent = '';
     $('boostyEntryDialog').close();
-    toast('Данные сохранены. Проверьте подключение.');
     await refreshBoosty();
-  } catch (error) {
-    if ($('boostyEntryDialog').open) $('boostyFeedback').textContent = error.message;
-    else toast(error.message, true);
+    $('boostyCheckStatus').textContent = 'Подключение подтверждено.';
+    $('connectionText').textContent = 'Аккаунт Boosty подключён';
+    $('connectionDetail').textContent = 'Доступ подтверждён. Можно открывать доступные публикации.';
+    $('statAccount').textContent = 'Подключён';
+    toast('Аккаунт Boosty подключён');
+  } catch (e) {
+    error.textContent = e.message;
   } finally {
     boostyConnectionBusy = false;
-    buttons.forEach(button => button.disabled = false);
-    fields.forEach(field => field.disabled = false);
-    selectBoostyMethod(method);
-    updateBoostyFile();
+    status.textContent = '';
+    controls.forEach(node => node.disabled = false);
+    $('connectBoostyValue').disabled = !permissionValue('connectBoosty');
   }
 }
 async function checkBoostyConnection() {
@@ -659,7 +649,6 @@ function events(){
  $('refreshJobs').onclick=()=>refreshJobs();
  $('openBoostyEntry').onclick=()=>{
    resetBoostyEntry();
-   selectBoostyMethod('cookie');
    $('boostyTransportWarning').hidden = location.protocol === 'https:';
    $('boostyPublicBrowse').hidden = !permissionValue('browsePosts');
    openDialog('boostyEntryDialog');
@@ -667,17 +656,15 @@ function events(){
  $('closeBoostyEntry').onclick=()=>$('boostyEntryDialog').close();
  $('boostyEntryDialog').addEventListener('cancel', event=>{if(boostyConnectionBusy)event.preventDefault()});
  $('boostyEntryDialog').addEventListener('close', resetBoostyEntry);
- for(const button of document.querySelectorAll('[data-connect]'))button.onclick=()=>{
-   if(boostyConnectionBusy)return;
-   $('boostyFeedback').textContent='';
-   selectBoostyMethod(button.dataset.connect);
- };
  $('boostyPublicBrowse').onclick=()=>{if(!boostyConnectionBusy){$('boostyEntryDialog').close();nav('browse')}};
- $('copyBoostyExample').onclick=copyBoostyExample;
- $('boostyAuthFile').onchange=updateBoostyFile;
- $('connectCookie').onclick=()=>connectBoosty('cookie');
- $('connectFile').onclick=()=>connectBoosty('file');
- $('connectTokens').onclick=()=>connectBoosty('tokens');
+ $('pasteBoostyValue').onclick=pasteBoostyValue;
+ $('showBoostyValue').onclick=()=>{
+   const field=$('boostyLoginValue'), show=field.type==='password';
+   field.type=show?'text':'password';
+   $('showBoostyValue').textContent=show?'Скрыть':'Показать';
+   $('showBoostyValue').setAttribute('aria-pressed',String(show));
+ };
+ $('connectBoostyValue').onclick=connectBoostyValue;
  $('checkBoosty').onclick=checkBoostyConnection;
  $('disconnectBoosty').onclick=async()=>{if(!confirm('Отключить аккаунт Boosty? Сохранённые архивы останутся.'))return;try{await api('/api/auth',{method:'DELETE'});++boostyConnectionRevision;$('boostyCheckStatus').textContent='';refreshBoosty();toast('Boosty отключён')}catch(e){toast(e.message,true)}};
  
