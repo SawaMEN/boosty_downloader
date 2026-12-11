@@ -584,6 +584,7 @@ func (a *App) adminRegistration(w http.ResponseWriter, r *http.Request) {
 	}
 	reply(w, 200, map[string]bool{"registrationOpen": v.RegistrationOpen})
 }
+
 // Verify saved credentials with a read-only request to Boosty. Keep upstream
 // error details and credentials out of the response.
 func (a *App) checkBoostyAuth(w http.ResponseWriter, r *http.Request) {
