@@ -52,6 +52,10 @@ func TestAdminPolicyPersistenceAndIndividualPermissionEnforcement(t *testing.T) 
 	initial.SyncIntervalHours = 24
 	initial.MaxScanPosts = 30
 	initial.MaxImportPosts = 120
+	archiveWorkers := 3
+	downloadQuality := "high"
+	initial.ArchiveWorkers = &archiveWorkers
+	initial.DownloadQuality = &downloadQuality
 	initial.CompressionLevel = 9
 	initial.DeduplicateMedia = false
 	payload, _ := json.Marshal(initial)
@@ -95,6 +99,9 @@ func TestAdminPolicyPersistenceAndIndividualPermissionEnforcement(t *testing.T) 
 	defer other.Close()
 	if other.accounts.policy().SyncIntervalHours != 24 || other.accounts.policy().MaxScanPosts != 30 || other.accounts.policy().MaxImportPosts != 120 || other.accounts.policy().CompressionLevel != 9 || other.accounts.policy().DeduplicateMedia {
 		t.Fatal("policy lost on restart")
+	}
+	if p := other.accounts.policy(); p.ArchiveWorkers == nil || *p.ArchiveWorkers != 3 || p.DownloadQuality == nil || *p.DownloadQuality != "high" {
+		t.Fatal("download performance settings lost on restart")
 	}
 	if !other.accounts.allowed(user.ID, "browsePosts") || other.accounts.allowed(user.ID, "connectBoosty") || other.accounts.allowed(user.ID, "saveVideos") {
 		t.Fatal("user overrides lost on restart")

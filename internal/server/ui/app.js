@@ -340,7 +340,8 @@ function buildJob(job, shared, compact) {
       actions.append(details);
     }
   }
-  row.append(identity, fileCount, text('span', jobState(job), `status-badge ${job.state}`), date, actions);
+  const label=job.state==='failed'&&job.error==='загрузка остановлена пользователем'?'Остановлено':jobState(job);
+  row.append(identity, fileCount, text('span', label, `status-badge ${job.state}`), date, actions);
   return row;
 }
 function refreshJobs({poll = false} = {}) {
@@ -348,7 +349,7 @@ function refreshJobs({poll = false} = {}) {
   const user = state.user;
   const request = (async () => {
     try {
-      const jobs = await api('/api/jobs');
+      const jobs = await api('/api/jobs', {signal:AbortSignal.timeout(12000)});
       if(state.page === 'downloads') await refreshDownloadMetrics();
       if (state.user?.id !== user.id) return;
       const changed = JSON.stringify(jobs) !== JSON.stringify(state.jobs);
@@ -461,7 +462,7 @@ async function loadFeed(reset = false, batchScan = false) {
 
   try {
     const result = await api('/api/feed?' + query);
-    if (request !== feedRequest) return;
+    if (request !== feedRequest) return false;
     state.nextOffset = result.hasMore ? result.nextOffset || '' : '';
     more.hidden = !state.nextOffset;
     status.textContent = '';
@@ -793,7 +794,8 @@ function events(){
      refreshJobs({poll:true});
    }
  }
- setInterval(updateVisibleJobs, 15000);
+ setInterval(()=>{if(state.page!=='downloads')updateVisibleJobs()}, 15000);
+ setInterval(()=>{if(state.page==='downloads')updateVisibleJobs()}, 3000);
  document.addEventListener('visibilitychange', updateVisibleJobs);
 }
 let startupFailed = false;
