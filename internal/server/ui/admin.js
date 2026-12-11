@@ -182,7 +182,7 @@ async function savePolicy(){
     currentPolicy=await api('/api/admin/policy',{method:'PUT',body:data});
     state.user=await api('/api/account');
     updatePermissionUI();toast('Настройки сервера сохранены.');
-    await loadAdminPanel();
+    await loadAdminPanel();refreshOwnStorage(true);
   }catch(e){toast(e.message,true)}finally{button.disabled=false}
 }
 async function saveUserRights(){

@@ -358,7 +358,7 @@ function libraryEvents() {
   $('archivePrev').addEventListener('click',()=>{if(libraryCatalogPage>1){libraryCatalogPage--;refreshLibraryCatalog()}});
   $('archiveNext').addEventListener('click',()=>{if(libraryCatalogPage<libraryCatalogPages){libraryCatalogPage++;refreshLibraryCatalog()}});
   $('deleteAuthorArchives').addEventListener('click',()=>deleteAuthorArchives());
-  $('trashAuthorFilter').onchange=()=>{$('purgeAuthorTrash').disabled=!$('trashAuthorFilter').value};
+  $('trashAuthorFilter').onchange=()=>{$('purgeAuthorTrash').disabled=purgeAuthorBusy||!$('trashAuthorFilter').value};
   $('purgeAuthorTrash').addEventListener('click',purgeSelectedAuthorTrash);
   $('deleteAllArchives').addEventListener('click',deleteAllArchives);
   $('refreshTrash').addEventListener('click',refreshTrash);

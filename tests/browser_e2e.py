@@ -755,8 +755,8 @@ class BrowserE2E(unittest.TestCase):
         self.login()
         page = self.page
         page.get_by_role("button", name=re.compile(r"^Очередь")).click()
-        expect(page.locator("#archiveStateFilter")).to_have_value("active")
-        expect(page.locator("#archiveSearchStatus")).to_have_text("Найдено: 0")
+        expect(page.locator("#page-downloads")).to_be_visible()
+        expect(page.locator("#downloadCenterFilter")).to_have_value("active")
 
         page.locator("#mobileMenu").click()
         page.locator('#navigation [data-page="settings"]').click()
@@ -777,6 +777,20 @@ class BrowserE2E(unittest.TestCase):
             "() => document.documentElement.scrollWidth === innerWidth"
         ))
 
+
+    def test_personal_storage_meter_and_admin_quota(self):
+        self.login()
+        page = self.page
+        expect(page.locator("#sidebarStorageValue")).to_contain_text("∞")
+        page.locator('#navigation [data-page="settings"]').click()
+        page.locator('[data-settings="users"]').click()
+        expect(page.locator("#settingsUsers")).to_be_visible()
+        row = page.locator("#usersStorageReport .user-storage-row").first
+        expect(row).to_be_visible()
+        row.locator("input").fill("12")
+        row.get_by_role("button", name="Сохранить").click()
+        expect(page.locator("#sidebarStorageValue")).to_contain_text("12")
+        expect(page.locator("#usersStorageReport .user-storage-row").first.locator("input")).to_have_value("12")
 
     def test_author_and_boosty_drawers(self):
         self.login()

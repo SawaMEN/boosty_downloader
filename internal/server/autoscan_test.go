@@ -81,7 +81,7 @@ func TestAuthorScheduleCanBeDisabledByOwner(t *testing.T) {
 	}
 }
 
-func TestIncrementalImportStopsAtExistingPost(t *testing.T) {
+func TestIncrementalImportScansPastExistingPost(t *testing.T) {
 	app, err := New(Config{DataDir: t.TempDir(), AdminUser: "admin", AdminPassword: "strong-password-123", SecretKey: testKey(t)})
 	if err != nil {
 		t.Fatal(err)
@@ -110,10 +110,10 @@ func TestIncrementalImportStopsAtExistingPost(t *testing.T) {
 	if err = app.runImport(&imp); err != nil {
 		t.Fatal(err)
 	}
-	if calls != 1 || imp.Scanned != 2 || imp.Queued != 1 || imp.Skipped != 1 {
+	if calls != 1 || imp.Scanned != 3 || imp.Queued != 2 || imp.Skipped != 1 {
 		t.Fatalf("unexpected scan progress: %+v, calls=%d", imp, calls)
 	}
-	if jobs := app.store.all(); len(jobs) != 2 {
-		t.Fatalf("expected only one new post, got %d", len(jobs))
+	if jobs := app.store.all(); len(jobs) != 3 {
+		t.Fatalf("expected both previously missing posts, got %d", len(jobs))
 	}
 }
