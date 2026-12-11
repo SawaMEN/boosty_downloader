@@ -62,7 +62,6 @@ func (w currentDownloadWriter) Write(p []byte) (int, error) {
 	return n, err
 }
 
-
 func setDownloadPhase(ctx context.Context, phase string) {
 	if run, ok := ctx.Value(downloadRunKey{}).(*downloadRun); ok {
 		run.phase.Store(phase)

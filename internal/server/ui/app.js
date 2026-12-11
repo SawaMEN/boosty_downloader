@@ -957,7 +957,7 @@ async function refreshDownloadMetrics() {
       const prev=downloadSamples[id];
       const same=prev?.started===m.started;
       const rate=same?Math.max(0,(m.bytes-prev.bytes)/Math.max(0.001,(now-prev.time)/1000)):0;
-      const fileSame=same&&m.file?.sequence===prev.file?.sequence;
+      const fileSame=same&&m.file&&prev.file&&m.file.sequence===prev.file.sequence;
       const fileRate=fileSame?Math.max(0,(m.file.received-prev.file.received)/Math.max(0.001,(now-prev.time)/1000)):0;
       metrics[id]={...m,rate,fileRate};
       samples[id]={started:m.started,bytes:m.bytes,time:now,file:m.file};

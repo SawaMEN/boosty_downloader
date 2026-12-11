@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -123,4 +124,30 @@ func TestAuthorMediaExportOwnArchiveOnly(t *testing.T) {
 	}
 	member := testMember(t, app, "exportmember")
 	policyRequest(t, app, member, "GET", path, "", 404)
+}
+
+func TestDirectDownloadReportsValidatedProgress(t *testing.T) {
+	run := &downloadRun{}
+	ctx := context.WithValue(context.Background(), downloadRunKey{}, run)
+	fetch := trackDownloadBytes(ctx, func(context.Context, string, string, string) (*http.Response, error) {
+		return fakeMedia(200, "hello", nil, 5), nil
+	})
+	dest := filepath.Join(t.TempDir(), "sample.bin")
+	n, _, err := downloadFile(ctx, fetch, "https://cdn.example/sample.bin", dest, 5)
+	if err != nil || n != 5 {
+		t.Fatalf("direct download: %d %v", n, err)
+	}
+	run.fileMu.Lock()
+	file := run.file
+	run.fileMu.Unlock()
+	if file.Total != 5 || file.Received != 5 || run.bytes.Load() != 5 {
+		t.Fatalf("unexpected progress: %+v, network=%d", file, run.bytes.Load())
+	}
+	resetCurrentDownload(ctx)
+	run.fileMu.Lock()
+	file = run.file
+	run.fileMu.Unlock()
+	if file.Total != 0 || file.Received != 0 || file.Sequence != 2 {
+		t.Fatalf("old file progress survived reset: %+v", file)
+	}
 }

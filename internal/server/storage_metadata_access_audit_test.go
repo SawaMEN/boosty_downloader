@@ -20,6 +20,9 @@ func TestStorageMetadataDirectAccessInventory(t *testing.T) {
 		"archive_update_transaction.go:archiveUpdatePrepare",
 		"archive_update_transaction.go:publishArchiveUpdate",
 		"catalog_json_page.go:catalogJSONPage",
+		// Owner-filtered copies under Storage.mu after the SQL mutation guard;
+		// cancellation commits through replaceStorageBatchLocked.
+		"download_control.go:stopDownloads",
 		"import_page_batch.go:commitImportPage",
 		"library_management.go:changeShare",
 		"library_management.go:claimQueued",

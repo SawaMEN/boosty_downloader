@@ -505,6 +505,8 @@ func (a *App) archive(ctx context.Context, j *Job) error {
 	defer func() {
 		// Never discard the stage while a prepared journal may need it for
 		// recovery. Otherwise drop all interrupted, unpublished downloads.
+		a.store.archiveUpdateMu.Lock()
+		defer a.store.archiveUpdateMu.Unlock()
 		if _, pending, err := archiveUpdateReadJournal(a.store.root); err == nil && !pending {
 			_ = os.RemoveAll(stage.Path)
 		}
