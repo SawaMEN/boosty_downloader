@@ -1061,3 +1061,7 @@ body:has(#loginScreen:not([hidden])) .night-sky > .moon { display: none; }
 .feed-selectable:has(> .feed-card:first-child) { grid-template-columns: minmax(0,1fr); }
 .feed-selectable .feed-card { width: 100%; }
 #downloadCenterJobs { margin-block: 14px; }
+
+#postViewer.plain-post-text :is(.post-paragraph,.comment-text) { font-size: 1rem; font-weight: normal; }
+#postViewer.plain-post-text :is(.post-paragraph,.comment-text) :is(strong,em,u,s,code) { font: inherit; text-decoration: none; background: none; }
+#postViewer.plain-post-text #postBlocks ul { list-style: none; padding-inline-start: 0; }

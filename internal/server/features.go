@@ -95,6 +95,7 @@ type commentDTO struct {
 	ID        string       `json:"id"`
 	Author    string       `json:"author"`
 	Text      string       `json:"text"`
+	Runs      []inlineRun  `json:"runs,omitempty"`
 	CreatedAt int64        `json:"createdAt"`
 	Replies   []commentDTO `json:"replies"`
 }
@@ -111,7 +112,7 @@ func viewComments(comments []boosty.Comment) []commentDTO {
 		if c.IsDeleted {
 			body = "Комментарий удалён"
 		}
-		dto := commentDTO{ID: c.ID, Author: name, Text: body, CreatedAt: c.CreatedAt, Replies: []commentDTO{}}
+		dto := commentDTO{ID: c.ID, Author: name, Text: body, Runs: commentInlineRuns(*c), CreatedAt: c.CreatedAt, Replies: []commentDTO{}}
 		dest := &out
 		if depth > 0 {
 			dest = &parents[depth-1].Replies

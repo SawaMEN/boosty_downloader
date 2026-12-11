@@ -8,9 +8,12 @@ import (
 // inlineRun holds only visible text and a small allowlist of formatting.
 // Never pass Boosty HTML, URLs, CSS or Draft.js metadata to html/template.
 type inlineRun struct {
-	Text   string `json:"text"`
-	Bold   bool   `json:"bold,omitempty"`
-	Italic bool   `json:"italic,omitempty"`
+	Text      string `json:"text"`
+	Bold      bool   `json:"bold,omitempty"`
+	Italic    bool   `json:"italic,omitempty"`
+	Underline bool   `json:"underline,omitempty"`
+	Strike    bool   `json:"strike,omitempty"`
+	Code      bool   `json:"code,omitempty"`
 }
 
 // decodeDraftTuple supports both native arrays and the JSON-encoded strings
@@ -19,12 +22,17 @@ type inlineRun struct {
 // Metadata is never returned as visible content.
 func decodeDraftTuple(content json.RawMessage) (string, json.RawMessage, bool) {
 	payload := content
-	var encoded string
-	if json.Unmarshal(content, &encoded) == nil {
-		if !strings.HasPrefix(strings.TrimSpace(encoded), "[") {
+	// Some responses wrap a serialized tuple in another JSON string.
+	for i := 0; i < 2; i++ {
+		var encoded string
+		if json.Unmarshal(payload, &encoded) != nil {
+			break
+		}
+		trimmed := strings.TrimSpace(encoded)
+		if !strings.HasPrefix(trimmed, "[") && !strings.HasPrefix(trimmed, "\"") {
 			return "", nil, false
 		}
-		payload = json.RawMessage(encoded)
+		payload = json.RawMessage(trimmed)
 	}
 	var tuple []json.RawMessage
 	if json.Unmarshal(payload, &tuple) != nil || len(tuple) != 3 {
@@ -78,6 +86,12 @@ func draftInlineRun(raw json.RawMessage) inlineRun {
 			result.Bold = true
 		case "italic":
 			result.Italic = true
+		case "underline":
+			result.Underline = true
+		case "strikethrough":
+			result.Strike = true
+		case "code":
+			result.Code = true
 		}
 	}
 	var style string
@@ -98,7 +112,8 @@ func appendInlineRun(runs []inlineRun, next inlineRun) []inlineRun {
 	if next.Text == "" {
 		return runs
 	}
-	if n := len(runs); n > 0 && runs[n-1].Bold == next.Bold && runs[n-1].Italic == next.Italic {
+	if n := len(runs); n > 0 && runs[n-1].Bold == next.Bold && runs[n-1].Italic == next.Italic &&
+		runs[n-1].Underline == next.Underline && runs[n-1].Strike == next.Strike && runs[n-1].Code == next.Code {
 		runs[n-1].Text += next.Text
 		return runs
 	}

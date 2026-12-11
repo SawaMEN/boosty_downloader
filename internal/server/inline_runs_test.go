@@ -177,3 +177,33 @@ func TestSerializedDraftTuplePostCommentAndExport(t *testing.T) {
 		t.Fatal("archive lost visible formatting or reply")
 	}
 }
+
+func TestExtendedDraftFormattingAndDoubleEncoding(t *testing.T) {
+	tuple := `["видимый текст",["underline","strikethrough","code"],{"private":"SECRET_EXTRA"}]`
+	encoded, err := json.Marshal(tuple)
+	if err != nil {
+		t.Fatal(err)
+	}
+	double, err := json.Marshal(string(encoded))
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(map[string]any{"type": "text", "content": json.RawMessage(double)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := draftInlineRun(raw)
+	if run.Text != "видимый текст" || !run.Underline || !run.Strike || !run.Code {
+		t.Fatalf("formatting lost: %+v", run)
+	}
+	post := &boosty.Post{Data: []json.RawMessage{raw}}
+	comment := boosty.Comment{Data: post.Data}
+	views := viewComments([]boosty.Comment{comment})
+	if len(views) != 1 || views[0].Text != run.Text || len(views[0].Runs) != 1 || !views[0].Runs[0].Underline {
+		t.Fatal("live comments lost styles")
+	}
+	html := renderStyledArchive(t, post, nil)
+	if !strings.Contains(html, "<u><s><code>видимый текст</code></s></u>") || strings.Contains(html, "SECRET_EXTRA") {
+		t.Fatal("HTML formatting lost or metadata exposed")
+	}
+}

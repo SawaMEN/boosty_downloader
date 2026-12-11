@@ -136,6 +136,8 @@ function enterApp({focus = false, page = 'home'} = {}) {
   $('userName').textContent = state.user.username;
   $('userInitial').textContent = state.user.username.slice(0,1).toUpperCase();
   $('userRole').textContent = state.user.admin ? 'Администратор' : 'Участник';
+  $('preserveTextFormatting').checked = preferenceGet('text-format:'+state.user.id)!=='false';
+  applyTextFormatting();
   updatePermissionUI();
   if (location.hash === '#settingsProfile') page = 'profile';
   if (!nav(page, {focus:false})) nav('home', {focus:false});
@@ -449,10 +451,10 @@ async function openPost(url){if(!url)throw new Error('Укажите ссылк�
  state.post=p;$('openOriginal').hidden=false;$('loadComments').hidden=!p.hasAccess;$('startArchive').hidden=!p.hasAccess||!permissionValue('createArchives');$('postTitle').textContent=p.title||'Без названия';$('postAuthor').textContent=p.author;$('postMeta').textContent=`${p.hasAccess?'Доступно для просмотра':'Доступ ограничен подпиской'} · ${p.media.length} медиа · ${p.comments} комментариев`;$('openOriginal').onclick=()=>window.open(p.source,'_blank','noopener,noreferrer');
  if(!p.hasAccess){$('postBlocks').append(empty('Требуется доступ Boosty','Подключите аккаунт с подпиской на автора, чтобы прочитать закрытый пост.'));return}
  $('exportPostText').hidden=false;$('exportPostMarkdown').hidden=false;
- for(const block of p.blocks||[]){if(['text','header','list','link'].includes(block.type)){if(block.text){const tag=block.type==='header'?'h2':block.type==='list'?'li':'p';const node=text(tag,block.text,'post-paragraph');if(Array.isArray(block.runs)&&block.runs.length&&block.runs.map(run=>run.text).join('')===block.text){node.replaceChildren();for(const run of block.runs){let part=document.createTextNode(run.text||'');if(run.italic){const em=el('em');em.append(part);part=em}if(run.bold){const strong=el('strong');strong.append(part);part=strong}node.append(part)}}if(tag==='li'){const list=el('ul');list.append(node);$('postBlocks').append(list)}else $('postBlocks').append(node)}}else if(block.type==='unsupported'){$('postBlocks').append(text('p','Неподдерживаемый блок Boosty: исходные данные доступны только в архиве, содержимое не отображено.','post-paragraph muted'))}else{const m=p.media.find(x=>x.index===block.index);if(m)$('postBlocks').append(renderMedia(p,m))}}
+ for(const block of p.blocks||[]){if(['text','header','list','link'].includes(block.type)){if(block.text){const tag=block.type==='header'?'h2':block.type==='list'?'li':'p';const node=text(tag,block.text,'post-paragraph');renderInlineRuns(node,block);if(tag==='li'){const list=el('ul');list.append(node);$('postBlocks').append(list)}else $('postBlocks').append(node)}}else if(block.type==='unsupported'){$('postBlocks').append(text('p','Неподдерживаемый блок Boosty: исходные данные доступны только в архиве, содержимое не отображено.','post-paragraph muted'))}else{const m=p.media.find(x=>x.index===block.index);if(m)$('postBlocks').append(renderMedia(p,m))}}
  if(!(p.blocks||[]).length)$('postBlocks').append(empty('Нет содержимого','Публикация может быть ограничена Boosty'));
 }
-function showComment(c){const d=el('details','comment-item');d.open=true;const s=el('summary');s.textContent=c.author||'Пользователь';d.append(s);if(c.createdAt){const dt=Number(c.createdAt)>1e12?Number(c.createdAt):Number(c.createdAt)*1000;d.append(text('small',new Date(dt).toLocaleString('ru-RU')))}if(c.text)d.append(text('p',c.text));if(c.replies?.length){const wrap=el('div','comment-nested');c.replies.forEach(ch=>wrap.append(showComment(ch)));d.append(wrap)}return d}
+function showComment(c){const d=el('details','comment-item');d.open=true;const s=el('summary');s.textContent=c.author||'Пользователь';d.append(s);if(c.createdAt){const dt=Number(c.createdAt)>1e12?Number(c.createdAt):Number(c.createdAt)*1000;d.append(text('small',new Date(dt).toLocaleString('ru-RU')))}if(c.text){const body=text('p',c.text,'comment-text');renderInlineRuns(body,c);d.append(body)}if(c.replies?.length){const wrap=el('div','comment-nested');c.replies.forEach(ch=>wrap.append(showComment(ch)));d.append(wrap)}return d}
 async function loadComments(){const p=state.post;if(!p)return;const area=$('commentsArea');area.replaceChildren(text('p','Загружаем комментарии…','muted'));
  try{const r=await api('/api/comments?url='+urlParams(p.source));if(state.post!==p)return;area.replaceChildren();area.append(text('h3',`Комментарии — ${r.received} ${r.partial?'(частично)':''}`));if(r.partial)area.append(text('p',r.reason||'Boosty ограничил количество доступных ответов','muted'));if(!r.comments?.length)area.append(empty('Комментариев пока нет'));else r.comments.forEach(c=>area.append(showComment(c)))}catch(e){if(state.post===p)area.replaceChildren(text('p',e.message,'error'))}}
 async function loadFeed(reset = false, batchScan = false) {
@@ -763,6 +765,11 @@ function events(){
  $('batchQueue').onclick = queueSelectedPosts;
  $('refreshDownloadCenter').onclick = () => refreshJobs();
  $('stopDownloadQueue').onclick = () => stopDownload('');
+ $('preserveTextFormatting').onchange=()=>{
+   if(!state.user)return;
+   preferenceSet('text-format:'+state.user.id,String($('preserveTextFormatting').checked));
+   applyTextFormatting();
+ };
  $('stopHomeDownloads').onclick = () => stopDownload('');
  $('stopLibraryDownloads').onclick = () => stopDownload('');
  $('syncLibrary').onclick = () => synchronizeArchives($('archiveAuthorFilter').value);
@@ -999,5 +1006,20 @@ async function scanFeedDateRange() {
     batchScanBusy=false;controls.forEach(n=>n.disabled=false);
     updateBatchSelection();
     $('batchStatus').textContent+=(complete?' · поиск завершён':' · поиск неполный')+' · страниц: '+pages;
+  }
+}
+
+function applyTextFormatting() {
+  $('postViewer').classList.toggle('plain-post-text',!$('preserveTextFormatting').checked);
+}
+function renderInlineRuns(node,block) {
+  if(!Array.isArray(block.runs)||!block.runs.length||block.runs.map(run=>run.text).join('')!==block.text)return;
+  node.replaceChildren();
+  for(const run of block.runs){
+    let part=document.createTextNode(run.text||'');
+    for(const [key,tag] of [['code','code'],['strike','s'],['underline','u'],['italic','em'],['bold','strong']]){
+      if(run[key]){const wrapper=el(tag);wrapper.append(part);part=wrapper}
+    }
+    node.append(part);
   }
 }

@@ -128,9 +128,13 @@ ul { padding-inline-start: 20px; }
 .body-block, .comment-body { white-space: pre-wrap; overflow-wrap: anywhere; }
 .body-block { margin-block: 14px; }
 .comment-body { margin-block: 5px 0; }
+.archive-format-label { color: var(--muted); font-size: .9rem; margin-inline-start: 5px; }
+#plainText:checked ~ .panel .body-block, #plainText:checked ~ .panel .comment-body { font-size: 1rem; font-weight: normal; }
+#plainText:checked ~ .panel :is(.body-block,.comment-body) :is(strong,em,u,s,code) { font: inherit; text-decoration: none; background: none; }
+#plainText:checked ~ .panel ul.body-block { list-style: none; padding-inline-start: 0; }
 .unavailable { border: 1px dashed var(--stroke); padding: 10px 12px; border-radius: 8px; }
 </style></head>
-<body><main><nav class="archive-nav" aria-label="Навигация архива"><a href="/">Медиатека</a></nav>
+<body><main><input id="plainText" class="archive-format-toggle" type="checkbox"><label for="plainText" class="archive-format-label">Без форматирования текста</label><nav class="archive-nav" aria-label="Навигация архива"><a href="/">Медиатека</a></nav>
 <header><h1>{{.Title}}</h1><p class="dim">{{.Author}} · Обновление архива: {{.CapturedAt.Format "02.01.2006 15:04"}} UTC</p>{{if or .Failures (eq .CommentsStatus "частично") (eq .CommentsStatus "ошибка получения")}}<p class="dim unavailable">Архив частичный. Причины указаны в разделах ниже.</p>{{end}}<p><a class="archive-source" href="{{.Source}}" target="_blank" rel="noreferrer noopener">Оригинал Boosty</a></p></header>
 <section class="panel" aria-label="Содержание публикации">{{range .Blocks}}
 {{if eq .Type "header"}}<h2 class="body-block">{{template "inline" .}}</h2>
@@ -148,7 +152,7 @@ ul { padding-inline-start: 20px; }
 <section class="panel"><h2>Комментарии</h2><p class="dim">Статус: {{.CommentsStatus}} · Получено: {{.CommentCount}}{{if .CommentExpected}} · Указано в посте: {{.CommentExpected}}{{end}}</p>{{if .CommentsNote}}<p class="dim">{{.CommentsNote}}</p>{{end}}{{range .Comments}}<article style="--level:{{.Level}}"><strong>{{.Author}}</strong>{{if .Date}}<small class="dim"> · {{.Date}} UTC</small>{{end}}<p class="comment-body">{{template "inline" .}}</p></article>{{else}}<p class="dim">Комментарии не включены или отсутствуют.</p>{{end}}</section>
 {{if .Failures}}<section class="panel"><h2>Не удалось сохранить</h2><ul>{{range .Failures}}<li>{{.}}</li>{{end}}</ul></section>{{end}}
 </main></body></html>
-{{define "inline"}}{{if .Runs}}{{range .Runs}}{{if .Bold}}{{if .Italic}}<strong><em>{{.Text}}</em></strong>{{else}}<strong>{{.Text}}</strong>{{end}}{{else if .Italic}}<em>{{.Text}}</em>{{else}}{{.Text}}{{end}}{{end}}{{else}}{{.Text}}{{end}}{{end}}`
+{{define "inline"}}{{if .Runs}}{{range .Runs}}{{if .Bold}}<strong>{{end}}{{if .Italic}}<em>{{end}}{{if .Underline}}<u>{{end}}{{if .Strike}}<s>{{end}}{{if .Code}}<code>{{end}}{{.Text}}{{if .Code}}</code>{{end}}{{if .Strike}}</s>{{end}}{{if .Underline}}</u>{{end}}{{if .Italic}}</em>{{end}}{{if .Bold}}</strong>{{end}}{{end}}{{else}}{{.Text}}{{end}}{{end}}`
 
 var pageTemplate = template.Must(template.New("post").Parse(postHTML))
 
@@ -231,7 +235,7 @@ func flattenText(x any) string {
 		return strings.Join(items, " ")
 	case map[string]any:
 		if t, ok := v["text"].(string); ok {
-			return t
+			return flattenText(t)
 		}
 		for _, key := range []string{"content", "blocks", "items", "children"} {
 			if nested, ok := v[key]; ok {
