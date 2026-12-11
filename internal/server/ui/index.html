@@ -259,7 +259,12 @@
               <label class="check"><input id="adminVideoFallback" type="checkbox" checked><span><strong>Использовать CPU при проблеме с GPU</strong><small>FFmpeg автоматически переключится на программный кодек.</small></span></label>
               <label class="check"><input id="adminVideoOnlySmaller" type="checkbox" checked><span><strong>Сохранять только уменьшившиеся файлы</strong><small>Если перекодированная копия больше исходника — удалить копию. Отключите для совместимости браузеров.</small></span></label>
             </div>
-            <div class="video-diagnostic-tools"><button class="btn subtle" id="adminVideoProbe" type="button">Диагностика GPU и FFmpeg</button><p class="muted small">Проверяет доступ к устройству пробным кодированием одного кадра. </p></div>
+            <div class="video-diagnostic-tools">
+              <button class="btn primary" id="adminVideoSetup" type="button" disabled>Установить и проверить автоматически</button>
+              <button class="btn subtle" id="adminVideoProbe" type="button">Диагностика GPU и FFmpeg</button>
+              <p id="adminVideoSetupStatus" class="muted small" role="status" aria-live="polite">Проверяем доступность системной службы…</p>
+              <p class="muted small">Native: установка необходимых пакетов, доступ к GPU, перезапуск службы и пробное кодирование. Драйвер ядра и вся ОС не обновляются автоматически. Автоконвертация архивов не включается.</p>
+            </div>
             <section class="hardware-report" aria-labelledby="hardwareReportTitle">
               <div class="panel-head"><div><h4 id="hardwareReportTitle">Обнаруженное оборудование</h4><p class="muted small">Определяет доступные инструкции, видеопрофили, драйверы и недостающие компоненты. Проверка запускается автоматически при открытии настроек администратора.</p></div></div>
               <div id="adminHardwareReport" class="video-diagnostics" role="status"></div>

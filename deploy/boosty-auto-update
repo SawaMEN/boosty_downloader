@@ -93,6 +93,7 @@ confirmed_version=''
 confirmed_sha=''
 confirmed_manifest=''
 legacy_apply=0
+video_setup=0
 latest_sha=''
 manifest_sha=''
 case "${1:-}" in
@@ -179,7 +180,7 @@ with os.fdopen(fd, 'rb') as f:
     if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):
         sys.exit(1)
     data=f.read(257)
-    match=re.fullmatch(rb'(check|apply|rollback) ([0-9a-f]{32})\n', data)
+    match=re.fullmatch(rb'(check|apply|rollback|video-setup) ([0-9a-f]{32})\n', data)
     if match:
         print(match[1].decode(), match[2].decode())
     else:
@@ -198,6 +199,7 @@ PY
         force=1
         if [[ -z "$confirmed_sha" ]]; then legacy_apply=1; else apply_override=1; fi ;;
       rollback) rollback=1 ;;
+      video-setup) video_setup=1 ;;
     esac
   else
     rm -f -- "$REQUEST"
@@ -638,6 +640,67 @@ if [[ -e "$NATIVE_TXN" || -L "$NATIVE_TXN" ]]; then
     exit 1
   fi
   status rolled_back 'Прерванное обновление восстановлено; повторная автоустановка пропущена.'
+  exit 0
+fi
+
+# Fixed host maintenance operation, serialized with updates and rollback.
+# No package names, commands or paths are accepted from the web.
+if ((video_setup)); then
+  STATUS="$DATA/video-setup-status.json"
+  operation_pending=1
+  status applying 'Установка видеозависимостей на хосте.'
+  if [[ "$mode" != native ]]; then
+    status failed 'Автонастройка доступна в Native. Для Docker требуется отдельная настройка GPU.'
+    exit 1
+  fi
+  amd=0
+  intel=0
+  for vendor in /sys/class/drm/renderD*/device/vendor; do
+    [[ -r "$vendor" ]] || continue
+    case "$(cat "$vendor")" in
+      0x1002) amd=1 ;;
+      0x8086) intel=1 ;;
+    esac
+  done
+  install_video_packages() {
+    local -a packages=(ffmpeg zstd)
+    if command -v pacman >/dev/null; then
+      if ((amd || intel)); then packages+=(libva-utils); fi
+      if ((amd)); then packages+=(mesa); fi
+      if ((intel)); then packages+=(intel-media-driver); fi
+      # Never refresh only the package databases or silently upgrade the VPS.
+      pacman -S --needed --noconfirm "${packages[@]}"
+    elif command -v apt-get >/dev/null; then
+      if ((amd || intel)); then packages+=(vainfo); fi
+      if ((amd)); then packages+=(mesa-va-drivers); fi
+      if ((intel)); then packages+=(intel-media-va-driver); fi
+      apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "${packages[@]}"
+    elif command -v dnf >/dev/null; then
+      if ((amd || intel)); then packages+=(libva-utils); fi
+      if ((amd)); then packages+=(mesa-va-drivers); fi
+      if ((intel)); then packages+=(intel-media-driver); fi
+      dnf install -y "${packages[@]}"
+    else
+      return 1
+    fi
+  }
+  if ! install_video_packages; then
+    status failed 'Установка пакетов не завершилась. Проверьте репозитории ОС и журнал системной службы. Полное обновление ОС автоматически не выполняется.'
+    exit 1
+  fi
+  if ((amd || intel)); then
+    for group in render video; do
+      if getent group "$group" >/dev/null; then
+        usermod -aG "$group" boosty-downloader || { status failed 'Не удалось настроить группы доступа GPU.'; exit 1; }
+      fi
+    done
+  fi
+  status applying 'Пакеты установлены. Перезапуск службы и проверка панели.'
+  if ! systemctl restart boosty-downloader.service || ! health; then
+    status failed 'Пакеты установлены, но служба не прошла проверку запуска.'
+    exit 1
+  fi
+  status updated 'Пакеты установлены, служба запущена.'
   exit 0
 fi
 

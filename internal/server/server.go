@@ -428,6 +428,8 @@ func (a *App) Handler() http.Handler {
 		reply(w, 200, map[string]bool{"ok": true})
 	})
 	private.HandleFunc("GET /api/admin/video", a.videoAdmin)
+	private.HandleFunc("GET /api/admin/video/setup", a.videoSetup)
+	private.HandleFunc("POST /api/admin/video/setup", a.videoSetup)
 	private.HandleFunc("POST /api/admin/video/jobs/{id}", a.videoEnqueue)
 	private.HandleFunc("GET /api/admin/policy", a.adminPolicy)
 	private.HandleFunc("PUT /api/admin/policy", a.adminPolicy)

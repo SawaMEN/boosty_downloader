@@ -24,11 +24,19 @@ if [[ "$mode" != check ]]; then
       echo 'Драйвер NVIDIA устанавливается отдельно, согласно инструкции NVIDIA для вашей GPU и дистрибутива.'
       echo 'Для Docker дополнительно требуется NVIDIA Container Toolkit; драйверы не устанавливаются этим скриптом.'
     fi
+  elif command -v pacman >/dev/null;then
+    packages=(ffmpeg zstd)
+    case "$mode" in
+      amd) packages+=(libva-utils mesa);;
+      intel) packages+=(libva-utils intel-media-driver);;
+      nvidia) echo 'Драйвер NVIDIA зависит от ядра и модели GPU; автоматически не заменяется.';;
+    esac
+    pacman -S --needed --noconfirm "${packages[@]}"
   elif command -v dnf >/dev/null;then
     dnf install -y ffmpeg libva-utils
     if [[ "$mode" == amd ]];then dnf install -y mesa-va-drivers;fi
   else
-    echo 'Автоустановка поддерживает apt и dnf. Установите ffmpeg и VA-API пакеты дистрибутива вручную.' >&2
+    echo 'Автоустановка поддерживает apt, pacman и dnf. Установите ffmpeg и VA-API пакеты дистрибутива вручную.' >&2
     exit 1
   fi
   if [[ "$mode" == amd || "$mode" == intel ]] && id boosty-downloader >/dev/null 2>&1;then

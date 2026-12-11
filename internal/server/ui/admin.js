@@ -190,6 +190,7 @@ async function saveUserRights(){
   catch(error){toast(error.message,true)}finally{button.disabled=false}
 }
 let videoArchives=[];
+let videoSetupBusy = false;
 function renderAdminHardware(h){
   const root=$('adminHardwareReport');root.replaceChildren();
   if(!h){root.append(text('p','Отчёт об оборудовании недоступен','muted'));return}
@@ -257,8 +258,60 @@ function selectAdminVideoArchive(){
   for(const name of entry?.files||[]){const option=el('option');option.value=name;option.textContent=name;$('adminVideoFile').append(option)}
   $('adminVideoConvert').disabled=!entry || !(entry.files||[]).length;
 }
+async function refreshVideoSetup() {
+  const button = $('adminVideoSetup'), label = $('adminVideoSetupStatus');
+  try {
+    const data = await api('/api/admin/video/setup');
+    button.disabled = videoSetupBusy || !data.available || Boolean(data.pendingRunId);
+    if (!videoSetupBusy) label.textContent = !data.available ?
+      'Автонастройка доступна в Native после обновления системной службы.' :
+      data.pendingRunId ? 'Системная служба занята другой операцией.' :
+      data.status?.detail || 'Готово к автоматической настройке.';
+  } catch (error) {
+    button.disabled = true;
+    if (!videoSetupBusy) label.textContent = error.message;
+  }
+}
+async function runVideoSetup() {
+  if (videoSetupBusy) return;
+  if (!confirm('Установить необходимые системные пакеты и перезапустить службу? Активные загрузки могут временно прерваться.')) return;
+  const button = $('adminVideoSetup'), label = $('adminVideoSetupStatus');
+  videoSetupBusy = true;
+  button.disabled = true;
+  label.textContent = 'Передаём запрос системной службе…';
+  try {
+    const {runId} = await api('/api/admin/video/setup', {method:'POST'});
+    let finished = false;
+    for (let attempt = 0; attempt < 900; attempt++) {
+      await new Promise(resolve => setTimeout(resolve, 3000));
+      let data;
+      try { data = await api('/api/admin/video/setup', {signal:AbortSignal.timeout(8000)}); }
+      catch { label.textContent = 'Ожидаем запуска службы…'; continue; }
+      const result = data.status || {};
+      if (result.runId === runId) {
+        label.textContent = result.detail;
+        if (result.state === 'failed') throw new Error(result.detail);
+        if (result.state === 'updated' && !data.pendingRunId) {
+          finished = true; break;
+        }
+      } else if (!data.pendingRunId) {
+        throw new Error('Системная служба не выполнила запрос. Проверьте, что управляющие компоненты обновлены.');
+      }
+    }
+    if (!finished) throw new Error('Время ожидания истекло. Проверьте состояние службы.');
+    label.textContent = 'Пакеты установлены. Проверяем кодирование…';
+    await loadVideoReport(true);
+    label.textContent = 'Установка завершена. Результаты реального кодирования приведены ниже.';
+  } catch (error) {
+    label.textContent = error.message;
+  } finally {
+    videoSetupBusy = false;
+    button.disabled = false;
+  }
+}
 async function loadVideoReport(active){
   if(!state.user?.admin)return;
+  if (!videoSetupBusy) refreshVideoSetup();
   const button=$('adminVideoProbe');button.disabled=true;
   $('adminVideoDiagnostics').replaceChildren(text('p',active?'Проверка кодеков и устройств…':'Загружаем оборудование…','muted'));
   $('adminHardwareReport').replaceChildren(text('p','Анализ системы…','muted'));
@@ -571,6 +624,7 @@ function adminEvents(){
   $('adminSQLiteRefresh').onclick=loadAdminSQLite;
   $('adminSQLiteCommit').onclick=commitAdminSQLite;
   $('adminVideoProbe').onclick=()=>loadVideoReport(true);
+  $('adminVideoSetup').onclick=runVideoSetup;
   $('adminVideoArchive').onchange=selectAdminVideoArchive;
   $('adminVideoConvert').onclick=enqueueAdminVideo;
   $('adminSavePolicy').onclick=savePolicy;

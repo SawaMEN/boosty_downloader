@@ -357,18 +357,11 @@ func makeHardwareAdvice(r HardwareReport) (HardwareProfile, []HardwareSuggestion
 	add := func(id, priority, title, detail, command string) {
 		suggestions = append(suggestions, HardwareSuggestion{ID: id, Priority: priority, Title: title, Detail: detail, Command: command})
 	}
-	debian := r.Distribution == "debian" || r.Distribution == "ubuntu" || r.Distribution == "linuxmint"
-	install := func(mode string) string {
-		if debian {
-			return "sudo bash deploy/boosty-video-deps " + mode
-		}
-		return "sudo bash deploy/boosty-video-deps " + mode + "  # проверьте доступность пакетов в дистрибутиве"
-	}
 	if !r.Tools["zstd"] {
-		add("zstd", "recommended", "Установить Zstandard для экономии места", "Сжатие JSON-архивов требует системной команды zstd.", "sudo apt-get install -y zstd  # Debian/Ubuntu")
+		add("zstd", "recommended", "Установить Zstandard для экономии места", "Сжатие JSON-архивов требует системной команды zstd.", "")
 	}
 	if !r.Tools["ffmpeg"] || !r.Tools["ffprobe"] {
-		add("ffmpeg", "required", "Установить FFmpeg и FFprobe", "Без них недоступны видеодиагностика, просмотр характеристик и перекодирование.", "sudo apt-get install -y ffmpeg  # Debian/Ubuntu; для других систем используйте менеджер пакетов")
+		add("ffmpeg", "required", "Установить FFmpeg и FFprobe", "Без них недоступны видеодиагностика, просмотр характеристик и перекодирование.", "")
 	}
 	if r.Tools["ffmpeg"] && !r.DeepProbe {
 		add("probe", "recommended", "Проверить аппаратный кодер", "Наличие кодера в сборке FFmpeg ещё не гарантирует, что драйвер сможет закодировать видео. Запустите пробу из панели.", "")
@@ -378,24 +371,24 @@ func makeHardwareAdvice(r HardwareReport) (HardwareProfile, []HardwareSuggestion
 		vendorSet[gpu.Vendor] = true
 		if !gpu.Accessible {
 			add("access-"+filepath.Base(gpu.Device), "required", "Разрешить доступ к "+gpu.Device,
-				"Для native проверьте группы render/video пользователя службы. Для Docker добавьте GPU overlay и перезапустите контейнер.", "")
+				"В Native используйте автонастройку; в Docker требуется проброс GPU на хосте.", "")
 		}
 	}
 	if vendorSet["AMD Radeon"] {
 		if r.Tools["vainfo"] {
 			for _, gpu := range r.GPUs {
 				if gpu.Vendor == "AMD Radeon" && gpu.Accessible && len(gpu.Profiles) == 0 {
-					add("amd-vaapi", "recommended", "Проверить драйвер Mesa VA-API", "GPU обнаружен, но vainfo не вернул профили; проверьте libva, radeonsi, firmware и доступ к устройству.", install("amd"))
+					add("amd-vaapi", "recommended", "Проверить драйвер Mesa VA-API", "GPU обнаружен, но vainfo не вернул профили; проверьте libva, radeonsi, firmware и доступ к устройству.", "")
 					break
 				}
 			}
 		}
 		if !r.Tools["vainfo"] {
-			add("amd-tools", "recommended", "Установить Mesa VA-API и vainfo", "AMD обычно использует VA-API; нужен рабочий драйвер Mesa и устройство /dev/dri/renderD*.", install("amd"))
+			add("amd-tools", "recommended", "Установить Mesa VA-API и vainfo", "AMD обычно использует VA-API; нужен рабочий драйвер Mesa и устройство /dev/dri/renderD*.", "")
 		}
 	}
 	if vendorSet["Intel"] && !r.Tools["vainfo"] {
-		add("intel-tools", "recommended", "Установить Intel VA-API и vainfo", "Для Intel QSV нужны драйверы и доступ к /dev/dri.", install("intel"))
+		add("intel-tools", "recommended", "Установить Intel VA-API и vainfo", "Для Intel QSV нужны драйверы и доступ к /dev/dri.", "")
 	}
 	if vendorSet["NVIDIA"] && !r.Tools["nvidia-smi"] {
 		add("nvidia-tools", "required", "Проверить драйвер NVIDIA", "Убедитесь, что установлен совместимый драйвер (nvidia-smi); в Docker также необходим NVIDIA Container Toolkit.", "")

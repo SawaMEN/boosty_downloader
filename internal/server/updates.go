@@ -181,7 +181,7 @@ func pendingUpdateRun(root string) string {
 	if err != nil || len(data) > maxUpdateRequestBytes || len(fields) < 2 || !validUpdateHex(fields[1], 32) {
 		return ""
 	}
-	if len(fields) == 2 && (fields[0] == "check" || fields[0] == "rollback" || fields[0] == "apply") {
+	if len(fields) == 2 && (fields[0] == "check" || fields[0] == "rollback" || fields[0] == "apply" || fields[0] == "video-setup") {
 		return fields[1]
 	}
 	if len(fields) == 6 && fields[0] == "apply" && (updateCandidate{fields[2], fields[3], fields[4], fields[5]}).valid() {
