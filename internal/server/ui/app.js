@@ -9,6 +9,7 @@ let activeSettings = 'automation';
 let downloadCenterPage = 0;
 let downloadSamples = {};
 let downloadMetrics = {};
+let activeDownloadImports = 0;
 let batchScanBusy = false;
 let feedSelection = new Map();
 let batchBusy = false;
@@ -297,7 +298,11 @@ function buildJob(job, shared, compact) {
 
   if (!compact) {
     const controls = el('div', 'row-menu');
-    if (archived) controls.append(safeLink('Скачать ZIP', `/api/jobs/${path}/zip`, true));
+    if (archived) {
+      controls.append(safeLink('Скачать ZIP', `/api/jobs/${path}/zip`, true));
+      controls.append(safeLink('Текст TXT', `/api/jobs/${path}/text?format=txt`, true));
+      controls.append(safeLink('Текст Markdown', `/api/jobs/${path}/text?format=md`, true));
+    }
     if (!shared && permissionValue('createArchives') && (archived || job.state === 'failed')) {
       controls.append(libraryAction('Обновить копию', async () => {
         try {
@@ -841,7 +846,8 @@ function renderDownloadCenter() {
   const failed = jobs.filter(j=>j.state==='failed');
   const done = jobs.filter(j=>['done','partial'].includes(j.state));
   $('downloadCenterStatus').textContent = 'Всего: '+jobs.length+' · в работе: '+active.length+' · завершено: '+done.length+' · ошибки: '+failed.length;
-  $('stopDownloadQueue').disabled = active.length===0;
+  $('downloadCenterStatus').textContent += ' · поиск авторов: '+activeDownloadImports;
+  $('stopDownloadQueue').disabled = active.length===0 && activeDownloadImports===0;
   const filter=$('downloadCenterFilter').value;
   const selected=filter==='all'?jobs:filter==='active'?active:filter==='failed'?failed:done;
   const pages=Math.max(1,Math.ceil(selected.length/20));
@@ -855,7 +861,7 @@ async function stopDownload(id) {
   if(!confirm(id?'Остановить эту загрузку?':'Остановить все текущие загрузки и ожидающие задания вашего аккаунта?'))return;
   try {
     const result=await api(id?'/api/jobs/'+encodeURIComponent(id)+'/stop':'/api/downloads/stop',{method:'POST'});
-    toast('Остановлено: '+result.stopped+' · останавливается: '+result.stopping);
+    toast('Остановлено: '+result.stopped+' · останавливается: '+result.stopping+' · поиск авторов: '+(result.importsStopped||0));
     refreshJobs();
   } catch(error){toast(error.message,true)}
 }
@@ -922,7 +928,11 @@ function formatDownloadBytes(n) {
 }
 async function refreshDownloadMetrics() {
   try {
-    const report=await api('/api/downloads/progress',{signal:AbortSignal.timeout(5000)});
+    const [report,imports]=await Promise.all([
+      api('/api/downloads/progress',{signal:AbortSignal.timeout(5000)}),
+      api('/api/imports',{signal:AbortSignal.timeout(5000)}).catch(()=>[])
+    ]);
+    activeDownloadImports=Array.isArray(imports)?imports.filter(i=>['queued','running'].includes(i.state)).length:0;
     const now=Date.now(), metrics={}, samples={};
     for(const [id,m] of Object.entries(report)){
       const prev=downloadSamples[id];

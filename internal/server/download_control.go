@@ -98,8 +98,19 @@ func (a *App) stopDownloads(w http.ResponseWriter, r *http.Request) {
 			running = append(running, j.ID)
 		}
 	}
-	if len(queued) != 0 {
-		if err := a.store.replaceStorageBatchLocked(queued, nil); err != nil {
+	var imports []AuthorImport
+	if id == "" {
+		for _, v := range a.store.imports {
+			if v.OwnerID == owner && (v.State == "queued" || v.State == "running") {
+				next := cloneStorageImport(*v)
+				next.State = "canceled"
+				next.UpdatedAt = time.Now().UTC()
+				imports = append(imports, next)
+			}
+		}
+	}
+	if len(queued) != 0 || len(imports) != 0 {
+		if err := a.store.replaceStorageBatchLocked(queued, imports); err != nil {
 			fail(w, 500, "не удалось сохранить остановку очереди")
 			return
 		}
@@ -107,5 +118,5 @@ func (a *App) stopDownloads(w http.ResponseWriter, r *http.Request) {
 	for _, jobID := range running {
 		a.downloadCancel[jobID].cancel()
 	}
-	reply(w, 200, map[string]int{"stopped": len(queued), "stopping": len(running)})
+	reply(w, 200, map[string]int{"stopped": len(queued), "stopping": len(running), "importsStopped": len(imports)})
 }
