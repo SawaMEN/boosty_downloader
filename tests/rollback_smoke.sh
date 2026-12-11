@@ -21,7 +21,9 @@ bin=/usr/local/boosty-downloader/boosty-downloader
 port="$(sed -nE 's/^BD_PORT="?([0-9]+)"?$/\1/p' "$etc/environment" | head -1)"
 [[ "$port" == 18443 ]] || { echo "CI only: expected port 18443." >&2; exit 2; }
 
-health() { curl -kfSs --connect-timeout 2 --max-time 5 "https://127.0.0.1:$port/healthz" >/dev/null; }
+scheme=https
+if [[ "$(cat "$etc/tls/mode")" == http ]]; then scheme=http; fi
+health() { curl -kfSs --connect-timeout 2 --max-time 5 "$scheme://127.0.0.1:$port/healthz" >/dev/null; }
 health || { echo "Initial installed service is not healthy." >&2; exit 1; }
 
 # A running installer holds this same lock. Updates and password rotations
@@ -49,8 +51,12 @@ chown boosty-downloader:boosty-downloader "$sentinel"
 chmod 0600 "$sentinel"
 before="$(sha256sum "$sentinel" | cut -d' ' -f1)"
 config_before="$(sha256sum "$etc/environment" | cut -d' ' -f1)"
-cert_before="$(sha256sum "$etc/tls/fullchain.pem" | cut -d' ' -f1)"
-key_before="$(sha256sum "$etc/tls/privkey.pem" | cut -d' ' -f1)"
+if [[ "$scheme" == https ]]; then
+  cert_before="$(sha256sum "$etc/tls/fullchain.pem" | cut -d' ' -f1)"
+  key_before="$(sha256sum "$etc/tls/privkey.pem" | cut -d' ' -f1)"
+else
+  [[ ! -e "$etc/tls/fullchain.pem" && ! -e "$etc/tls/privkey.pem" ]]
+fi
 
 case "$mode" in
   native)
@@ -103,10 +109,14 @@ fi
   { echo "Archived user bytes changed during rollback." >&2; exit 1; }
 [[ "$(sha256sum "$etc/environment" | cut -d' ' -f1)" == "$config_before" ]] ||
   { echo "Secrets/configuration changed during rollback." >&2; exit 1; }
-[[ "$(sha256sum "$etc/tls/fullchain.pem" | cut -d' ' -f1)" == "$cert_before" ]] ||
-  { echo "TLS certificate changed during rollback." >&2; exit 1; }
-[[ "$(sha256sum "$etc/tls/privkey.pem" | cut -d' ' -f1)" == "$key_before" ]] ||
-  { echo "TLS private key changed during rollback." >&2; exit 1; }
+if [[ "$scheme" == https ]]; then
+  [[ "$(sha256sum "$etc/tls/fullchain.pem" | cut -d' ' -f1)" == "$cert_before" ]] ||
+    { echo "TLS certificate changed during rollback." >&2; exit 1; }
+  [[ "$(sha256sum "$etc/tls/privkey.pem" | cut -d' ' -f1)" == "$key_before" ]] ||
+    { echo "TLS private key changed during rollback." >&2; exit 1; }
+else
+  [[ ! -e "$etc/tls/fullchain.pem" && ! -e "$etc/tls/privkey.pem" ]]
+fi
 
 python3 - "$data/update-status.json" <<'PY'
 import json,sys

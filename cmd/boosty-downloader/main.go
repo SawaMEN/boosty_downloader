@@ -47,12 +47,18 @@ func main() {
 
 func serve(cfg server.Config) error {
 	cert, key := os.Getenv("BD_TLS_CERT"), os.Getenv("BD_TLS_KEY")
-	if cert == "" || key == "" {
-		return errors.New("требуются BD_TLS_CERT и BD_TLS_KEY: внешняя панель доступна только по HTTPS")
+	switch os.Getenv("BD_HTTP") {
+	case "", "0", "1":
+	default:
+		return errors.New("BD_HTTP must be 0 or 1")
 	}
-	// Fail before starting workers if TLS configuration is unusable.
-	if _, err := tls.LoadX509KeyPair(cert, key); err != nil {
-		return err
+	if !cfg.AllowHTTP {
+		if cert == "" || key == "" {
+			return errors.New("требуются BD_TLS_CERT и BD_TLS_KEY; для явного HTTP задайте BD_HTTP=1")
+		}
+		if _, err := tls.LoadX509KeyPair(cert, key); err != nil {
+			return err
+		}
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -62,8 +68,13 @@ func serve(cfg server.Config) error {
 	}
 	srv := &http.Server{Addr: cfg.Address, Handler: app.Handler(), ReadHeaderTimeout: 12 * time.Second, IdleTimeout: 90 * time.Second}
 	result := make(chan error, 1)
-	go func() { result <- srv.ListenAndServeTLS(cert, key) }()
-	log.Printf("Boosty Downloader listening on %s (HTTPS)", cfg.Address)
+	if cfg.AllowHTTP {
+		go func() { result <- srv.ListenAndServe() }()
+		log.Printf("Boosty Downloader listening on %s (HTTP; no transport encryption)", cfg.Address)
+	} else {
+		go func() { result <- srv.ListenAndServeTLS(cert, key) }()
+		log.Printf("Boosty Downloader listening on %s (HTTPS)", cfg.Address)
+	}
 	select {
 	case err := <-result:
 		app.Close()

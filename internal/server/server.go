@@ -43,6 +43,7 @@ func renderIndexPages() (string, string) {
 
 type Config struct {
 	Address       string
+	AllowHTTP     bool
 	DataDir       string
 	AdminUser     string
 	AdminPassword string
@@ -418,7 +419,7 @@ func (a *App) Handler() http.Handler {
 	})
 	private.HandleFunc("POST /api/account/logout", func(w http.ResponseWriter, r *http.Request) {
 		err := a.accounts.logout(sessionToken(r))
-		setSessionCookie(w, "", -1)
+		setSessionCookie(w, "", -1, !a.cfg.AllowHTTP || r.TLS != nil)
 		if err != nil {
 			fail(w, 500, "сессия отозвана в памяти, но не удалось сохранить отзыв")
 			return
@@ -536,7 +537,7 @@ func (a *App) login(w http.ResponseWriter, r *http.Request) {
 		fail(w, 500, "не удалось открыть сессию")
 		return
 	}
-	setSessionCookie(w, token, int(sessionTTL.Seconds()))
+	setSessionCookie(w, token, int(sessionTTL.Seconds()), !a.cfg.AllowHTTP || r.TLS != nil)
 	reply(w, 200, map[string]any{"username": acc.Username, "admin": acc.Admin})
 }
 func (a *App) register(w http.ResponseWriter, r *http.Request) {
@@ -557,7 +558,7 @@ func (a *App) register(w http.ResponseWriter, r *http.Request) {
 		fail(w, 500, "не удалось открыть сессию")
 		return
 	}
-	setSessionCookie(w, token, int(sessionTTL.Seconds()))
+	setSessionCookie(w, token, int(sessionTTL.Seconds()), !a.cfg.AllowHTTP || r.TLS != nil)
 	reply(w, 201, map[string]any{"username": acc.Username, "admin": false})
 }
 func (a *App) adminRegistration(w http.ResponseWriter, r *http.Request) {
@@ -832,5 +833,5 @@ func FromEnv() Config {
 	if user == "" {
 		user = "admin"
 	}
-	return Config{Address: addr, DataDir: data, AdminUser: user, AdminPassword: os.Getenv("BD_ADMIN_PASSWORD"), SecretKey: os.Getenv("BD_SECRET_KEY"), SyncInterval: normalizeInterval(os.Getenv("BD_SYNC_INTERVAL_HOURS"))}
+	return Config{Address: addr, AllowHTTP: os.Getenv("BD_HTTP") == "1", DataDir: data, AdminUser: user, AdminPassword: os.Getenv("BD_ADMIN_PASSWORD"), SecretKey: os.Getenv("BD_SECRET_KEY"), SyncInterval: normalizeInterval(os.Getenv("BD_SYNC_INTERVAL_HOURS"))}
 }

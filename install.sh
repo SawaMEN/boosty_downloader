@@ -42,6 +42,8 @@ Boosty Downloader — установка из публичного GitHub.
 
 Если install.sh скачан отдельно, исходники будут загружены автоматически.
 Для установки без вопросов задайте BD_PUBLIC_HOST, BD_PORT, BD_TLS_MODE
+BD_TLS_MODE=http|selfsigned|existing|letsencrypt (http без сертификата)
+BD_ACME_WEBROOT=/path — каталог сайта на существующем веб-сервере для HTTP-01
 и при необходимости BD_ADMIN_USER, BD_ADMIN_PASSWORD.
 BD_BUILD_FROM_SOURCE=1  — собрать native локально (без скачивания релиза)
 BD_NATIVE_BINARY + BD_NATIVE_SHA256 — собственный проверяемый бинарник
@@ -49,7 +51,7 @@ BD_SOURCE_REF=main       — ветка или тег для скачивани�
 BD_RELEASE_TAG=dev|vX.Y.Z — выбрать dev или конкретную стабильную версию
 BD_VIDEO_ACCEL=none|amd|intel|nvidia — аппаратное ускорение (опционально)
 BD_NONINTERACTIVE=1 — не задавать вопросов, требуется BD_PUBLIC_HOST для новой установки.
-Без терминала: native, HTTPS 8443, самоподписанный сертификат по умолчанию.
+Без терминала: native, локальный IP — HTTP 8080, иначе HTTPS 8443.
 Режим установки сохраняет прежние архивы, ключи и настройки.
 HELP
 }
@@ -247,6 +249,22 @@ PY
 valid_port() {
   [[ "$1" =~ ^[0-9]{1,5}$ ]] && ((10#$1 >= 1024 && 10#$1 <= 65535))
 }
+local_ip() {
+  python3 - "$1" <<'PY'
+import ipaddress,sys
+try:
+    a=ipaddress.ip_address(sys.argv[1])
+except ValueError:
+    sys.exit(1)
+sys.exit(0 if a.is_private or a.is_loopback or a.is_link_local else 1)
+PY
+}
+default_tls() {
+  if local_ip "$PUBLIC_HOST"; then printf http
+  elif [[ "$PUBLIC_HOST" == *:* || "$PUBLIC_HOST" =~ ^[0-9.]+$ ]]; then printf selfsigned
+  else printf letsencrypt
+  fi
+}
 step 3 'Адрес панели и учётная запись'
 if [[ ! -f "$ETC/environment" ]]; then
   if [[ -n "${BD_PUBLIC_HOST:-}" ]]; then
@@ -265,7 +283,9 @@ if [[ ! -f "$ETC/environment" ]]; then
   PORT="${BD_PORT:-}"
   if [[ -z "$PORT" ]]; then
     while true; do
-      PORT="$(ask 'Порт HTTPS' 8443)"
+      local_default=8443
+      if [[ "${BD_TLS_MODE:-$(default_tls)}" == http ]]; then local_default=8080; fi
+      PORT="$(ask 'Порт панели (TCP)' "$local_default")"
       if valid_port "$PORT"; then break; fi
       say 'Допустимый диапазон: 1024–65535.'
     done
@@ -323,30 +343,46 @@ if [[ "$MODE" == native && "$VIDEO_ACCEL" != none ]]; then
   bash "$ROOT/deploy/boosty-video-deps" "$VIDEO_ACCEL"
 fi
 
-step 4 'HTTPS и проверка сертификатов'
-# Do not rotate an existing certificate/key pair on ordinary updates.
+step 4 'Протокол панели и сертификаты'
 cert="$ETC/tls/fullchain.pem"
 key="$ETC/tls/privkey.pem"
-if [[ -s "$cert" && -s "$key" ]]; then
+saved_tls="$(cat "$ETC/tls/mode" 2>/dev/null || true)"
+if [[ -z "$saved_tls" && -s "$cert" && -s "$key" ]]; then saved_tls=existing; fi
+TLS_MODE="${BD_TLS_MODE:-$saved_tls}"
+# Ordinary reinstalls retain transport and certificates. A failed initial
+# install (no installed mode) may choose another transport on retry.
+if [[ "$oldmode" != none && -n "$saved_tls" && -n "${BD_TLS_MODE:-}" && "$TLS_MODE" != "$saved_tls" ]]; then
+  die 'Рабочая установка сохраняет протокол; смена требует отдельной миграции. Не удаляйте данные.'
+fi
+if [[ -z "$TLS_MODE" ]]; then
+  suggested="$(default_tls)"
+  if confirm_tty; then
+    say '  1  Самоподписанный HTTPS'
+    say '  2  Собственные PEM-файлы'
+    say '  3  Let’s Encrypt (домен, доступный TCP 80)'
+    say '  4  HTTP без сертификата (локальная сеть / reverse proxy)'
+    case "$suggested" in http) default_choice=4;; letsencrypt) default_choice=3;; *) default_choice=1;; esac
+    while true; do
+      choice="$(ask 'Протокол' "$default_choice")"
+      case "$choice" in 1) TLS_MODE=selfsigned; break;; 2) TLS_MODE=existing; break;; 3) TLS_MODE=letsencrypt; break;; 4) TLS_MODE=http; break;; *) say 'Выберите 1–4.';; esac
+    done
+  else TLS_MODE="$suggested"; fi
+fi
+case "$TLS_MODE" in http|selfsigned|existing|letsencrypt) ;; *) die 'BD_TLS_MODE: http, selfsigned, existing, letsencrypt';; esac
+SCHEME=https
+if [[ "$TLS_MODE" == http ]]; then
+  SCHEME=http
+  say 'HTTP: сертификат не нужен. Пароли и сессии не шифруются; используйте доверенную сеть или HTTPS-прокси.'
+  # A released binary predating HTTP support must not be used by accident.
+  if [[ "$MODE" == native && -z "${BD_NATIVE_BINARY:-}" ]]; then
+    [[ "$selected_tag" == dev ]] || die 'Для HTTP используйте релиз с поддержкой HTTP; пока выберите dev и сборку из исходников'
+    BD_BUILD_FROM_SOURCE=1
+  fi
+elif [[ -s "$cert" && -s "$key" && "$TLS_MODE" == "$saved_tls" ]]; then
   say 'Существующие сертификаты HTTPS сохранены.'
 elif [[ -e "$cert" || -e "$key" ]]; then
-  die 'Найдена только часть TLS-пары. Восстановите сертификат и ключ из резервной копии'
+  die 'Найдена другая или неполная TLS-пара. Не заменяйте её без отдельной миграции.'
 else
-  TLS_MODE="${BD_TLS_MODE:-}"
-  if [[ -z "$TLS_MODE" ]]; then
-    if confirm_tty; then
-      say '  1  Самоподписанный сертификат (без домена, предупреждение браузера)'
-      say '  2  Собственные PEM-файлы'
-      say '  3  Let’s Encrypt (домен, доступный TCP 80)'
-      while true; do
-        read -r -p 'HTTPS [1]: ' choice </dev/tty || exit 1
-        case "${choice:-1}" in 1) TLS_MODE=selfsigned; break;; 2) TLS_MODE=existing; break;; 3) TLS_MODE=letsencrypt; break;; *) say 'Выберите 1, 2 или 3.';; esac
-      done
-    else
-      TLS_MODE=selfsigned
-      say 'Неинтерактивная установка: самоподписанный HTTPS.'
-    fi
-  fi
   case "$TLS_MODE" in
     selfsigned)
       if [[ "$PUBLIC_HOST" == *:* || "$PUBLIC_HOST" =~ ^[0-9.]+$ ]]; then san="IP:$PUBLIC_HOST"
@@ -373,27 +409,82 @@ else
       ;;
     letsencrypt)
       [[ "$PUBLIC_HOST" == *.* && "$PUBLIC_HOST" != *:* && ! "$PUBLIC_HOST" =~ ^[0-9.]+$ ]] ||
-        die 'Для Let’s Encrypt необходим домен, а не IP'
+        die 'Для этого режима Let’s Encrypt необходим домен'
+      python3 - "$PUBLIC_HOST" <<'PY' || die 'Домен не разрешается в публичные адреса; проверьте DNS A/AAAA'
+import socket,ipaddress,sys
+try:
+    addresses=sorted({x[4][0] for x in socket.getaddrinfo(sys.argv[1],80,type=socket.SOCK_STREAM)})
+except OSError:
+    sys.exit(1)
+print("DNS: "+", ".join(addresses))
+sys.exit(0 if addresses and all(ipaddress.ip_address(a).is_global for a in addresses) else 1)
+PY
+      say 'Проверьте, что DNS A/AAAA указывают на VPS или его обратный прокси; TCP 80 должен быть доступен извне.'
+      webroot="${BD_ACME_WEBROOT:-}"
+      acme_args=(--standalone)
+      if [[ -z "$webroot" ]] && ! python3 - <<'PY'
+import socket,sys
+sockets=[]
+for family,addr in [(socket.AF_INET,("0.0.0.0",80)),(socket.AF_INET6,("::",80))]:
+    try:
+        s=socket.socket(family,socket.SOCK_STREAM)
+    except OSError:
+        if family==socket.AF_INET6: continue
+        raise
+    sockets.append(s)
+    if family==socket.AF_INET6:
+        s.setsockopt(socket.IPPROTO_IPV6,socket.IPV6_V6ONLY,1)
+    try: s.bind(addr)
+    except OSError: sys.exit(1)
+PY
+      then
+        say 'TCP 80 уже занят. Существующий веб-сервер не будет остановлен.'
+        if command -v ss >/dev/null; then ss -ltnp 'sport = :80' || true; fi
+        say 'Настройте выдачу /.well-known/acme-challenge/ из webroot вашего сайта.'
+        webroot="$(ask 'Каталог webroot (пусто — отменить)' '')"
+        [[ -n "$webroot" ]] || die 'Укажите BD_ACME_WEBROOT или выберите HTTP/собственный сертификат'
+      fi
+      if [[ -n "$webroot" ]]; then
+        [[ "$webroot" == /* && -d "$webroot" ]] || die 'BD_ACME_WEBROOT должен быть существующим абсолютным каталогом'
+        challenge="$webroot/.well-known/acme-challenge"
+        mkdir -p -- "$challenge"
+        token="$(openssl rand -hex 24)"
+        probe_file="$challenge/boosty-probe-$token"
+        # Create a unique public probe, never overwrite a web-server file.
+        (umask 022; set -o noclobber; printf '%s' "$token" > "$probe_file") || die 'Не удалось создать файл проверки webroot'
+        probe_result="$(curl --noproxy '*' -fsS --connect-timeout 5 --max-time 10 "http://$PUBLIC_HOST/.well-known/acme-challenge/boosty-probe-$token" || true)"
+        rm -f -- "$probe_file"
+        [[ "$probe_result" == "$token" ]] || die 'HTTP-01: файл webroot недоступен по домену на TCP 80. Проверьте vhost, DNS и файрволл'
+        acme_args=(--webroot -w "$webroot")
+        say 'Проверка webroot пройдена; окончательную внешнюю проверку выполнит Let’s Encrypt.'
+      fi
       require_command certbot certbot
-      say 'Домен должен указывать на VPS, TCP 80 должен быть доступен.'
-      certbot certonly --standalone --non-interactive --agree-tos \
+      certbot certonly "${acme_args[@]}" --non-interactive --agree-tos \
         --register-unsafely-without-email --cert-name boosty-downloader \
         --config-dir "$ETC/acme" --work-dir "$DATA/acme-work" \
         --logs-dir "$DATA/acme-logs" -d "$PUBLIC_HOST" ||
-        die 'Не удалось получить сертификат Let’s Encrypt'
+        die 'Let’s Encrypt: проверьте DNS, доступность TCP 80 извне и журнал acme-logs/letsencrypt.log'
       install -m 0640 -o root -g boosty-downloader \
         "$ETC/acme/live/boosty-downloader/fullchain.pem" "$cert"
       install -m 0640 -o root -g boosty-downloader \
         "$ETC/acme/live/boosty-downloader/privkey.pem" "$key"
       ;;
-    *) die 'BD_TLS_MODE: selfsigned, existing, letsencrypt' ;;
   esac
   chown root:boosty-downloader "$cert" "$key"
   chmod 0640 "$cert" "$key"
-  printf '%s\n' "$TLS_MODE" > "$ETC/tls/mode"
-  chown root:boosty-downloader "$ETC/tls/mode"
-  chmod 0640 "$ETC/tls/mode"
 fi
+# TLS is still fail-closed by default in the executable. Only explicit
+# BD_HTTP=1 disables it; the environment is also read by Docker.
+sed '/^BD_HTTP=/d' "$ETC/environment" > "$WORK/transport-env"
+if [[ "$SCHEME" == http ]]; then
+  printf 'BD_HTTP=1\n' >> "$WORK/transport-env"
+else
+  printf 'BD_HTTP=0\n' >> "$WORK/transport-env"
+fi
+install -m 0640 -o root -g boosty-downloader "$WORK/transport-env" "$ETC/environment"
+printf '%s\n' "$TLS_MODE" > "$ETC/tls/mode"
+chown root:boosty-downloader "$ETC/tls/mode"
+chmod 0640 "$ETC/tls/mode"
 
 release_binary() {
   local arch name url tag expected actual
@@ -490,7 +581,7 @@ health() {
   if [[ "$PUBLIC_HOST" == ::1 || ( "$MODE" == docker && "$PUBLIC_HOST" == *:* ) ]]; then probe='[::1]'; fi
   for n in $(seq 1 30); do
     if curl --noproxy '*' -kfsS --connect-timeout 2 --max-time 3 \
-      "https://$probe:$PORT/healthz" >/dev/null 2>&1; then return 0; fi
+      "$SCHEME://$probe:$PORT/healthz" >/dev/null 2>&1; then return 0; fi
     sleep 2
   done
   return 1
@@ -682,6 +773,8 @@ if [[ "$(cat "$ETC/tls/mode" 2>/dev/null || echo '')" == letsencrypt ]]; then
   install -m 0644 "$ROOT/deploy/systemd/boosty-downloader-cert-renew.timer" /etc/systemd/system/
   systemctl daemon-reload
   systemctl enable --now boosty-downloader-cert-renew.timer
+else
+  systemctl disable --now boosty-downloader-cert-renew.timer >/dev/null 2>&1 || true
 fi
 install -m 0755 "$ROOT/deploy/boosty-auto-update" /usr/local/bin/bdy-auto-update
 install -m 0644 "$ROOT/deploy/systemd/boosty-downloader-update.service" /etc/systemd/system/
@@ -699,11 +792,11 @@ if [[ "${NEW_ADMIN:-0}" == 1 ]]; then
   say "Пароль: $PASSWORD"
   say 'Сохраните пароль. В дальнейшем его можно сбросить командой sudo bdy reset-password.'
 fi
-say "Панель: https://$display:$PORT/"
+say "Панель: $SCHEME://$display:$PORT/"
 if [[ "$PUBLIC_HOST" == 127.0.0.1 || "$PUBLIC_HOST" == ::1 ]]; then
   say 'ВНИМАНИЕ: панель доступна только локально; с другого устройства используйте SSH-туннель.'
 else
-  say "Локальный HTTPS проверен. Для внешнего доступа разрешите TCP $PORT в файрволле VPS и у провайдера."
+  say "Локальный $SCHEME проверен. Для внешнего доступа разрешите TCP $PORT в файрволле VPS и у провайдера."
 fi
 say 'Если страница не открывается: sudo bdy doctor'
 say 'Если пароль утрачен: sudo bdy reset-password'

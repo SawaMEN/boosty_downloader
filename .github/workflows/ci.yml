@@ -231,6 +231,7 @@ jobs:
       fail-fast: false
       matrix:
         mode: [native, docker]
+        tls: [selfsigned, http]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -241,10 +242,13 @@ jobs:
       - name: Install ${{ matrix.mode }} on a clean CI host
         env:
           MODE: ${{ matrix.mode }}
+          TLS_MODE: ${{ matrix.tls }}
         run: |
           set -euo pipefail
           # Exercise the same root-privileged, standalone stdin bootstrap as
           # curl -fsSL .../install.sh | sudo bash, not just a checked-out repo.
+          scheme=https
+          if [[ "$TLS_MODE" == http ]]; then scheme=http; fi
           mkdir -p "$RUNNER_TEMP/standalone-install"
           native_args=()
           if [[ "$MODE" == native ]]; then
@@ -254,22 +258,22 @@ jobs:
           (
             cd "$RUNNER_TEMP/standalone-install"
             sudo env PATH="$PATH" BD_SOURCE_SHA="$GITHUB_SHA" BD_NONINTERACTIVE=1 BD_PUBLIC_HOST=127.0.0.1 BD_PORT=18443 \
-              BD_TLS_MODE=selfsigned "${native_args[@]}" \
+              BD_TLS_MODE="$TLS_MODE" "${native_args[@]}" \
               BD_ADMIN_USER=admin BD_ADMIN_PASSWORD='test-admin-password-123' \
               bash -s -- --mode "$MODE" < "$GITHUB_WORKSPACE/install.sh"
           )
           for attempt in $(seq 1 30); do
-            if curl -kfsS https://127.0.0.1:18443/healthz >/dev/null; then break; fi
+            if curl -kfsS $scheme://127.0.0.1:18443/healthz >/dev/null; then break; fi
             sleep 2
           done
-          curl -kfsS https://127.0.0.1:18443/healthz
-          status="$(curl -ksS -o /dev/null -w '%{http_code}' https://127.0.0.1:18443/api/jobs)"
+          curl -kfsS $scheme://127.0.0.1:18443/healthz
+          status="$(curl -ksS -o /dev/null -w '%{http_code}' $scheme://127.0.0.1:18443/api/jobs)"
           test "$status" = 401
           curl -kfsS -c "$RUNNER_TEMP/boosty-cookies.txt" \
             -H 'X-BD-Request: 1' -H 'Content-Type: application/json' \
             -d '{"username":"admin","password":"test-admin-password-123"}' \
-            https://127.0.0.1:18443/api/account/login
-          curl -kfsS -b "$RUNNER_TEMP/boosty-cookies.txt" https://127.0.0.1:18443/api/jobs
+            $scheme://127.0.0.1:18443/api/account/login
+          curl -kfsS -b "$RUNNER_TEMP/boosty-cookies.txt" $scheme://127.0.0.1:18443/api/jobs
           sudo bdy status
           sudo bdy doctor
           sudo systemctl is-active --quiet boosty-downloader-update.path
@@ -294,12 +298,12 @@ jobs:
           new_password="$(printf '%s\n' "$reset_output" | sed -n 's/^Новый пароль администратора: //p')"
           test "${#new_password}" -eq 36
           for attempt in $(seq 1 30); do
-            if curl -kfsS https://127.0.0.1:18443/healthz >/dev/null; then break; fi
+            if curl -kfsS $scheme://127.0.0.1:18443/healthz >/dev/null; then break; fi
             sleep 2
           done
-          test "$(curl -ksS -b "$RUNNER_TEMP/boosty-cookies.txt" -o /dev/null -w '%{http_code}' https://127.0.0.1:18443/api/account)" = 401
+          test "$(curl -ksS -b "$RUNNER_TEMP/boosty-cookies.txt" -o /dev/null -w '%{http_code}' $scheme://127.0.0.1:18443/api/account)" = 401
           curl -kfsS -H 'X-BD-Request: 1' -H 'Content-Type: application/json' \
-            -d "{\"username\":\"admin\",\"password\":\"$new_password\"}" https://127.0.0.1:18443/api/account/login >/dev/null
+            -d "{\"username\":\"admin\",\"password\":\"$new_password\"}" $scheme://127.0.0.1:18443/api/account/login >/dev/null
           sudo sha256sum /etc/boosty-downloader/environment /var/lib/boosty-downloader/accounts.json > "$RUNNER_TEMP/bdy-preserved"
           sudo bdy uninstall --yes
           sudo sha256sum -c "$RUNNER_TEMP/bdy-preserved"

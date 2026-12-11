@@ -329,8 +329,8 @@ func sessionToken(r *http.Request) string {
 	}
 	return c.Value
 }
-func setSessionCookie(w http.ResponseWriter, token string, maxAge int) {
-	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: token, Path: "/", MaxAge: maxAge, Secure: true, HttpOnly: true, SameSite: http.SameSiteStrictMode})
+func setSessionCookie(w http.ResponseWriter, token string, maxAge int, secure bool) {
+	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: token, Path: "/", MaxAge: maxAge, Secure: secure, HttpOnly: true, SameSite: http.SameSiteStrictMode})
 }
 
 // ResetAdminPassword is a maintenance operation. Stop the running service

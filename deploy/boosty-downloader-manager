@@ -64,7 +64,8 @@ operate() {
   esac
 }
 summary() {
-  local kind host port display health=неизвестно installed
+  local kind host port display health=неизвестно installed scheme=https
+  if [[ "$(cat "$ETC/tls/mode" 2>/dev/null || true)" == http ]]; then scheme=http; fi
   kind="$(mode)"
   host="$(cat "$ETC/public-host" 2>/dev/null || true)"
   port="$(sed -nE 's/^BD_PORT="?([0-9]+)"?$/\1/p' "$ETC/environment" 2>/dev/null | head -n1 || true)"
@@ -77,7 +78,7 @@ summary() {
     *) health=не\ установлен;;
   esac
   printf 'Режим: %-10s  Служба: %s\n' "$kind" "$health"
-  if [[ -n "$host" && -n "$port" ]]; then printf 'Панель: https://%s:%s/\n' "$display" "$port"; fi
+  if [[ -n "$host" && -n "$port" ]]; then printf 'Панель: %s://%s:%s/\n' "$scheme" "$display" "$port"; fi
   printf 'Версия: %s\n' "$installed"
   local pending
   for pending in "$ETC/native-update-pending" "$ETC/docker-update-pending" "$ETC/tls/.renew-pending"; do
@@ -87,7 +88,8 @@ summary() {
   done
 }
 doctor() {
- local kind host port probe display status
+ local kind host port probe display status scheme=https
+ if [[ "$(cat "$ETC/tls/mode" 2>/dev/null || true)" == http ]]; then scheme=http; fi
  kind="$(mode)"
  [[ "$kind" == native || "$kind" == docker ]] || { echo 'Установка не найдена.' >&2; return 1; }
  host="$(cat "$ETC/public-host" 2>/dev/null || true)"
@@ -97,7 +99,7 @@ doctor() {
  if [[ "$host" == ::1 || ( "$kind" == docker && "$host" == *:* ) ]]; then probe='[::1]'; fi
  display="$host"
  [[ "$host" != *:* ]] || display="[$host]"
- printf 'Режим: %s\nАдрес: https://%s:%s/\n' "$kind" "$display" "$port"
+ printf 'Режим: %s\nАдрес: %s://%s:%s/\n' "$kind" "$scheme" "$display" "$port"
  operate status
  if command -v ss >/dev/null; then
    echo 'Прослушиваемые TCP-адреса:'
@@ -107,18 +109,18 @@ doctor() {
    echo 'Панель настроена только для localhost. Внешнее соединение без SSH-туннеля невозможно.'
  fi
  if ! command -v curl >/dev/null; then echo 'Нет curl для диагностики.' >&2; return 1; fi
- if ! curl --noproxy '*' -kfSs --connect-timeout 3 --max-time 8 "https://$probe:$port/healthz" >/dev/null; then
-   echo 'Локальный HTTPS не отвечает; проверьте службу и журнал.' >&2
+ if ! curl --noproxy '*' -kfSs --connect-timeout 3 --max-time 8 "$scheme://$probe:$port/healthz" >/dev/null; then
+   echo "Локальный $scheme не отвечает; проверьте службу и журнал." >&2
    case "$kind" in
      native) journalctl -u boosty-downloader.service -n 30 --no-pager || true;;
      docker) docker_cmd logs --tail 30 || true;;
    esac
    return 1
  fi
- status="$(curl --noproxy '*' -ksS --max-time 8 -o /dev/null -w '%{http_code}' "https://$probe:$port/api/public-config")"
- printf 'Локальный HTTPS работает. API public-config: HTTP %s\n' "$status"
+ status="$(curl --noproxy '*' -ksS --max-time 8 -o /dev/null -w '%{http_code}' "$scheme://$probe:$port/api/public-config")"
+ printf 'Локальный %s работает. API public-config: HTTP %s\n' "$scheme" "$status"
  [[ "$status" == 200 ]] || return 1
- if command -v openssl >/dev/null; then
+ if [[ "$scheme" == https ]] && command -v openssl >/dev/null; then
    openssl x509 -in "$ETC/tls/fullchain.pem" -noout -dates -ext subjectAltName || true
    openssl x509 -in "$ETC/tls/fullchain.pem" -noout -checkend 0 >/dev/null || echo 'ВНИМАНИЕ: TLS-сертификат истёк или повреждён.'
  fi
