@@ -1019,3 +1019,8 @@ body:has(#loginScreen:not([hidden])) .night-sky > .moon { display: none; }
 .boosty-connection-check { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 12px; }
 #boostyEntryDialog label small { display: block; margin-top: 4px; }
 #boostyEntryDialog input[type=file] { max-width: 100%; }
+
+/* Profile stays available in the mobile navigation without crowding the header. */
+@media (max-width: 480px) {
+  .topbar .header-profile { display: none; }
+}
