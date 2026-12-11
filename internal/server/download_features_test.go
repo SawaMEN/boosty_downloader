@@ -106,7 +106,7 @@ func TestAuthorMediaExportOwnArchiveOnly(t *testing.T) {
 	if !ok {
 		t.Fatal("missing archive")
 	}
-	path := "/api/authors/" + job.Author + "/media.zip?types=ok_video"
+	path := "/api/authors/" + job.Author + "/media.zip?types=file"
 	raw := policyRequest(t, app, owner, "GET", path, "", 200)
 	z, err := zip.NewReader(bytes.NewReader(raw), int64(len(raw)))
 	if err != nil || len(z.File) != 1 {

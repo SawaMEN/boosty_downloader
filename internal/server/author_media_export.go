@@ -127,7 +127,7 @@ func (a *App) exportAuthorMedia(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return
 		}
-		dst, err := writer.CreateHeader(&zip.FileHeader{Name: item.asset.Type+"/"+item.job.PostID+"/"+item.asset.Filename, Method: zip.Store})
+		dst, err := writer.CreateHeader(&zip.FileHeader{Name: item.asset.Type + "/" + item.job.PostID + "/" + item.asset.Filename, Method: zip.Store})
 		if err == nil {
 			hash := sha256.New()
 			n, copyErr := copyPortableZIPEntry(r.Context(), dst, io.TeeReader(f, hash), buffer[:archiveTransferChunk])
