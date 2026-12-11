@@ -57,14 +57,33 @@ class UpdaterRollbackTest(unittest.TestCase):
         self.stub("uname", 'case "$1" in -s) echo Linux ;; -m) echo x86_64 ;; *) exit 2 ;; esac')
         self.stub("sleep", "exit 0")
         self.stub("git", """
+stage_source() {
+    mkdir -p "$1/deploy"
+    for script in boosty-downloader-manager boosty-downloader-cert-renew; do
+        printf '#!/bin/sh\\nexit 0\\n' > "$1/deploy/$script"
+    done
+    cp "$FIXTURE/tools/bdy-auto-update" "$1/deploy/boosty-auto-update"
+    printf '\\n# fixture candidate\\n' >> "$1/deploy/boosty-auto-update"
+}
 case "$1" in
-  clone) mkdir -p "${@: -1}/deploy"
-         for script in boosty-downloader-manager boosty-downloader-cert-renew; do
-             printf '#!/bin/sh\nexit 0\n' > "${@: -1}/deploy/$script"
-         done
-         cp "$FIXTURE/tools/bdy-auto-update" "${@: -1}/deploy/boosty-auto-update"
-         printf '\\n# fixture candidate\\n' >> "${@: -1}/deploy/boosty-auto-update" ;;
-  -C) cat "$FIXTURE/release/sha" ;;
+  -c) shift 2 ;;
+esac
+case "$1" in
+  clone) stage_source "${@: -1}"
+         cp "$FIXTURE/release/sha" "${@: -1}/fixture-head" ;;
+  init) mkdir -p "${@: -1}" ;;
+  -C) dir="$2"; shift 2
+      case "$1" in
+        fetch) printf '%s\\n' "${@: -1}" > "$FIXTURE/requested-source"
+               if [[ -f "$FIXTURE/release/fetch-fails" ]]; then exit 1; fi
+               stage_source "$dir"
+               if [[ -f "$FIXTURE/release/wrong-fetch-sha" ]]; then
+                 cp "$FIXTURE/release/wrong-fetch-sha" "$dir/fixture-head"
+               else printf '%s\\n' "${@: -1}" > "$dir/fixture-head"; fi ;;
+        checkout) test -f "$dir/fixture-head" ;;
+        rev-parse) cat "$dir/fixture-head" ;;
+        *) exit 2 ;;
+      esac ;;
   *) exit 2 ;;
 esac
 """)
@@ -155,6 +174,32 @@ cp "$FIXTURE/release/$asset" "${@: -1}"
         self.publish("c", b"next\n")
         self.assertEqual(self.run_updater()["state"], "available")
         self.assertEqual(self.server.read_bytes(), b"dev\n")
+
+    def test_dev_tag_movement_does_not_change_pinned_source(self):
+        release = self.publish("b", b"candidate\\n")
+        # Simulate the rolling tag advancing after reading SHA256SUMS.
+        (self.release / "sha").write_text("c" * 40 + "\\n")
+        result = self.run_updater("--apply")
+        self.assertEqual(result["installed"], release)
+        self.assertEqual((self.root / "requested-source").read_text().strip(), "b" * 40)
+        self.assertEqual(self.server.read_bytes(), b"candidate\\n")
+
+    def test_dev_wrong_pinned_checkout_preserves_previous_installation(self):
+        self.publish("b", b"candidate\\n")
+        (self.release / "wrong-fetch-sha").write_text("c" * 40 + "\\n")
+        result = self.run_updater("--apply", code=1)
+        self.assertEqual(result["state"], "failed")
+        self.assertEqual(result["installed"], self.initial)
+        self.assertEqual(self.server.read_bytes(), b"original\\n")
+        self.assertFalse((self.etc / "native-update-pending").exists())
+
+    def test_dev_missing_pinned_commit_preserves_previous_installation(self):
+        self.publish("b", b"candidate\\n")
+        (self.release / "fetch-fails").touch()
+        result = self.run_updater("--apply", code=1)
+        self.assertEqual(result["state"], "failed")
+        self.assertEqual(result["installed"], self.initial)
+        self.assertEqual(self.server.read_bytes(), b"original\\n")
 
     def test_stable_source_sha_mismatch_preserves_previous_installation(self):
         self.stable_policy()
