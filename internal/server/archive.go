@@ -163,6 +163,9 @@ func extractText(raw json.RawMessage) string {
 	if m.Type != "text" && m.Type != "header" && m.Type != "link" && m.Type != "list" {
 		return ""
 	}
+	if literal, _, ok := decodeDraftTuple(m.Content); ok {
+		return literal
+	}
 	var text string
 	if json.Unmarshal(m.Content, &text) == nil {
 		return text
@@ -175,7 +178,9 @@ func extractText(raw json.RawMessage) string {
 }
 func isDraftStyleName(style string) bool {
 	switch strings.ToLower(strings.TrimSpace(style)) {
-	case "bold", "italic", "unstyled", "link", "underline", "strikethrough", "code":
+	case "bold", "italic", "unstyled", "link", "underline", "strikethrough", "code",
+		"header-one", "header-two", "header-three", "header-four", "header-five", "header-six",
+		"unordered-list-item", "ordered-list-item", "blockquote", "code-block":
 		return true
 	}
 	return false
@@ -184,6 +189,10 @@ func isDraftStyleName(style string) bool {
 func flattenText(x any) string {
 	switch v := x.(type) {
 	case string:
+		raw, _ := json.Marshal(v)
+		if literal, _, ok := decodeDraftTuple(raw); ok {
+			return literal
+		}
 		return v
 	case []any:
 		if len(v) >= 2 {

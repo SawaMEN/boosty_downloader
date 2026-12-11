@@ -13,6 +13,47 @@ type inlineRun struct {
 	Italic bool   `json:"italic,omitempty"`
 }
 
+// decodeDraftTuple supports both native arrays and the JSON-encoded strings
+// observed in Boosty text and comment content. Only a recognized tuple shape
+// is unwrapped, once; normal text (including JSON examples) stays literal.
+// Metadata is never returned as visible content.
+func decodeDraftTuple(content json.RawMessage) (string, json.RawMessage, bool) {
+	payload := content
+	var encoded string
+	if json.Unmarshal(content, &encoded) == nil {
+		if !strings.HasPrefix(strings.TrimSpace(encoded), "[") {
+			return "", nil, false
+		}
+		payload = json.RawMessage(encoded)
+	}
+	var tuple []json.RawMessage
+	if json.Unmarshal(payload, &tuple) != nil || len(tuple) != 3 {
+		return "", nil, false
+	}
+	var literal string
+	if json.Unmarshal(tuple[0], &literal) != nil || len(tuple[0]) == 0 || tuple[0][0] != '"' {
+		return "", nil, false
+	}
+	meta := strings.TrimSpace(string(tuple[2]))
+	if meta != "null" && !strings.HasPrefix(meta, "[") && !strings.HasPrefix(meta, "{") {
+		return "", nil, false
+	}
+	var style string
+	if json.Unmarshal(tuple[1], &style) == nil && isDraftStyleName(style) {
+		return literal, tuple[1], true
+	}
+	var styles []string
+	if json.Unmarshal(tuple[1], &styles) != nil || styles == nil || len(styles) > 8 {
+		return "", nil, false
+	}
+	for _, mark := range styles {
+		if !isDraftStyleName(mark) {
+			return "", nil, false
+		}
+	}
+	return literal, tuple[1], true
+}
+
 // draftInlineRun deliberately reads only the FIRST two fields of the
 // Draft.js [text, style, metadata] tuple. The third field may contain signed
 // URLs, private embed metadata, or arbitrary attacker-controlled markup.
@@ -27,12 +68,8 @@ func draftInlineRun(raw json.RawMessage) inlineRun {
 	if json.Unmarshal(raw, &block) != nil {
 		return result
 	}
-	var tuple []json.RawMessage
-	if json.Unmarshal(block.Content, &tuple) != nil || len(tuple) < 2 {
-		return result
-	}
-	var literal string
-	if json.Unmarshal(tuple[0], &literal) != nil || literal != result.Text {
+	literal, styleRaw, ok := decodeDraftTuple(block.Content)
+	if !ok || literal != result.Text {
 		return result
 	}
 	apply := func(style string) {
@@ -44,12 +81,12 @@ func draftInlineRun(raw json.RawMessage) inlineRun {
 		}
 	}
 	var style string
-	if json.Unmarshal(tuple[1], &style) == nil {
+	if json.Unmarshal(styleRaw, &style) == nil {
 		apply(style)
 		return result
 	}
 	var styles []string
-	if json.Unmarshal(tuple[1], &styles) == nil {
+	if json.Unmarshal(styleRaw, &styles) == nil {
 		for _, item := range styles {
 			apply(item)
 		}

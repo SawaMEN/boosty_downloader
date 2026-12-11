@@ -141,3 +141,39 @@ func TestCommentUnknownStyleFallsBackToPlainText(t *testing.T) {
 		t.Fatal("comment fallback did not escape plain text")
 	}
 }
+
+func TestSerializedDraftTuplePostCommentAndExport(t *testing.T) {
+	post := &boosty.Post{Data: []json.RawMessage{
+		json.RawMessage(`{"type":"text","content":"[\"Первый абзац.\",\"unstyled\",[]]","modificator":"BLOCK_END"}`),
+		json.RawMessage(`{"type":"text","content":"[\"\",\"unstyled\",[]]","modificator":"BLOCK_END"}`),
+		json.RawMessage(`{"type":"header","content":"[\"Привет!\",\"header-three\",[]]"}`),
+		json.RawMessage(`{"type":"text","content":"[\"Строка\\n \",\"unstyled\",[]]"}`),
+		json.RawMessage(`{"type":"text","content":"[\"жирный\",\"bold\",{\"private\":\"SECRET_DRAFT\"}]","modificator":"BLOCK_END"}`),
+		json.RawMessage(`{"type":"text","content":"[1,2,3]","modificator":"BLOCK_END"}`),
+	}}
+	blocks := postContentBlocks(post)
+	if len(blocks) != 4 || blocks[0].Text != "Первый абзац." ||
+		blocks[1].Type != "header" || blocks[1].Text != "Привет!" ||
+		blocks[2].Text != "Строка\n жирный" || len(blocks[2].Runs) != 2 || !blocks[2].Runs[1].Bold ||
+		blocks[3].Text != "[1,2,3]" {
+		t.Fatalf("serialized Draft.js content not decoded: %+v", blocks)
+	}
+	comment := boosty.Comment{Data: post.Data[:1]}
+	fallback := boosty.Comment{Content: json.RawMessage(`"[\"Ответ\",\"unstyled\",[]]"`)}
+	if commentText(comment) != "Первый абзац." || commentText(fallback) != "Ответ" {
+		t.Fatal("serialized comment content not decoded")
+	}
+	var views []commentView
+	appendComments(&views, []boosty.Comment{comment, fallback}, 0)
+	html := renderStyledArchive(t, post, views)
+	for _, output := range []string{html, formatArchivedPostText(post, "author", false), formatArchivedPostText(post, "author", true)} {
+		for _, bad := range []string{"unstyled", "header-three", "SECRET_DRAFT"} {
+			if strings.Contains(output, bad) {
+				t.Fatalf("serialized metadata leaked: %s", bad)
+			}
+		}
+	}
+	if !strings.Contains(html, "<strong>жирный</strong>") || !strings.Contains(html, "Ответ") {
+		t.Fatal("archive lost visible formatting or reply")
+	}
+}
