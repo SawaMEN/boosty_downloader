@@ -59,6 +59,8 @@ function switchAuth(mode) {
   $('authTitle').textContent = register ? 'Создать аккаунт' : 'Войти';
   $('submitLoginLabel').textContent = register ? 'Зарегистрироваться' : 'Войти';
   $('loginPass').autocomplete = register ? 'new-password' : 'current-password';
+  if (register) $('loginPass').minLength = 6;
+  else $('loginPass').removeAttribute('minlength');
   setPasswordVisibility(false);
   $('switchAuth').textContent = register ? 'У меня есть аккаунт' : 'Создать аккаунт';
   $('registrationMessage').hidden = register;
