@@ -449,6 +449,7 @@ func (a *App) Handler() http.Handler {
 	private.HandleFunc("POST /api/imports/{id}/cancel", a.cancelImport)
 	private.HandleFunc("PUT /api/imports/{id}/schedule", a.importSchedule)
 	private.HandleFunc("GET /api/auth", a.boostyAuth)
+	private.HandleFunc("POST /api/auth/check", a.checkBoostyAuth)
 	private.HandleFunc("POST /api/auth", a.require("connectBoosty", a.boostyAuth))
 	private.HandleFunc("DELETE /api/auth", a.boostyAuth)
 	private.HandleFunc("GET /api/post", a.require("browsePosts", a.postDetails))
@@ -583,6 +584,28 @@ func (a *App) adminRegistration(w http.ResponseWriter, r *http.Request) {
 	}
 	reply(w, 200, map[string]bool{"registrationOpen": v.RegistrationOpen})
 }
+// Verify saved credentials with a read-only request to Boosty. Keep upstream
+// error details and credentials out of the response.
+func (a *App) checkBoostyAuth(w http.ResponseWriter, r *http.Request) {
+	owner := principal(r).ID
+	c, err := a.client(owner)
+	if err != nil {
+		fail(w, 500, "не удалось прочитать сохранённое подключение")
+		return
+	}
+	if !c.HasToken() {
+		fail(w, 400, "сначала сохраните данные подключения")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 25*time.Second)
+	defer cancel()
+	if _, err := a.lookupSubscriptions(ctx, owner); err != nil {
+		fail(w, 502, "Boosty не подтвердил подключение. Проверьте срок действия данных доступа и соединение сервера с Boosty.")
+		return
+	}
+	reply(w, 200, map[string]bool{"verified": true})
+}
+
 func (a *App) boostyAuth(w http.ResponseWriter, r *http.Request) {
 	c, err := a.client(principal(r).ID)
 	if err != nil {

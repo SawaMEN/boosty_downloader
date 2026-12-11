@@ -1011,3 +1011,11 @@ body:has(#loginScreen:not([hidden])) .night-sky > .moon { display: none; }
 .topbar .header-profile { background: transparent; }
 .topbar .header-profile:hover:enabled { background: var(--panel-2); }
 .profile-card .form-grid label small { display: block; margin-top: 4px; }
+
+/* Guided Boosty account connection */
+.boosty-login-intro { margin-bottom: 16px; }
+.boosty-login-intro p { margin-block: 8px; }
+.boosty-json-example { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.boosty-connection-check { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 12px; }
+#boostyEntryDialog label small { display: block; margin-top: 4px; }
+#boostyEntryDialog input[type=file] { max-width: 100%; }

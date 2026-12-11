@@ -750,6 +750,34 @@ class BrowserE2E(unittest.TestCase):
         expect(page.locator("#accessToken")).to_have_value("")
 
 
+    def test_boosty_connection_wizard_methods(self):
+        self.login()
+        page = self.page
+        page.locator('#navigation [data-page="boosty"]').click()
+        page.locator("#openBoostyEntry").click()
+        expect(page.locator("#cookieFields")).to_be_visible()
+        expect(page.locator('#boostyEntryDialog a[href="https://boosty.to/"]')).to_be_visible()
+        page.locator("#connectCookie").click()
+        expect(page.locator("#boostyFeedback")).to_contain_text("Вставьте данные")
+        page.locator('[data-connect="file"]').click()
+        expect(page.locator("#fileFields")).to_be_visible()
+        expect(page.locator("#connectFile")).to_be_disabled()
+        page.locator("#boostyAuthFile").set_input_files({
+            "name": "invalid.json", "mimeType": "application/json",
+            "buffer": b"not-json",
+        })
+        expect(page.locator("#connectFile")).to_be_enabled()
+        page.locator("#connectFile").click()
+        expect(page.locator("#boostyFeedback")).to_contain_text("Не удалось прочитать JSON")
+        page.locator('[data-connect="tokens"]').click()
+        page.locator("#connectTokens").click()
+        expect(page.locator("#boostyFeedback")).to_contain_text("Введите ключ доступа")
+        page.keyboard.press("Escape")
+        expect(page.locator("#boostyEntryDialog")).to_be_hidden()
+        page.locator("#openBoostyEntry").click()
+        expect(page.locator("#cookieFields")).to_be_visible()
+        expect(page.locator("#boostyAuthFile")).to_have_value("")
+
     def test_update_controls_follow_host_status(self):
         page = self.page
         root = Path(self.tmp.name) / "state"
