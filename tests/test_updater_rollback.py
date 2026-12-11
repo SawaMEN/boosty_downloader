@@ -176,30 +176,30 @@ cp "$FIXTURE/release/$asset" "${@: -1}"
         self.assertEqual(self.server.read_bytes(), b"dev\n")
 
     def test_dev_tag_movement_does_not_change_pinned_source(self):
-        release = self.publish("b", b"candidate\\n")
+        release = self.publish("b", b"candidate\n")
         # Simulate the rolling tag advancing after reading SHA256SUMS.
-        (self.release / "sha").write_text("c" * 40 + "\\n")
+        (self.release / "sha").write_text("c" * 40 + "\n")
         result = self.run_updater("--apply")
         self.assertEqual(result["installed"], release)
         self.assertEqual((self.root / "requested-source").read_text().strip(), "b" * 40)
-        self.assertEqual(self.server.read_bytes(), b"candidate\\n")
+        self.assertEqual(self.server.read_bytes(), b"candidate\n")
 
     def test_dev_wrong_pinned_checkout_preserves_previous_installation(self):
-        self.publish("b", b"candidate\\n")
-        (self.release / "wrong-fetch-sha").write_text("c" * 40 + "\\n")
+        self.publish("b", b"candidate\n")
+        (self.release / "wrong-fetch-sha").write_text("c" * 40 + "\n")
         result = self.run_updater("--apply", code=1)
         self.assertEqual(result["state"], "failed")
         self.assertEqual(result["installed"], self.initial)
-        self.assertEqual(self.server.read_bytes(), b"original\\n")
+        self.assertEqual(self.server.read_bytes(), b"original\n")
         self.assertFalse((self.etc / "native-update-pending").exists())
 
     def test_dev_missing_pinned_commit_preserves_previous_installation(self):
-        self.publish("b", b"candidate\\n")
+        self.publish("b", b"candidate\n")
         (self.release / "fetch-fails").touch()
         result = self.run_updater("--apply", code=1)
         self.assertEqual(result["state"], "failed")
         self.assertEqual(result["installed"], self.initial)
-        self.assertEqual(self.server.read_bytes(), b"original\\n")
+        self.assertEqual(self.server.read_bytes(), b"original\n")
 
     def test_stable_source_sha_mismatch_preserves_previous_installation(self):
         self.stable_policy()
@@ -343,19 +343,34 @@ cp "$FIXTURE/release/$asset" "${@: -1}"
         (project / ".env").write_text("BD_PORT=18443\n")
         (project / "compose.yaml").write_text("original compose\n")
         self.stub("git", """
+stage_source() {
+    local target="$1"
+    mkdir -p "$target/cmd" "$target/internal" "$target/deploy/docker"
+    printf 'module fixture\\n' > "$target/go.mod"
+    for file in Dockerfile compose.yaml compose.gpu-amd.yaml compose.gpu-nvidia.yaml; do
+        printf 'candidate\\n' > "$target/deploy/docker/$file"
+    done
+    for script in boosty-downloader-manager boosty-downloader-cert-renew; do
+        printf '#!/bin/sh\\nexit 0\\n' > "$target/deploy/$script"
+    done
+    cp "$FIXTURE/tools/bdy-auto-update" "$target/deploy/boosty-auto-update"
+    printf '\\n# fixture candidate\\n' >> "$target/deploy/boosty-auto-update"
+}
 case "$1" in
-  clone) target="${@: -1}"
-         mkdir -p "$target/cmd" "$target/internal" "$target/deploy/docker"
-         printf 'module fixture\n' > "$target/go.mod"
-         for file in Dockerfile compose.yaml compose.gpu-amd.yaml compose.gpu-nvidia.yaml; do
-             printf 'candidate\n' > "$target/deploy/docker/$file"
-         done
-         for script in boosty-downloader-manager boosty-downloader-cert-renew; do
-             printf '#!/bin/sh\nexit 0\n' > "$target/deploy/$script"
-         done
-         cp "$FIXTURE/tools/bdy-auto-update" "$target/deploy/boosty-auto-update"
-         printf '\\n# fixture candidate\\n' >> "$target/deploy/boosty-auto-update" ;;
-  -C) cat "$FIXTURE/release/sha" ;;
+  -c) shift 2 ;;
+esac
+case "$1" in
+  clone) stage_source "${@: -1}"
+         cp "$FIXTURE/release/sha" "${@: -1}/fixture-head" ;;
+  init) mkdir -p "${@: -1}" ;;
+  -C) dir="$2"; shift 2
+      case "$1" in
+        fetch) stage_source "$dir"
+               printf '%s\\n' "${@: -1}" > "$dir/fixture-head" ;;
+        checkout) test -f "$dir/fixture-head" ;;
+        rev-parse) cat "$dir/fixture-head" ;;
+        *) exit 2 ;;
+      esac ;;
   *) exit 2 ;;
 esac
 """)
