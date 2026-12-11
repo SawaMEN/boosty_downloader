@@ -1077,3 +1077,65 @@ body:has(#loginScreen:not([hidden])) .night-sky > .moon { display: none; }
 .user-quota-controls { grid-template-columns: minmax(0,1fr) auto; align-items: end; }
 .user-quota-controls input { width: 100%; min-width: 0; }
 @media (max-width: 700px) { .user-storage-row { grid-template-columns: minmax(0,1fr); } }
+
+/* Dense download workspace, independently responsive from the library cards. */
+.download-workspace.card { padding: 12px; border-radius: 12px; display: grid; gap: 12px; min-width: 0; backdrop-filter: none; -webkit-backdrop-filter: none; }
+.download-toolbar,.download-selection,.download-footer,.download-statusbar,.download-detail-tabs { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
+.download-toolbar .btn,.download-footer .btn,.download-detail-tabs .btn { min-height: 34px; padding: 6px 10px; font-size: .86rem; border-radius: 7px; }
+.download-filters { display: grid; grid-template-columns: minmax(150px,2fr) repeat(3,minmax(100px,1fr)); gap: 8px; align-items: end; }
+.download-filters label,.download-footer label { font-size: .83rem; color: var(--muted); min-width: 0; }
+.download-filters input,.download-filters select,.download-footer select { min-width: 0; width: 100%; padding: 7px; min-height: 34px; border-radius: 7px; }
+.download-footer label { display: flex; gap: 6px; align-items: center; margin-inline-start: auto; }
+.download-footer select { width: auto; }
+.download-selection { min-height: 30px; }
+.download-selection .check { margin: 0; }
+.download-view-options { position: relative; }
+.download-view-options summary { cursor: pointer; padding: 7px 10px; border: 1px solid var(--stroke); border-radius: 7px; }
+.download-view-content { z-index: 3; position: absolute; inset-inline-end: 0; min-width: 190px; padding: 12px; background: var(--glass-solid); border: 1px solid var(--stroke); border-radius: 8px; box-shadow: var(--glass-shadow); }
+.download-view-content label { margin: 6px 0; }
+#downloadCenterJobs.download-table-scroll { margin: 0; overflow-x: auto; max-width: 100%; border: 1px solid var(--stroke); border-radius: 8px; }
+.download-table { border-collapse: collapse; width: 100%; text-align: left; font-size: .86rem; table-layout: auto; }
+.download-table th { background: var(--panel-2); color: var(--muted); font-weight: 600; white-space: nowrap; padding: 9px 8px; }
+.download-table td { border-top: 1px solid var(--stroke); padding: 10px 8px; vertical-align: middle; font-variant-numeric: tabular-nums; min-width: 0; }
+.download-compact .download-table td { padding-block: 6px; }
+.download-table td[data-column="name"] { min-width: 160px; max-width: 320px; }
+.download-table td:not([data-column="name"]) { white-space: nowrap; }
+.download-table td[data-column="progress"] { min-width: 95px; }
+.download-table td[data-column="bytes"] { min-width: 120px; }
+.download-table .progress { width: 100%; height: 6px; display: block; accent-color: var(--accent); }
+.download-table .download-check-cell,.download-table .download-check-heading { width: 34px; min-width: 34px; }
+.download-table input[type=checkbox] { margin: 0; }
+.download-name { display: block; max-width: 100%; text-align: start; color: var(--text); background: transparent; padding: 0; border: 0; font-weight: 600; overflow-wrap: anywhere; }
+.download-name:hover { text-decoration: underline; }
+.download-subtitle,.download-percent { display: block; font-size: .78rem; color: var(--muted); white-space: normal; overflow-wrap: anywhere; }
+.download-row.selected { background: color-mix(in srgb,var(--accent) 10%,transparent); }
+.download-row.inspected td[data-column="name"] .download-name { color: var(--accent); }
+#downloadEmpty { padding: 18px; text-align: center; }
+.download-statusbar { border-top: 1px solid var(--stroke); padding: 9px 0 0; font-size: .8rem; color: var(--muted); font-variant-numeric: tabular-nums; gap: 7px 16px; }
+#downloadConnectionStatus { margin-inline-start: auto; }
+.download-detail { border-top: 1px solid var(--stroke); padding-top: 12px; display: grid; gap: 10px; }
+.download-detail-tabs [aria-pressed=true] { border-color: var(--accent); color: var(--accent); }
+.download-detail-fields { display: grid; grid-template-columns: minmax(100px,1fr) minmax(0,2fr); gap: 5px 12px; margin: 0; font-size: .86rem; }
+.download-detail-fields dt { color: var(--muted); }
+.download-detail-fields dd { margin: 0; overflow-wrap: anywhere; }
+.download-file-list { margin-top: 8px; max-height: 300px; overflow-y: auto; }
+.download-file-row { display: grid; grid-template-columns: minmax(0,1fr) auto auto; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--stroke); font-size: .86rem; overflow-wrap: anywhere; }
+@media(max-width: 1000px) { .download-filters { grid-template-columns: repeat(2,minmax(0,1fr)); } }
+@media(max-width: 760px) {
+  .download-workspace.card { padding: 9px; gap: 10px; }
+  .download-table thead { display:none; }
+  .download-table,.download-table tbody { display:block; width:100%; }
+  .download-table tr { display:grid; grid-template-columns: 24px minmax(0,1fr) minmax(0,1fr); align-items:start; padding: 8px; gap: 6px 8px; border-bottom: 1px solid var(--stroke); }
+  .download-table td,.download-compact .download-table td { padding: 0; border: 0; min-width: 0 !important; max-width: none !important; white-space: normal !important; overflow-wrap: anywhere; }
+  .download-table .download-check-cell { grid-column:1; grid-row:1; min-width:0; width:auto; }
+  .download-table td[data-column="name"] { grid-column:2/-1; }
+  .download-table td[data-column]:not([data-column="name"]) { grid-column:auto; }
+  .download-table td[data-column]:not([data-column="name"])::before { content:attr(data-label); display:block; color:var(--muted); font-size:.72rem; }
+  .download-table td[data-column="status"] { grid-column:2 !important; }
+  .download-table td[data-column="progress"] { grid-column:3 !important; }
+  .download-table td[data-column="bytes"] { grid-column:2/-1 !important; }
+  .download-view-content { position: static; box-shadow:none; margin-top:4px; }
+  .download-footer label,#downloadConnectionStatus { margin-inline-start:0; }
+  .download-file-row { grid-template-columns:minmax(0,1fr) auto; }
+  .download-file-row small { grid-column:1; }
+}

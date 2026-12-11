@@ -27,7 +27,7 @@ func TestIndividualQuotaAndUsageIsolation(t *testing.T) {
 		t.Fatal(err)
 	}
 	for id, content := range map[string]string{user.ID: "hello", "admin": "other content"} {
-		dir := filepath.Join(root, "library", id)
+		dir := filepath.Join(root, "library", id, "creator", "post-one")
 		if err := os.MkdirAll(dir, 0700); err != nil {
 			t.Fatal(err)
 		}

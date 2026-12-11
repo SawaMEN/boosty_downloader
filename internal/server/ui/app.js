@@ -7,6 +7,8 @@ let feedRequest = 0;
 let sessionCheckPending = false;
 let activeSettings = 'automation';
 let downloadCenterPage = 0;
+let downloadMetricsOK = false;
+let downloadJobsOK = false;
 let downloadSamples = {};
 let downloadMetrics = {};
 let activeDownloadImports = 0;
@@ -372,6 +374,7 @@ function refreshJobs({poll = false} = {}) {
   const request = (async () => {
     try {
       const jobs = await api('/api/jobs', {signal:AbortSignal.timeout(12000)});
+      downloadJobsOK = true;
       if(state.page === 'downloads') await refreshDownloadMetrics();
       if (state.user?.id !== user.id) return;
       const changed = JSON.stringify(jobs) !== JSON.stringify(state.jobs);
@@ -389,6 +392,8 @@ function refreshJobs({poll = false} = {}) {
         await Promise.all([refreshLibraryCatalog(), loadAuthors()]);
       }
     } catch (error) {
+      downloadJobsOK = false;
+      if (state.page === 'downloads') $('downloadConnectionStatus').textContent = 'Нет связи · последние полученные данные';
       if (!poll) toast(error.message, true);
     }
   })();
@@ -779,9 +784,7 @@ function events(){
  $('syncAllAuthors').onclick = () => synchronizeArchives('');
  $('enableAllSync').onclick = () => changeSyncSchedule('',true);
  $('disableAllSync').onclick = () => changeSyncSchedule('',false);
- $('downloadCenterFilter').onchange = () => {downloadCenterPage=0;renderDownloadCenter()};
- $('downloadCenterPrev').onclick = () => {downloadCenterPage--;renderDownloadCenter()};
- $('downloadCenterNext').onclick = () => {downloadCenterPage++;renderDownloadCenter()};
+ downloadCenterEvents();
  $('exportPostText').onclick = () => exportCurrentPost(false);
  $('exportPostMarkdown').onclick = () => exportCurrentPost(true);
  $('exportAuthorMedia').onclick = () => {if($('archiveAuthorFilter').value)openDialog('authorMediaDialog')};
@@ -870,23 +873,279 @@ $('submitLogin').disabled = false;
 if ($('sessionScreen').hidden) showLogin();
 else init();
 
-function renderDownloadCenter() {
-  const jobs = state.jobs.filter(j=>!j.deletedAt);
-  const active = jobs.filter(j=>['queued','running'].includes(j.state));
-  const failed = jobs.filter(j=>j.state==='failed');
-  const done = jobs.filter(j=>['done','partial'].includes(j.state));
-  $('downloadCenterStatus').textContent = 'Всего: '+jobs.length+' · в работе: '+active.length+' · завершено: '+done.length+' · ошибки: '+failed.length;
-  $('downloadCenterStatus').textContent += ' · поиск авторов: '+activeDownloadImports;
-  $('stopDownloadQueue').disabled = false;
-  const filter=$('downloadCenterFilter').value;
-  const selected=filter==='all'?jobs:filter==='active'?active:filter==='failed'?failed:done;
-  const pages=Math.max(1,Math.ceil(selected.length/20));
+// The list keeps keyed row elements so refreshes do not replace focus or checkboxes.
+const downloadColumns = [
+  ['name','Публикация'],['status','Статус'],['progress','Файлы'],['speed','Скорость'],
+  ['eta','Осталось (файл)'],['bytes','Текущий файл'],['author','Автор'],['date','Добавлено']
+];
+const downloadDefaultColumns = ['name','status','progress','speed','eta','bytes'];
+let downloadOwner='', downloadVisibleColumns=new Set(downloadDefaultColumns);
+let downloadRows=new Map(), downloadSelected=new Set(), downloadPageIDs=[];
+let downloadBulkBusy=false, downloadDetailID='', downloadDetailTab='general', downloadDetailKey='', downloadDetailSerial=0;
+function downloadPrefKey(){return 'download-view:'+state.user?.id}
+function loadDownloadView() {
+  if(downloadOwner===state.user?.id)return;
+  downloadOwner=state.user?.id||'';
+  downloadSelected.clear();downloadRows.clear();$('downloadTableBody').replaceChildren();
+  downloadDetailID='';downloadDetailKey='';downloadDetailSerial++;
+  $('downloadDetail').hidden=true;downloadCenterPage=0;
+  let pref={};try{pref=JSON.parse(preferenceGet(downloadPrefKey())||'{}')||{}}catch{}
+  downloadVisibleColumns=new Set(Array.isArray(pref.columns)?pref.columns.filter(k=>downloadColumns.some(c=>c[0]===k)):downloadDefaultColumns);
+  downloadVisibleColumns.add('name');
+  $('downloadCompact').checked=pref.compact!==false;
+  $('downloadPageSize').value=['20','50','100'].includes(String(pref.pageSize))?String(pref.pageSize):'20';
+  $('downloadSearch').value='';$('downloadAuthorFilter').value='';$('downloadCenterFilter').value='active';
+  $('downloadSort').value='new';
+  drawDownloadHeaders();
+}
+function saveDownloadView(){
+  preferenceSet(downloadPrefKey(),JSON.stringify({columns:[...downloadVisibleColumns],compact:$('downloadCompact').checked,pageSize:$('downloadPageSize').value}));
+}
+function drawDownloadHeaders(){
+  const head=$('downloadTableHead');head.replaceChildren(el('th','download-check-heading',{scope:'col','aria-label':'Выбор'}));
+  const options=$('downloadColumns');options.replaceChildren();
+  for(const [key,label] of downloadColumns){
+    const th=text('th',label);th.scope='col';th.dataset.column=key;head.append(th);
+    if(key==='name')continue;
+    const line=el('label','check');const input=el('input');input.type='checkbox';input.checked=downloadVisibleColumns.has(key);
+    input.onchange=()=>{if(input.checked)downloadVisibleColumns.add(key);else downloadVisibleColumns.delete(key);saveDownloadView();applyDownloadView()};
+    line.append(input,document.createTextNode(label));options.append(line);
+  }
+  applyDownloadView();
+}
+function applyDownloadView(){
+  $('downloadCenterJobs').classList.toggle('download-compact',$('downloadCompact').checked);
+  for(const cell of $('downloadCenterJobs').querySelectorAll('[data-column]'))cell.hidden=!downloadVisibleColumns.has(cell.dataset.column);
+}
+function downloadStatus(j){return j.state==='failed'&&j.error==='загрузка остановлена пользователем'?'stopped':j.state}
+function downloadStatusLabel(j){return downloadStatus(j)==='stopped'?'Остановлено':jobState(j)}
+function downloadPercent(j){return j.totalFiles>0?Math.max(0,Math.min(100,Math.floor(j.doneFiles/j.totalFiles*100))):null}
+function downloadETA(m){return m?.file?.total>0&&m.fileRate>0&&m.file.received<m.file.total?formatDownloadDuration(Math.ceil((m.file.total-m.file.received)/m.fileRate)):'—'}
+function setDownloadText(node,value){value=String(value??'');if(node.textContent!==value)node.textContent=value}
+function makeDownloadRow(j){
+  const row=el('tr','download-row',{'data-job-id':j.id});
+  const checkCell=el('td','download-check-cell');
+  const check=el('input');check.type='checkbox';check.setAttribute('aria-label','Выбрать публикацию');
+  check.onchange=()=>{if(check.checked)downloadSelected.add(j.id);else downloadSelected.delete(j.id);updateDownloadSelection()};
+  checkCell.append(check);row.append(checkCell);
+  const cells={};
+  for(const [key,label] of downloadColumns){
+    const cell=el('td','download-cell',{'data-column':key,'data-label':label});
+    cell.hidden=!downloadVisibleColumns.has(key);cells[key]=cell;row.append(cell);
+  }
+  const name=text('button','','download-name');name.type='button';name.onclick=()=>openDownloadDetail(j.id);
+  const subtitle=text('small','','download-subtitle');
+  cells.name.append(name,subtitle);
+  const meter=el('progress','progress',{'aria-label':'Прогресс по файлам'});meter.max=100;
+  const percent=text('small','','download-percent');cells.progress.append(meter,percent);
+  const status=text('span','','status-badge');cells.status.append(status);
+  row.addEventListener('contextmenu',event=>{event.preventDefault();openDownloadDetail(j.id);$('downloadDetail').scrollIntoView({block:'nearest'})});
+  return {row,check,cells,name,subtitle,meter,percent,status};
+}
+function updateDownloadRow(item,j){
+  const m=downloadMetrics[j.id];const pct=downloadPercent(j);const f=m?.file;
+  setDownloadText(item.name,j.title||j.postId||j.url);
+  setDownloadText(item.subtitle,j.author+(m?.phase?' · '+m.phase:''));
+  item.check.checked=downloadSelected.has(j.id);
+  item.check.setAttribute('aria-label','Выбрать '+(j.title||j.postId||j.author));
+  item.row.classList.toggle('selected',item.check.checked);
+  item.row.classList.toggle('inspected',downloadDetailID===j.id);
+  item.status.className='status-badge '+j.state;
+  setDownloadText(item.status,downloadStatusLabel(j));
+  if(pct===null&&j.state==='running')item.meter.removeAttribute('value');
+  else item.meter.value=pct??0;
+  setDownloadText(item.percent,(pct===null?'—':pct+'%')+' · '+(j.doneFiles||0)+' / '+(j.totalFiles||0));
+  setDownloadText(item.cells.speed,m?formatDownloadBytes(m.rate)+'/с':'—');
+  setDownloadText(item.cells.eta,downloadETA(m));
+  setDownloadText(item.cells.bytes,f?.total>0?formatDownloadBytes(f.received)+' / '+formatDownloadBytes(f.total):f?.received>0?formatDownloadBytes(f.received)+' / ?':'—');
+  setDownloadText(item.cells.author,j.author);
+  const date=new Date(j.createdAt);
+  setDownloadText(item.cells.date,Number.isFinite(date.getTime())?date.toLocaleDateString('ru-RU'):'—');
+}
+function selectedDownloadJobs(){return state.jobs.filter(j=>!j.deletedAt&&downloadSelected.has(j.id))}
+function downloadEligible(job,action){
+  if(action==='stop')return ['queued','running'].includes(job.state);
+  if(action==='retry')return permissionValue('createArchives')&&['failed','done','partial'].includes(job.state);
+  return permissionValue('deleteArchives')&&!['queued','running'].includes(job.state);
+}
+function updateDownloadSelection(){
+  const selected=selectedDownloadJobs();
+  for(const [id,item] of downloadRows){item.check.checked=downloadSelected.has(id);item.row.classList.toggle('selected',item.check.checked)}
+  const all=$('downloadSelectPage'), count=downloadPageIDs.filter(id=>downloadSelected.has(id)).length;
+  all.checked=downloadPageIDs.length>0&&count===downloadPageIDs.length;
+  all.indeterminate=count>0&&count<downloadPageIDs.length;
+  all.disabled=downloadBulkBusy||downloadPageIDs.length===0;
+  setDownloadText($('downloadSelectedCount'),'Выбрано: '+selected.length);
+  $('downloadClearSelection').disabled=downloadBulkBusy||selected.length===0;
+  for(const [id,action] of [['downloadBulkRetry','retry'],['downloadBulkStop','stop'],['downloadBulkDelete','delete']]){
+    const button=$(id);button.hidden=action==='retry'?!permissionValue('createArchives'):action==='delete'?!permissionValue('deleteArchives'):false;
+    button.disabled=downloadBulkBusy||!selected.some(j=>downloadEligible(j,action));
+  }
+  $('stopDownloadQueue').disabled=downloadBulkBusy;
+}
+function renderDownloadCenter(){
+  if(!state.user)return;
+  loadDownloadView();
+  const jobs=state.jobs.filter(j=>!j.deletedAt);
+  const ids=new Set(jobs.map(j=>j.id));
+  for(const id of downloadSelected)if(!ids.has(id))downloadSelected.delete(id);
+  const active=jobs.filter(j=>['queued','running'].includes(j.state));
+  const failed=jobs.filter(j=>downloadStatus(j)==='failed');
+  const stopped=jobs.filter(j=>downloadStatus(j)==='stopped');
+  const done=jobs.filter(j=>['done','partial'].includes(j.state));
+  setDownloadText($('downloadCenterStatus'),'Всего: '+jobs.length+' · загружаются: '+active.filter(j=>j.state==='running').length+' · ожидают: '+active.filter(j=>j.state==='queued').length+' · завершены: '+done.length+' · остановлены: '+stopped.length+' · ошибки: '+failed.length+' · поиск авторов: '+activeDownloadImports);
+  $('downloadAddPost').hidden=!permissionValue('browsePosts');
+  const authorPicker=$('downloadAuthorFilter'), selectedAuthor=authorPicker.value;
+  const authors=[...new Set(jobs.map(j=>j.author).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ru'));
+  if(JSON.stringify([...authorPicker.options].slice(1).map(o=>o.value))!==JSON.stringify(authors)){
+    authorPicker.replaceChildren(new Option('Все авторы',''),...authors.map(a=>new Option(a,a)));
+    authorPicker.value=authors.includes(selectedAuthor)?selectedAuthor:'';
+  }
+  const filter=$('downloadCenterFilter').value, q=$('downloadSearch').value.trim().toLocaleLowerCase();
+  const visible=jobs.filter(j=>{
+    const status=downloadStatus(j);
+    const matches=filter==='all'||(filter==='active'?['queued','running'].includes(j.state):filter==='done'?['done','partial'].includes(j.state):status===filter);
+    return matches&&(!authorPicker.value||j.author===authorPicker.value)&&(!q||[j.title,j.author,j.url,j.postId].join(' ').toLocaleLowerCase().includes(q));
+  });
+  const sort=$('downloadSort').value;
+  const byTime=(a,b)=>(Date.parse(b.createdAt)||0)-(Date.parse(a.createdAt)||0)||String(a.id).localeCompare(String(b.id));
+  visible.sort((a,b)=>{
+    if(sort==='old')return -byTime(a,b);
+    if(sort==='name')return (a.title||a.postId||'').localeCompare(b.title||b.postId||'','ru')||byTime(a,b);
+    if(sort==='speed')return (downloadMetrics[b.id]?.rate||0)-(downloadMetrics[a.id]?.rate||0)||byTime(a,b);
+    if(sort==='progress')return (downloadPercent(b)??-1)-(downloadPercent(a)??-1)||byTime(a,b);
+    return byTime(a,b);
+  });
+  const size=Number($('downloadPageSize').value)||20, pages=Math.max(1,Math.ceil(visible.length/size));
   downloadCenterPage=Math.max(0,Math.min(downloadCenterPage,pages-1));
-  renderInventory($('downloadCenterJobs'),selected.slice(downloadCenterPage*20,downloadCenterPage*20+20),'Нет заданий','Выберите публикации для загрузки.');
-  $('downloadCenterPage').textContent=(downloadCenterPage+1)+' / '+pages;
+  const page=visible.slice(downloadCenterPage*size,downloadCenterPage*size+size);
+  downloadPageIDs=page.map(j=>j.id);
+  const wanted=new Set(downloadPageIDs), body=$('downloadTableBody');
+  for(const [id,item] of downloadRows)if(!wanted.has(id)){item.row.remove();downloadRows.delete(id)}
+  let cursor=body.firstElementChild;
+  for(const job of page){
+    let item=downloadRows.get(job.id);
+    if(!item){item=makeDownloadRow(job);downloadRows.set(job.id,item)}
+    updateDownloadRow(item,job);
+    if(item.row!==cursor)body.insertBefore(item.row,cursor);
+    cursor=item.row.nextElementSibling;
+  }
+  $('downloadEmpty').hidden=page.length!==0;
+  setDownloadText($('downloadCenterPage'),(downloadCenterPage+1)+' / '+pages+' · найдено: '+visible.length);
   $('downloadCenterPrev').disabled=downloadCenterPage===0;
   $('downloadCenterNext').disabled=downloadCenterPage>=pages-1;
+  updateDownloadSelection();
+  const metrics=active.map(j=>downloadMetrics[j.id]).filter(Boolean);
+  setDownloadText($('downloadTotalSpeed'),'Скорость: '+(downloadMetricsOK?formatDownloadBytes(metrics.reduce((n,m)=>n+m.rate,0))+'/с':'—'));
+  setDownloadText($('downloadTotalTraffic'),'Передано активными: '+(downloadMetricsOK?formatDownloadBytes(metrics.reduce((n,m)=>n+m.bytes,0)):'—'));
+  setDownloadText($('downloadActiveCount'),'Активных: '+active.filter(j=>j.state==='running').length+' · в очереди: '+active.filter(j=>j.state==='queued').length);
+  setDownloadText($('downloadConnectionStatus'),downloadJobsOK?(downloadMetricsOK?'Данные обновляются · 3 с':'Прогресс недоступен'):'Ожидание данных');
+  renderDownloadDetail();
 }
+async function runDownloadBulk(action){
+  if(downloadBulkBusy)return;
+  const jobs=selectedDownloadJobs().filter(j=>downloadEligible(j,action));
+  if(!jobs.length)return;
+  const verb={stop:'Остановить',retry:'Поставить в очередь',delete:'Переместить в корзину'}[action];
+  if(!confirm(verb+' '+jobs.length+' выбранных заданий?'+(action==='delete'?' Общий доступ будет отозван.':'')))return;
+  downloadBulkBusy=true;updateDownloadSelection();
+  let succeeded=0, failed=0, lastError='';
+  try{
+    for(const job of jobs){
+      try{
+        const base='/api/jobs/'+encodeURIComponent(job.id);
+        await api(base+(action==='delete'?'':'/'+action),{method:action==='delete'?'DELETE':'POST',signal:AbortSignal.timeout(20000)});
+        succeeded++;downloadSelected.delete(job.id);
+      }catch(e){failed++;lastError=e.message}
+      setDownloadText($('downloadSelectedCount'),'Обработано: '+(succeeded+failed)+' / '+jobs.length);
+    }
+    await refreshJobs();
+    if(action==='delete'){await Promise.all([loadAuthors(),refreshTrash()]);refreshOwnStorage(true)}
+    toast('Успешно: '+succeeded+' · ошибок: '+failed+(lastError?' · '+lastError:''),failed>0);
+  }finally{downloadBulkBusy=false;renderDownloadCenter()}
+}
+function openDownloadDetail(id){
+  if(!state.jobs.some(j=>j.id===id&&!j.deletedAt))return;
+  downloadDetailID=id;downloadDetailTab='general';downloadDetailKey='';downloadDetailSerial++;
+  renderDownloadCenter();
+}
+function closeDownloadDetail(){downloadDetailID='';downloadDetailSerial++;downloadDetailKey='';$('downloadDetail').hidden=true;renderDownloadCenter()}
+function downloadDetailFields(fields){
+  const list=el('dl','download-detail-fields');
+  for(const [label,value] of fields){list.append(text('dt',label),text('dd',value))}
+  return list;
+}
+function renderDownloadDetail(){
+  const j=state.jobs.find(j=>j.id===downloadDetailID&&!j.deletedAt);
+  const panel=$('downloadDetail');
+  if(!j){panel.hidden=true;downloadDetailID='';downloadDetailKey='';return}
+  panel.hidden=false;setDownloadText($('downloadDetailTitle'),j.title||j.postId||'Задание');
+  for(const b of $('downloadDetailTabs').querySelectorAll('[data-download-tab]'))b.setAttribute('aria-pressed',String(b.dataset.downloadTab===downloadDetailTab));
+  const target=$('downloadDetailContent'), actions=$('downloadDetailActions');
+  const key=[j.id,downloadDetailTab,j.state,j.archiveUpdatedAt,j.error].join('|');
+  const m=downloadMetrics[j.id], f=m?.file;
+  if(downloadDetailTab==='general'){
+    const fields=[['Автор',j.author],['Статус',downloadStatusLabel(j)],['Файлы',(j.doneFiles||0)+' / '+(j.totalFiles||0)],['Автосинхронизация',j.autoSync?'Включена':'Выключена'],['Комментарии',j.includeComments?(j.commentsPartial?'Частично':'Включены в архив'):'Не выбраны'],['Этап',m?.phase||'—'],['Скорость',m?formatDownloadBytes(m.rate)+'/с':'—'],['Передано за запуск',m?formatDownloadBytes(m.bytes):'—'],['Текущий файл',f?.total>0?formatDownloadBytes(f.received)+' / '+formatDownloadBytes(f.total):'Размер неизвестен'],['Осталось для файла',downloadETA(m)]];
+    const signature=JSON.stringify(fields);
+    if(downloadDetailKey!==key+'|'+signature){target.replaceChildren(downloadDetailFields(fields));downloadDetailKey=key+'|'+signature}
+  }else if(downloadDetailKey!==key){
+    downloadDetailKey=key;
+    if(downloadDetailTab==='error'){
+      target.replaceChildren(text('p',j.error||'Последняя ошибка отсутствует',j.error?'error':'muted'));
+    }else if(downloadDetailTab==='files'){
+      loadDownloadFiles(j,key);
+    }else{
+      target.replaceChildren(text('p','История сохранённых версий публикации.','muted small'),libraryAction('Открыть историю версий',()=>openRevisionsDialog(j)));
+    }
+  }
+  const actionKey=[j.id,j.state,permissionValue('createArchives'),permissionValue('deleteArchives')].join('|');
+  if(actions.dataset.key!==actionKey){
+    actions.dataset.key=actionKey;actions.replaceChildren();
+    const base=encodeURIComponent(j.id);
+    if(['done','partial'].includes(j.state)){
+      actions.append(safeLink('Открыть архив','/library/'+base+'/index.html'),safeLink('Скачать ZIP','/api/jobs/'+base+'/zip',true),libraryAction('Проверить файлы',()=>verifyArchiveUI(j)));
+    }
+    if(downloadEligible(j,'stop'))actions.append(libraryAction('Остановить',()=>stopDownload(j.id)));
+    if(downloadEligible(j,'retry'))actions.append(libraryAction('Повторить / обновить',async()=>{try{await api('/api/jobs/'+base+'/retry',{method:'POST'});toast('Добавлено в очередь');refreshJobs()}catch(e){toast(e.message,true)}}));
+    if(downloadEligible(j,'delete'))actions.append(libraryAction('В корзину',()=>deleteArchivedPost(j),'delete'));
+  }
+}
+async function loadDownloadFiles(j,key){
+  const serial=++downloadDetailSerial, target=$('downloadDetailContent');
+  if(!['done','partial'].includes(j.state)){target.replaceChildren(text('p','Список сохранённых файлов появится после завершения архива. Текущий прогресс доступен во вкладке «Общее».','muted'));return}
+  target.replaceChildren(text('p','Загрузка манифеста…','muted'));
+  try{
+    const man=await api('/api/jobs/'+encodeURIComponent(j.id)+'/manifest',{signal:AbortSignal.timeout(12000)});
+    if(serial!==downloadDetailSerial||downloadDetailKey!==key)return;
+    target.replaceChildren();
+    const assets=Array.isArray(man.assets)?man.assets:[];
+    target.append(text('p','Файлов: '+assets.length+' · размер медиа: '+formatDownloadBytes(assets.reduce((n,a)=>n+(Number(a.size)||0),0)),'muted small'));
+    const list=el('div','download-file-list');
+    for(const asset of assets){
+      const row=el('div','download-file-row');row.append(text('span',asset.filename||asset.title||'Файл'),text('small',asset.sourceQuality||asset.type||'—'),text('span',formatDownloadBytes(asset.size)));list.append(row);
+    }
+    if(!assets.length)list.append(text('p','Нет сохранённых медиа','muted'));
+    target.append(list);
+  }catch(e){if(serial===downloadDetailSerial&&downloadDetailKey===key){target.replaceChildren(text('p',e.message,'error'),libraryAction('Повторить',()=>loadDownloadFiles(j,key)))}}
+}
+function downloadCenterEvents(){
+  $('downloadAddPost').onclick=()=>openDialog('postEntryDialog');
+  for(const id of ['downloadCenterFilter','downloadAuthorFilter','downloadSort'])$(id).onchange=()=>{downloadCenterPage=0;renderDownloadCenter()};
+  $('downloadSearch').oninput=()=>{downloadCenterPage=0;renderDownloadCenter()};
+  $('downloadCenterPrev').onclick=()=>{downloadCenterPage--;renderDownloadCenter()};
+  $('downloadCenterNext').onclick=()=>{downloadCenterPage++;renderDownloadCenter()};
+  $('downloadPageSize').onchange=()=>{downloadCenterPage=0;saveDownloadView();renderDownloadCenter()};
+  $('downloadCompact').onchange=()=>{saveDownloadView();applyDownloadView()};
+  $('downloadResetView').onclick=()=>{downloadVisibleColumns=new Set(downloadDefaultColumns);$('downloadCompact').checked=true;$('downloadPageSize').value='20';saveDownloadView();drawDownloadHeaders();downloadCenterPage=0;renderDownloadCenter()};
+  $('downloadSelectPage').onchange=()=>{for(const id of downloadPageIDs){if($('downloadSelectPage').checked)downloadSelected.add(id);else downloadSelected.delete(id)}updateDownloadSelection()};
+  $('downloadClearSelection').onclick=()=>{downloadSelected.clear();updateDownloadSelection()};
+  $('downloadBulkRetry').onclick=()=>runDownloadBulk('retry');
+  $('downloadBulkStop').onclick=()=>runDownloadBulk('stop');
+  $('downloadBulkDelete').onclick=()=>runDownloadBulk('delete');
+  $('downloadCloseDetail').onclick=closeDownloadDetail;
+  for(const button of $('downloadDetailTabs').querySelectorAll('[data-download-tab]'))button.onclick=()=>{downloadDetailTab=button.dataset.downloadTab;downloadDetailKey='';downloadDetailSerial++;renderDownloadDetail()};
+}
+
 async function stopDownload(id) {
   if(!confirm(id?'Остановить эту загрузку?':'Остановить все текущие загрузки и ожидающие задания вашего аккаунта?'))return;
   try {
@@ -979,8 +1238,8 @@ async function refreshDownloadMetrics() {
       metrics[id]={...m,rate,fileRate};
       samples[id]={started:m.started,bytes:m.bytes,time:now,file:m.file};
     }
-    downloadMetrics=metrics;downloadSamples=samples;
-  }catch{downloadMetrics={};downloadSamples={}}
+    downloadMetrics=metrics;downloadSamples=samples;downloadMetricsOK=true;
+  }catch{downloadMetrics={};downloadSamples={};downloadMetricsOK=false}
 }
 async function scanFeedDateRange() {
   if(batchScanBusy||batchBusy||!permissionValue('createArchives'))return;

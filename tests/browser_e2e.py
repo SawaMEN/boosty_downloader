@@ -778,6 +778,44 @@ class BrowserE2E(unittest.TestCase):
         ))
 
 
+    def test_download_workspace_filters_selection_and_details(self):
+        self.login()
+        page = self.page
+        fixture = [
+            {"id": "a" * 24, "title": "Alpha video", "author": "alpha", "state": "running",
+             "doneFiles": 2, "totalFiles": 4, "createdAt": "2026-11-15T10:00:00Z"},
+            {"id": "b" * 24, "title": "Beta archive", "author": "beta", "state": "done",
+             "doneFiles": 1, "totalFiles": 1, "createdAt": "2026-11-14T10:00:00Z"},
+        ]
+        page.route("**/api/jobs", lambda route: route.fulfill(json=fixture))
+        page.route("**/api/downloads/progress", lambda route: route.fulfill(json={}))
+        page.route("**/api/jobs/" + "b" * 24 + "/manifest",
+                   lambda route: route.fulfill(json={"assets": [{"filename": "video.mp4", "type": "ok_video", "size": 1024}]}))
+        page.locator('#navigation [data-page="downloads"]').click()
+        rows = page.locator("#downloadTableBody tr")
+        expect(rows).to_have_count(1)
+        page.locator("#downloadCenterFilter").select_option("all")
+        expect(rows).to_have_count(2)
+        first = rows.first
+        first.locator("input").check()
+        expect(page.locator("#downloadSelectedCount")).to_have_text("Выбрано: 1")
+        expect(page.locator("#downloadBulkStop")).to_be_enabled()
+        page.locator("#refreshDownloadCenter").click()
+        expect(first.locator("input")).to_be_checked()
+        page.locator("#downloadSearch").fill("Beta")
+        expect(rows).to_have_count(1)
+        rows.first.locator(".download-name").click()
+        expect(page.locator("#downloadDetailTitle")).to_have_text("Beta archive")
+        page.locator('[data-download-tab="files"]').click()
+        expect(page.locator("#downloadDetailContent")).to_contain_text("video.mp4")
+        page.locator("#downloadSearch").fill("")
+        page.locator("#downloadSelectPage").check()
+        expect(page.locator("#downloadSelectedCount")).to_have_text("Выбрано: 2")
+        page.locator("#downloadClearSelection").click()
+        expect(page.locator("#downloadSelectedCount")).to_have_text("Выбрано: 0")
+        page.set_viewport_size({"width": 390, "height": 844})
+        self.assertTrue(page.evaluate("document.documentElement.scrollWidth === innerWidth"))
+
     def test_personal_storage_meter_and_admin_quota(self):
         self.login()
         page = self.page

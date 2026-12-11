@@ -108,7 +108,44 @@
             </section>
             <div id="recentJobs" class="job-list inventory"><p class="empty-state">Загрузка списка…</p></div>
           </section>
-        <section id="page-downloads" class="page"><div class="page-heading"><h1>Центр загрузок</h1><button id="stopDownloadQueue" class="btn danger-outline" type="button" disabled>Остановить все загрузки</button></div><div class="card"><div class="panel-head"><h2>Задания</h2><button id="refreshDownloadCenter" class="btn subtle" type="button">Обновить</button></div><p id="downloadCenterStatus" class="muted small" role="status"></p><label>Статус<select id="downloadCenterFilter"><option value="active">Активные</option><option value="all">Все</option><option value="failed">Ошибки и остановленные</option><option value="done">Завершённые</option></select></label><div id="downloadCenterJobs" class="job-list inventory"></div><div class="boosty-login-actions"><button id="downloadCenterPrev" class="btn subtle" disabled>Назад</button><span id="downloadCenterPage" class="muted small"></span><button id="downloadCenterNext" class="btn subtle" disabled>Далее</button></div></div></section>
+        <section id="page-downloads" class="page">
+          <div class="page-heading"><h1>Центр загрузок</h1><button id="downloadAddPost" class="btn primary" type="button">Добавить публикацию</button></div>
+          <div class="card download-workspace">
+            <div class="download-toolbar">
+              <button id="downloadBulkRetry" class="btn subtle" type="button" disabled>Запустить / повторить</button>
+              <button id="downloadBulkStop" class="btn subtle" type="button" disabled>Остановить</button>
+              <button id="downloadBulkDelete" class="btn danger-outline" type="button" disabled>В корзину</button>
+              <button id="stopDownloadQueue" class="btn danger-outline" type="button">Остановить все загрузки</button>
+              <button id="refreshDownloadCenter" class="btn subtle" type="button">Обновить</button>
+              <details id="downloadViewOptions" class="download-view-options"><summary>Вид</summary>
+                <div class="download-view-content"><label class="check"><input id="downloadCompact" type="checkbox" checked> Компактный режим</label><div id="downloadColumns"></div><button id="downloadResetView" class="btn subtle" type="button">Сбросить вид</button></div>
+              </details>
+            </div>
+            <p id="downloadCenterStatus" class="muted small"></p>
+            <div class="download-filters">
+              <label>Поиск<input id="downloadSearch" type="search" placeholder="Название, автор, ссылка"></label>
+              <label>Статус<select id="downloadCenterFilter"><option value="active">Активные</option><option value="all">Все</option><option value="running">Загружаются</option><option value="queued">Ожидают</option><option value="stopped">Остановленные</option><option value="failed">Ошибки</option><option value="done">Завершённые</option><option value="partial">Частично готовые</option></select></label>
+              <label>Автор<select id="downloadAuthorFilter"><option value="">Все авторы</option></select></label>
+              <label>Сортировка<select id="downloadSort"><option value="new">Сначала новые</option><option value="old">Сначала старые</option><option value="name">Название А–Я</option><option value="speed">Скорость ↓</option><option value="progress">Прогресс ↓</option></select></label>
+            </div>
+            <div class="download-selection"><label class="check"><input id="downloadSelectPage" type="checkbox"> Выбрать страницу</label><span id="downloadSelectedCount" class="muted small">Выбрано: 0</span><button id="downloadClearSelection" class="text-button" type="button">Снять выделение</button></div>
+            <div class="download-table-scroll" id="downloadCenterJobs">
+              <table class="download-table" aria-label="Задания загрузки">
+                <thead><tr id="downloadTableHead"></tr></thead>
+                <tbody id="downloadTableBody"></tbody>
+              </table>
+              <p id="downloadEmpty" class="muted" hidden>Нет заданий по выбранным фильтрам.</p>
+            </div>
+            <div class="download-footer"><button id="downloadCenterPrev" class="btn subtle" type="button" disabled>Назад</button><span id="downloadCenterPage" class="muted small"></span><button id="downloadCenterNext" class="btn subtle" type="button" disabled>Далее</button><label>На странице <select id="downloadPageSize"><option>20</option><option>50</option><option>100</option></select></label></div>
+            <section id="downloadDetail" class="download-detail" aria-labelledby="downloadDetailTitle" hidden>
+              <div class="panel-head"><h2 id="downloadDetailTitle">Задание</h2><button id="downloadCloseDetail" class="btn subtle" type="button">Закрыть</button></div>
+              <div id="downloadDetailTabs" class="download-detail-tabs" aria-label="Информация о задании"><button class="btn subtle" data-download-tab="general" type="button">Общее</button><button class="btn subtle" data-download-tab="files" type="button">Файлы</button><button class="btn subtle" data-download-tab="history" type="button">История</button><button class="btn subtle" data-download-tab="error" type="button">Ошибка</button></div>
+              <div id="downloadDetailContent"></div>
+              <div id="downloadDetailActions" class="download-toolbar"></div>
+            </section>
+            <div class="download-statusbar"><span id="downloadTotalSpeed">Скорость: —</span><span id="downloadTotalTraffic">Передано активными: —</span><span id="downloadActiveCount">Активных: —</span><span id="downloadConnectionStatus" class="muted">Обновление данных…</span></div>
+          </div>
+        </section>
         <section id="page-browse" class="page"><div class="page-heading"><h1>Публикации Boosty</h1></div>
           <div class="card feed-panel"><div class="panel-head"><div><h2>Найти публикации автора</h2><p class="muted">Выберите автора Boosty или введите его имя</p></div><button class="btn subtle" id="pinFeedAuthor" hidden><span class="glyph star" aria-hidden="true"></span> Сохранить автора</button></div><form id="feedForm" class="search-inline"><div class="input-icon"><span class="glyph search" aria-hidden="true"></span><input id="feedAuthor" aria-label="Имя автора Boosty" placeholder="Имя автора" required></div><button class="btn primary" type="submit">Найти</button></form><div class="batch-toolbar"><label>С даты<input type="date" id="batchFrom"></label><label>По дату<input type="date" id="batchTo"></label><button id="batchSearch" class="btn subtle" type="button">Найти за период</button><button id="batchSelect" class="btn subtle" type="button">Выбрать доступные на загруженных страницах</button><button id="batchQueue" class="btn primary" type="button" disabled>Добавить выбранные</button><p id="batchStatus" class="muted small" role="status"></p></div><p id="feedStatus" class="muted small" role="status"></p><div id="feedResults" class="feed-grid"></div><button id="feedMore" class="btn subtle" hidden>Загрузить ещё</button></div>
           <section id="postViewer" class="card post-viewer" hidden><div class="post-top"><div><div class="eyebrow" id="postAuthor"></div><h2 id="postTitle"></h2><p class="muted" id="postMeta"></p></div><button class="btn subtle" id="openOriginal">Оригинал <span class="glyph external" aria-hidden="true"></span></button></div><div id="postBlocks" class="post-blocks"></div><div class="post-actions"><button id="startArchive" class="btn primary"><span class="glyph download" aria-hidden="true"></span> Сохранить копию</button><button id="exportPostText" class="btn subtle" type="button" hidden>TXT</button><button id="exportPostMarkdown" class="btn subtle" type="button" hidden>Markdown</button><button id="loadComments" class="btn subtle">Комментарии и ответы</button></div><div id="commentsArea" class="comments-area"></div></section>
