@@ -2,12 +2,71 @@ package server
 
 import (
 	"context"
+	"io"
 	"net/http"
+	"sync/atomic"
 	"time"
 )
 
 type downloadRun struct {
-	cancel context.CancelFunc
+	cancel  context.CancelFunc
+	owner   string
+	started time.Time
+	bytes   atomic.Int64
+	phase   atomic.Value
+}
+
+type downloadRunKey struct{}
+
+func setDownloadPhase(ctx context.Context, phase string) {
+	if run, ok := ctx.Value(downloadRunKey{}).(*downloadRun); ok {
+		run.phase.Store(phase)
+	}
+}
+
+type countedDownloadBody struct {
+	io.ReadCloser
+	counter *atomic.Int64
+}
+
+func (b countedDownloadBody) Read(p []byte) (int, error) {
+	n, err := b.ReadCloser.Read(p)
+	b.counter.Add(int64(n))
+	return n, err
+}
+
+func trackDownloadBytes(ctx context.Context, fetch mediaFetcher) mediaFetcher {
+	run, ok := ctx.Value(downloadRunKey{}).(*downloadRun)
+	if !ok {
+		return fetch
+	}
+	return func(ctx context.Context, raw, byteRange, etag string) (*http.Response, error) {
+		res, err := fetch(ctx, raw, byteRange, etag)
+		if err == nil && res != nil && res.Body != nil {
+			res.Body = countedDownloadBody{ReadCloser: res.Body, counter: &run.bytes}
+		}
+		return res, err
+	}
+}
+
+func (a *App) downloadProgress(w http.ResponseWriter, r *http.Request) {
+	owner := principal(r).ID
+	type progress struct {
+		Started time.Time `json:"started"`
+		Bytes   int64     `json:"bytes"`
+		Phase   string    `json:"phase"`
+	}
+	result := make(map[string]progress)
+	a.downloadMu.Lock()
+	for id, run := range a.downloadCancel {
+		if run.owner != owner {
+			continue
+		}
+		phase, _ := run.phase.Load().(string)
+		result[id] = progress{Started: run.started, Bytes: run.bytes.Load(), Phase: phase}
+	}
+	a.downloadMu.Unlock()
+	reply(w, 200, result)
 }
 
 // Stopping is scoped to the current owner. Reuse the retryable failed state

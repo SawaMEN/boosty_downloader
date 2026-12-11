@@ -36,11 +36,7 @@ func (a *App) exportAuthorMedia(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	jobs, err := a.store.catalogJobs(r.Context(), owner, "mine", a.catalogSQLReads)
-	if err != nil {
-		fail(w, 409, "медиатека недоступна")
-		return
-	}
+	jobs, _ := a.store.catalogJobs(r.Context(), owner, "mine", a.catalogSQLReads)
 	sort.Slice(jobs, func(i, j int) bool { return jobs[i].PostID < jobs[j].PostID })
 	entries := make([]authorExportEntry, 0)
 	digests := make(map[string]bool)

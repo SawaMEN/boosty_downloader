@@ -7,6 +7,9 @@ let feedRequest = 0;
 let sessionCheckPending = false;
 let activeSettings = 'automation';
 let downloadCenterPage = 0;
+let downloadSamples = {};
+let downloadMetrics = {};
+let batchScanBusy = false;
 let feedSelection = new Map();
 let batchBusy = false;
 let boostyConnectionBusy = false;
@@ -260,6 +263,10 @@ function buildJob(job, shared, compact) {
   name.append(text('div', shared ? `${job.author} · от ${job.ownerName}` : job.author, 'job-sub'));
   if (job.sharedForAll) name.append(text('div', 'Открыт всем участникам', 'job-sub public-archive'));
   if (job.error) name.append(text('div', job.error, 'job-sub error'));
+  if (!shared && state.page==='downloads' && downloadMetrics[job.id]) {
+    const m=downloadMetrics[job.id];
+    name.append(text('div', (m.phase||'Загрузка')+' · '+formatDownloadBytes(m.bytes)+' передано · '+formatDownloadBytes(m.rate)+'/с','job-sub'));
+  }
   identity.append(name);
 
   const fileCount = el('div', 'job-files');
@@ -342,6 +349,7 @@ function refreshJobs({poll = false} = {}) {
   const request = (async () => {
     try {
       const jobs = await api('/api/jobs');
+      if(state.page === 'downloads') await refreshDownloadMetrics();
       if (state.user?.id !== user.id) return;
       const changed = JSON.stringify(jobs) !== JSON.stringify(state.jobs);
       state.jobs = jobs;
@@ -428,10 +436,11 @@ async function openPost(url){if(!url)throw new Error('Укажите ссылк�
 function showComment(c){const d=el('details','comment-item');d.open=true;const s=el('summary');s.textContent=c.author||'Пользователь';d.append(s);if(c.createdAt){const dt=Number(c.createdAt)>1e12?Number(c.createdAt):Number(c.createdAt)*1000;d.append(text('small',new Date(dt).toLocaleString('ru-RU')))}if(c.text)d.append(text('p',c.text));if(c.replies?.length){const wrap=el('div','comment-nested');c.replies.forEach(ch=>wrap.append(showComment(ch)));d.append(wrap)}return d}
 async function loadComments(){const p=state.post;if(!p)return;const area=$('commentsArea');area.replaceChildren(text('p','Загружаем комментарии…','muted'));
  try{const r=await api('/api/comments?url='+urlParams(p.source));if(state.post!==p)return;area.replaceChildren();area.append(text('h3',`Комментарии — ${r.received} ${r.partial?'(частично)':''}`));if(r.partial)area.append(text('p',r.reason||'Boosty ограничил количество доступных ответов','muted'));if(!r.comments?.length)area.append(empty('Комментариев пока нет'));else r.comments.forEach(c=>area.append(showComment(c)))}catch(e){if(state.post===p)area.replaceChildren(text('p',e.message,'error'))}}
-async function loadFeed(reset = false) {
+async function loadFeed(reset = false, batchScan = false) {
+  if (batchScanBusy && !batchScan) return false;
   const author = reset ? $('feedAuthor').value.trim() : state.feedAuthor;
   const more = $('feedMore');
-  if (!author || (!reset && (!state.nextOffset || more.disabled))) return;
+  if (!author || (!reset && (!state.nextOffset || more.disabled))) return false;
 
   const request = ++feedRequest;
   const target = $('feedResults');
@@ -482,8 +491,10 @@ async function loadFeed(reset = false) {
       }
       wrap.append(item);target.append(wrap);
     }
+    return true;
   } catch (error) {
     if (request === feedRequest) status.textContent = error.message;
+    return false;
   } finally {
     if (request === feedRequest) more.disabled = false;
   }
@@ -729,6 +740,7 @@ function events(){
  });
  $('feedMore').onclick = () => loadFeed();
  $('batchSelect').onclick = selectFeedRange;
+ $('batchSearch').onclick = scanFeedDateRange;
  $('batchQueue').onclick = queueSelectedPosts;
  $('refreshDownloadCenter').onclick = () => refreshJobs();
  $('stopDownloadQueue').onclick = () => stopDownload('');
@@ -846,7 +858,7 @@ async function stopDownload(id) {
   } catch(error){toast(error.message,true)}
 }
 function updateBatchSelection() {
-  $('batchQueue').disabled=batchBusy||!feedSelection.size;
+  $('batchQueue').disabled=batchBusy||batchScanBusy||!feedSelection.size;
   $('batchStatus').textContent='Выбрано: '+feedSelection.size;
 }
 function selectFeedRange() {
@@ -862,7 +874,7 @@ function selectFeedRange() {
   updateBatchSelection();
 }
 async function queueSelectedPosts() {
-  if(batchBusy||!permissionValue('createArchives'))return;
+  if(batchBusy||batchScanBusy||!permissionValue('createArchives'))return;
   const urls=[...feedSelection.keys()];
   if(!urls.length)return;
   if(!confirm('Добавить '+urls.length+' публикаций с текущими настройками архивации?'))return;
@@ -897,4 +909,56 @@ function exportCurrentPost(markdown) {
   const objectURL=URL.createObjectURL(new Blob([lines.join('\n')],{type:'text/plain;charset=utf-8'}));
   const link=el('a');link.href=objectURL;link.download='publication.'+(markdown?'md':'txt');link.click();
   setTimeout(()=>URL.revokeObjectURL(objectURL),1000);
+}
+
+function formatDownloadBytes(n) {
+  n=Math.max(0,Number(n)||0);
+  if(n<1024)return Math.round(n)+' Б';
+  if(n<1048576)return (n/1024).toFixed(1)+' КиБ';
+  if(n<1073741824)return (n/1048576).toFixed(1)+' МиБ';
+  return (n/1073741824).toFixed(2)+' ГиБ';
+}
+async function refreshDownloadMetrics() {
+  try {
+    const report=await api('/api/downloads/progress',{signal:AbortSignal.timeout(5000)});
+    const now=Date.now(), metrics={}, samples={};
+    for(const [id,m] of Object.entries(report)){
+      const prev=downloadSamples[id];
+      const same=prev?.started===m.started;
+      const rate=same?Math.max(0,(m.bytes-prev.bytes)/Math.max(0.001,(now-prev.time)/1000)):0;
+      metrics[id]={...m,rate};
+      samples[id]={started:m.started,bytes:m.bytes,time:now};
+    }
+    downloadMetrics=metrics;downloadSamples=samples;
+  }catch{downloadMetrics={};downloadSamples={}}
+}
+async function scanFeedDateRange() {
+  if(batchScanBusy||batchBusy||!permissionValue('createArchives'))return;
+  const from=$('batchFrom').value,to=$('batchTo').value;
+  if(!$('feedAuthor').value.trim()||(!from&&!to)||(from&&to&&from>to)){
+    toast('Укажите автора и корректный период публикаций',true);return;
+  }
+  batchScanBusy=true;
+  const controls=['batchSearch','batchSelect','batchFrom','batchTo','feedAuthor'].map($);
+  controls.forEach(n=>n.disabled=true);updateBatchSelection();
+  const offsets=new Set();
+  let pages=0,complete=false;
+  try {
+    if(!await loadFeed(true,true))return;
+    pages++;
+    while(state.nextOffset&&pages<100&&state.page==='browse'){
+      if(offsets.has(state.nextOffset))break;
+      offsets.add(state.nextOffset);
+      $('batchStatus').textContent='Поиск публикаций: страниц '+pages;
+      await new Promise(resolve=>setTimeout(resolve,300));
+      if(!await loadFeed(false,true))break;
+      pages++;
+    }
+    complete=!state.nextOffset;
+    selectFeedRange();
+  }finally{
+    batchScanBusy=false;controls.forEach(n=>n.disabled=false);
+    updateBatchSelection();
+    $('batchStatus').textContent+=(complete?' · поиск завершён':' · поиск неполный')+' · страниц: '+pages;
+  }
 }

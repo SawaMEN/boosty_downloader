@@ -21,6 +21,7 @@ type ArchiveAsset struct {
 	Title        string `json:"title"`
 	Size         int64  `json:"size"`
 	SHA256       string `json:"sha256,omitempty"`
+	SourceQuality string `json:"sourceQuality,omitempty"`
 	SourceFile   string `json:"sourceFile,omitempty"`
 	SourceSHA256 string `json:"sourceSha256,omitempty"`
 }
@@ -352,7 +353,8 @@ func (a *App) runJob(id string) {
 	if a.downloadCancel == nil {
 		a.downloadCancel = make(map[string]*downloadRun)
 	}
-	run := &downloadRun{cancel: cancel}
+	run := &downloadRun{cancel: cancel, owner: job.OwnerID, started: time.Now().UTC()}
+	ctx = context.WithValue(ctx, downloadRunKey{}, run)
 	a.downloadCancel[id] = run
 	a.downloadMu.Unlock()
 	defer func() {
@@ -365,6 +367,7 @@ func (a *App) runJob(id string) {
 	}()
 	// Hold the write gate through durable completion metadata. A ZIP, HTML
 	// or Range reader must never observe a partially refreshed live archive.
+	run.phase.Store("Ожидание доступа к архиву")
 	unlock := a.archiveGates.write(job)
 	defer unlock()
 	// A permission can be revoked while a job is waiting in the queue.
@@ -425,6 +428,7 @@ func finishUnpublishedArchiveAttempt(job *Job, err error, stopping bool) {
 func (a *App) archive(ctx context.Context, j *Job) error {
 	// The archive worker holds its archive gate. The video worker never
 	// blocks on archive gates while holding an owner gate (tryRead/tryWrite).
+	setDownloadPhase(ctx, "Ожидание записи")
 	unlockOwner, err := a.mediaOwnerGates.acquire(ctx, j.OwnerID)
 	if err != nil {
 		return err
@@ -441,6 +445,7 @@ func (a *App) archive(ctx context.Context, j *Job) error {
 	if e != nil {
 		return e
 	}
+	setDownloadPhase(ctx, "Получение публикации")
 	p, e := c.Post(ctx, j.Author, j.PostID)
 	if e != nil {
 		return e
@@ -505,6 +510,7 @@ func (a *App) archive(ctx context.Context, j *Job) error {
 	}
 	var comments boosty.CommentResult
 	if j.IncludeComments {
+		setDownloadPhase(ctx, "Загрузка комментариев")
 		comments, e = c.Comments(ctx, j.Author, j.PostID, p.Count.Comments)
 		if e != nil {
 			if ctx.Err() != nil {
@@ -576,11 +582,23 @@ func (a *App) archive(ctx context.Context, j *Job) error {
 			continue
 		}
 		dest := filepath.Join(mediaFolder, name)
-		if previous, known := prior[name]; known && previous.Type == m.Type && m.Type != "ok_video" {
+		quality := ""
+		if m.Type == "ok_video" {
+			var source string
+			quality, source = chooseDownloadVideo(m, downloadQuality(ctx))
+			if source == "" {
+				man.Failures = append(man.Failures, "Видео: выбранное качество недоступно")
+				continue
+			}
+		}
+		setDownloadPhase(ctx, "Файл "+name)
+		if previous, known := prior[name]; known && previous.Type == m.Type &&
+			(m.Type != "ok_video" || previous.SourceQuality == quality || (previous.SourceQuality == "" && downloadQuality(ctx) == "best")) {
 			valid, err := verifyAsset(dest, previous)
 			if err == nil && valid && (m.Size <= 0 || m.Size == previous.Size) {
 				verified := previous
 				verified.Title = m.Title
+				verified.SourceQuality = quality
 				if verified.Title == "" {
 					verified.Title = m.Type
 				}
@@ -599,7 +617,7 @@ func (a *App) archive(ctx context.Context, j *Job) error {
 		if m.Type == "ok_video" {
 			expectedSize = 0 // Boosty may report a different resolution’s size.
 		}
-		size, digest, downloadErr := downloadMediaWithRecovery(ctx, c.MediaGet, func(ctx context.Context) (*boosty.Post, error) {
+		size, digest, downloadErr := downloadMediaWithRecovery(ctx, trackDownloadBytes(ctx, c.MediaGet), func(ctx context.Context) (*boosty.Post, error) {
 			return c.Post(ctx, j.Author, j.PostID)
 		}, p, m, dest, expectedSize)
 		if downloadErr != nil {
@@ -616,7 +634,7 @@ func (a *App) archive(ctx context.Context, j *Job) error {
 		if title == "" {
 			title = m.Type
 		}
-		man.Assets = append(man.Assets, ArchiveAsset{Filename: name, Type: m.Type, Title: title, Size: size, SHA256: digest})
+		man.Assets = append(man.Assets, ArchiveAsset{Filename: name, Type: m.Type, Title: title, Size: size, SHA256: digest, SourceQuality: quality})
 		if compressionPolicy.DeduplicateMedia {
 			if err := a.store.deduplicateAsset(dest, digest, size); err != nil {
 				// Deduplication is an optimization; a complete downloaded file remains valid.
@@ -639,6 +657,7 @@ func (a *App) archive(ctx context.Context, j *Job) error {
 	}
 	// A completed archive has its own immutable capture date, independent of
 	// the task's UpdatedAt (which changes on shares, retries and progress).
+	setDownloadPhase(ctx, "Сохранение архива")
 	man.CapturedAt = time.Now().UTC()
 	blocks := archiveContentBlocks(p, man.Assets)
 	recordUnsupportedPostBlocks(&man, blocks)
