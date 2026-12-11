@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"net/http"
+	"sync"
 	"sync/atomic"
 	"time"
 )
@@ -14,9 +15,53 @@ type downloadRun struct {
 	started time.Time
 	bytes   atomic.Int64
 	phase   atomic.Value
+	fileMu  sync.Mutex
+	file    currentDownload
 }
 
 type downloadRunKey struct{}
+
+type currentDownload struct {
+	Sequence uint64 `json:"sequence"`
+	Received int64  `json:"received"`
+	Total    int64  `json:"total"`
+}
+
+func resetCurrentDownload(ctx context.Context) {
+	if run, ok := ctx.Value(downloadRunKey{}).(*downloadRun); ok {
+		run.fileMu.Lock()
+		run.file = currentDownload{Sequence: run.file.Sequence + 1}
+		run.fileMu.Unlock()
+	}
+}
+
+// A direct response's length is trustworthy only after the downloader has
+// validated Content-Range, Content-Length and the resume validator.
+func beginDirectDownload(ctx context.Context, received, total int64) *downloadRun {
+	run, _ := ctx.Value(downloadRunKey{}).(*downloadRun)
+	if run != nil {
+		run.fileMu.Lock()
+		run.file = currentDownload{Sequence: run.file.Sequence + 1, Received: received, Total: max(0, total)}
+		run.fileMu.Unlock()
+	}
+	return run
+}
+
+type currentDownloadWriter struct {
+	out io.Writer
+	run *downloadRun
+}
+
+func (w currentDownloadWriter) Write(p []byte) (int, error) {
+	n, err := w.out.Write(p)
+	if w.run != nil {
+		w.run.fileMu.Lock()
+		w.run.file.Received += int64(n)
+		w.run.fileMu.Unlock()
+	}
+	return n, err
+}
+
 
 func setDownloadPhase(ctx context.Context, phase string) {
 	if run, ok := ctx.Value(downloadRunKey{}).(*downloadRun); ok {
@@ -52,9 +97,10 @@ func trackDownloadBytes(ctx context.Context, fetch mediaFetcher) mediaFetcher {
 func (a *App) downloadProgress(w http.ResponseWriter, r *http.Request) {
 	owner := principal(r).ID
 	type progress struct {
-		Started time.Time `json:"started"`
-		Bytes   int64     `json:"bytes"`
-		Phase   string    `json:"phase"`
+		Started time.Time       `json:"started"`
+		Bytes   int64           `json:"bytes"`
+		Phase   string          `json:"phase"`
+		File    currentDownload `json:"file"`
 	}
 	result := make(map[string]progress)
 	a.downloadMu.Lock()
@@ -63,7 +109,10 @@ func (a *App) downloadProgress(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		phase, _ := run.phase.Load().(string)
-		result[id] = progress{Started: run.started, Bytes: run.bytes.Load(), Phase: phase}
+		run.fileMu.Lock()
+		file := run.file
+		run.fileMu.Unlock()
+		result[id] = progress{Started: run.started, Bytes: run.bytes.Load(), Phase: phase, File: file}
 	}
 	a.downloadMu.Unlock()
 	reply(w, 200, result)

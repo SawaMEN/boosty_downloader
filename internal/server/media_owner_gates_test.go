@@ -103,3 +103,43 @@ func TestVideoRenditionBudgetRejectsLargerOutput(t *testing.T) {
 		t.Fatal("validation modified accounting")
 	}
 }
+
+func TestMediaOwnerSharedArchivesAndExclusiveQuota(t *testing.T) {
+	var gates mediaOwnerGates
+	ctx := context.Background()
+	first, err := gates.acquireShared(ctx, "alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer first()
+	secondCtx, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	second, err := gates.acquireShared(secondCtx, "alice")
+	if err != nil {
+		t.Fatal("same-owner parallel admission failed:", err)
+	}
+	defer second()
+	exclusiveCtx, stop := context.WithTimeout(ctx, 30*time.Millisecond)
+	defer stop()
+	if release, err := gates.acquire(exclusiveCtx, "alice"); !errors.Is(err, context.DeadlineExceeded) {
+		if release != nil {
+			release()
+		}
+		t.Fatalf("exclusive quota admission overlapped shared archives: %v", err)
+	}
+	first()
+	second()
+	exclusive, err := gates.acquire(secondCtx, "alice")
+	if err != nil {
+		t.Fatal("exclusive lease did not recover after cancellation:", err)
+	}
+	defer exclusive()
+	wait, stopWait := context.WithTimeout(ctx, 30*time.Millisecond)
+	defer stopWait()
+	if release, err := gates.acquireShared(wait, "alice"); !errors.Is(err, context.DeadlineExceeded) {
+		if release != nil {
+			release()
+		}
+		t.Fatalf("shared archive overlapped exclusive lease: %v", err)
+	}
+}

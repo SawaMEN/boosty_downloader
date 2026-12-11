@@ -289,7 +289,8 @@ func downloadFile(ctx context.Context, clientMedia mediaFetcher, raw, dest strin
 	if responseBytes >= 0 {
 		limit = min(limit, responseBytes)
 	}
-	n, copyErr := guardedCopy(ctx, f, io.LimitReader(res.Body, limit+1))
+	run := beginDirectDownload(ctx, existing, total)
+	n, copyErr := guardedCopy(ctx, currentDownloadWriter{out: f, run: run}, io.LimitReader(res.Body, limit+1))
 	syncErr := f.Sync()
 	closeErr := f.Close()
 	if n > limit {

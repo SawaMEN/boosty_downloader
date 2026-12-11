@@ -267,6 +267,19 @@ function buildJob(job, shared, compact) {
   if (!shared && state.page==='downloads' && downloadMetrics[job.id]) {
     const m=downloadMetrics[job.id];
     name.append(text('div', (m.phase||'Загрузка')+' · '+formatDownloadBytes(m.bytes)+' передано · '+formatDownloadBytes(m.rate)+'/с','job-sub'));
+    const f=m.file;
+    if(f?.total>0){
+      const received=Math.min(f.received,f.total);
+      const progress=el('progress','progress',{'aria-label':'Текущий файл'});
+      progress.max=f.total;progress.value=received;
+      const remaining=f.total-received;
+      const eta=m.fileRate>0&&remaining>0?' · примерно '+formatDownloadDuration(Math.ceil(remaining/m.fileRate)):'';
+      name.append(progress,text('div','Текущий файл: '+formatDownloadBytes(received)+' / '+formatDownloadBytes(f.total)+' · осталось '+formatDownloadBytes(remaining)+eta,'job-sub'));
+    }else if(f?.received>0){
+      name.append(text('div','Текущий файл: '+formatDownloadBytes(f.received)+' · общий размер неизвестен','job-sub'));
+    }
+    const elapsed=Math.max(0,Math.floor((Date.now()-Date.parse(m.started))/1000));
+    if(Number.isFinite(elapsed))name.append(text('div','Прошло: '+formatDownloadDuration(elapsed),'job-sub'));
   }
   identity.append(name);
 
@@ -919,6 +932,12 @@ function exportCurrentPost(markdown) {
   setTimeout(()=>URL.revokeObjectURL(objectURL),1000);
 }
 
+function formatDownloadDuration(seconds) {
+  seconds=Math.max(0,Math.floor(seconds));
+  if(seconds<60)return seconds+' с';
+  if(seconds<3600)return Math.floor(seconds/60)+' мин '+seconds%60+' с';
+  return Math.floor(seconds/3600)+' ч '+Math.floor(seconds%3600/60)+' мин';
+}
 function formatDownloadBytes(n) {
   n=Math.max(0,Number(n)||0);
   if(n<1024)return Math.round(n)+' Б';
@@ -938,8 +957,10 @@ async function refreshDownloadMetrics() {
       const prev=downloadSamples[id];
       const same=prev?.started===m.started;
       const rate=same?Math.max(0,(m.bytes-prev.bytes)/Math.max(0.001,(now-prev.time)/1000)):0;
-      metrics[id]={...m,rate};
-      samples[id]={started:m.started,bytes:m.bytes,time:now};
+      const fileSame=same&&m.file?.sequence===prev.file?.sequence;
+      const fileRate=fileSame?Math.max(0,(m.file.received-prev.file.received)/Math.max(0.001,(now-prev.time)/1000)):0;
+      metrics[id]={...m,rate,fileRate};
+      samples[id]={started:m.started,bytes:m.bytes,time:now,file:m.file};
     }
     downloadMetrics=metrics;downloadSamples=samples;
   }catch{downloadMetrics={};downloadSamples={}}

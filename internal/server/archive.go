@@ -429,12 +429,28 @@ func (a *App) archive(ctx context.Context, j *Job) error {
 	// The archive worker holds its archive gate. The video worker never
 	// blocks on archive gates while holding an owner gate (tryRead/tryWrite).
 	setDownloadPhase(ctx, "Ожидание записи")
-	unlockOwner, err := a.mediaOwnerGates.acquire(ctx, j.OwnerID)
+	policy := a.accounts.policy()
+	shared := policy.MaxUserGiB == 0
+	acquire := a.mediaOwnerGates.acquire
+	if shared {
+		acquire = a.mediaOwnerGates.acquireShared
+	}
+	unlockOwner, err := acquire(ctx, j.OwnerID)
 	if err != nil {
 		return err
 	}
+	// A quota may have been enabled while waiting. Never begin a quota
+	// snapshot under a shared lease. Existing jobs keep their policy snapshot.
+	policy = a.accounts.policy()
+	if shared && policy.MaxUserGiB > 0 {
+		unlockOwner()
+		unlockOwner, err = a.mediaOwnerGates.acquire(ctx, j.OwnerID)
+		if err != nil {
+			return err
+		}
+		policy = a.accounts.policy()
+	}
 	defer unlockOwner()
-	policy := a.accounts.policy()
 	ctx = withStorageBudget(ctx, a.store.root, j.OwnerID, policy.MinFreeGiB, policy.MaxUserGiB)
 	ctx = withSegmentWorkers(ctx, policy.SegmentWorkers)
 	ctx = withDownloadQuality(ctx, policy.DownloadQuality)
@@ -592,6 +608,7 @@ func (a *App) archive(ctx context.Context, j *Job) error {
 			}
 		}
 		setDownloadPhase(ctx, "Файл "+name)
+		resetCurrentDownload(ctx)
 		if previous, known := prior[name]; known && previous.Type == m.Type &&
 			(m.Type != "ok_video" || previous.SourceQuality == quality || (previous.SourceQuality == "" && downloadQuality(ctx) == "best")) {
 			valid, err := verifyAsset(dest, previous)
@@ -657,6 +674,7 @@ func (a *App) archive(ctx context.Context, j *Job) error {
 	}
 	// A completed archive has its own immutable capture date, independent of
 	// the task's UpdatedAt (which changes on shares, retries and progress).
+	resetCurrentDownload(ctx)
 	setDownloadPhase(ctx, "Сохранение архива")
 	man.CapturedAt = time.Now().UTC()
 	blocks := archiveContentBlocks(p, man.Assets)
