@@ -58,6 +58,7 @@ async function refreshLibraryCatalog(reset=false) {
     $('archiveSearchStatus').textContent='Найдено: '+page.total;
     catalogPageControls('archive',libraryCatalogPage,page.pages);
     $('deleteAuthorArchives').disabled=!author;
+    $('exportAuthorMedia').disabled=!author;
     $('deleteAuthorArchives').hidden=!author||!permissionValue('deleteArchives');
   }catch(e){if(serial===libraryQuerySerial){$('archiveSearchStatus').textContent='Ошибка поиска';toast(e.message,true)}}
 }

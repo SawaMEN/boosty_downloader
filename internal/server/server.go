@@ -93,7 +93,7 @@ type App struct {
 	clients            map[string]*boosty.Client
 	clientsMu          sync.Mutex
 	downloadMu         sync.Mutex
-	downloadCancel     map[string]context.CancelFunc
+	downloadCancel     map[string]*downloadRun
 	queue              chan string
 	importQueue        chan string
 	subscriptionSource func(context.Context, string) (boosty.SubscriptionList, error)
@@ -553,6 +553,7 @@ func (a *App) Handler() http.Handler {
 	private.HandleFunc("POST /api/jobs/{id}/stop", a.stopDownloads)
 	private.HandleFunc("POST /api/downloads/stop", a.stopDownloads)
 	private.HandleFunc("GET /api/jobs/{id}/zip", a.zipJob)
+	private.HandleFunc("GET /api/authors/{author}/media.zip", a.exportAuthorMedia)
 	private.HandleFunc("GET /api/jobs/{id}/manifest", a.jobManifest)
 	private.HandleFunc("GET /api/jobs/{id}/revisions", a.listJobRevisions)
 	private.HandleFunc("POST /api/jobs/{id}/revisions/{rev}/restore", a.require("createArchives", a.restoreJobRevision))

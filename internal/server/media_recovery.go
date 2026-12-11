@@ -72,6 +72,10 @@ func retryMediaSegment(ctx context.Context, fetch func() (int64, error)) (int64,
 // A new signed URL is accepted only for one unambiguous media ID in the
 // same still-accessible post. Do not match by position, title or filename.
 func renewedMediaURL(original, current *boosty.Post, media boosty.Media) (string, error) {
+	return renewedMediaURLForQuality(original, current, media, "")
+}
+
+func renewedMediaURLForQuality(original, current *boosty.Post, media boosty.Media, quality string) (string, error) {
 	if original == nil || current == nil || original.ID == "" || current.ID != original.ID ||
 		!current.HasAccess || media.ID == "" {
 		return "", errors.New("CDN: невозможно подтвердить доступ или идентичность медиа")
@@ -90,11 +94,15 @@ func renewedMediaURL(original, current *boosty.Post, media boosty.Media) (string
 	if match == nil || match.Size != media.Size || match.Title != media.Title {
 		return "", errors.New("CDN: медиа изменилось после обновления ссылки")
 	}
-	if media.Type == "ok_video" && mediaVideoQuality(*match) != mediaVideoQuality(media) {
+	if media.Type == "ok_video" && quality == "" && mediaVideoQuality(*match) != mediaVideoQuality(media) {
 		return "", errors.New("CDN: качество видеодорожки изменилось")
 	}
 	raw := boosty.MediaURL(current, *match)
-	if raw == "" || raw == boosty.MediaURL(original, media) {
+	old := boosty.MediaURL(original, media)
+	if media.Type == "ok_video" && quality != "" {
+		raw, old = exactVideoURL(*match, quality), exactVideoURL(media, quality)
+	}
+	if raw == "" || raw == old {
 		return "", errors.New("CDN: новая ссылка не получена")
 	}
 	return raw, nil
@@ -130,6 +138,10 @@ func downloadMediaWithRecovery(ctx context.Context, fetch mediaFetcher, refresh 
 		defer cleanup()
 	}
 	raw := boosty.MediaURL(post, media)
+	selectedQuality := ""
+	if media.Type == "ok_video" {
+		selectedQuality, raw = chooseDownloadVideo(media, downloadQuality(ctx))
+	}
 	refreshed := false
 	for attempt := 0; ; attempt++ {
 		if err := ctx.Err(); err != nil {
@@ -155,7 +167,7 @@ func downloadMediaWithRecovery(ctx context.Context, fetch mediaFetcher, refresh 
 			if refreshErr != nil {
 				return 0, "", errors.New("CDN: не удалось обновить данные поста")
 			}
-			next, refreshErr := renewedMediaURL(post, current, media)
+			next, refreshErr := renewedMediaURLForQuality(post, current, media, selectedQuality)
 			if refreshErr != nil {
 				return 0, "", refreshErr
 			}

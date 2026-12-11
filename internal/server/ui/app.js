@@ -737,6 +737,14 @@ function events(){
  $('downloadCenterNext').onclick = () => {downloadCenterPage++;renderDownloadCenter()};
  $('exportPostText').onclick = () => exportCurrentPost(false);
  $('exportPostMarkdown').onclick = () => exportCurrentPost(true);
+ $('exportAuthorMedia').onclick = () => {if($('archiveAuthorFilter').value)openDialog('authorMediaDialog')};
+ $('mergeClose').onclick = () => $('authorMediaDialog').close();
+ $('mergeDownload').onclick = () => {
+   const types=[['mergePhotos','image'],['mergeVideos','ok_video'],['mergeAudio','audio_file'],['mergeFiles','file']].filter(([id])=>$(id).checked).map(([,value])=>value);
+   const author=$('archiveAuthorFilter').value;
+   if(!author||!types.length){toast('Выберите автора и типы файлов',true);return}
+   const link=safeLink('ZIP','/api/authors/'+encodeURIComponent(author)+'/media.zip?types='+encodeURIComponent(types.join(',')),true);link.click();$('authorMediaDialog').close();
+ };
  $('loadComments').onclick=loadComments;
  $('startArchive').onclick=showArchiveDialog;
  $('closeArchive').onclick=()=>$('archiveDialog').close();

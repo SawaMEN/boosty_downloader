@@ -154,6 +154,7 @@ type AdminPolicy struct {
 	DeduplicateMedia  bool            `json:"deduplicateMedia"`
 	MinFreeGiB        int             `json:"minFreeGiB"`
 	MaxUserGiB        int             `json:"maxUserGiB"`
+	DownloadQuality   *string         `json:"downloadQuality"`
 	ArchiveWorkers    *int            `json:"archiveWorkers"`
 	SegmentWorkers    *int            `json:"segmentWorkers"`
 	RevisionLimit     int             `json:"revisionLimit"`
@@ -193,6 +194,10 @@ func (a *Accounts) policy() AdminPolicy {
 	if a.data.MaxUserGiB != nil {
 		maxUser = *a.data.MaxUserGiB
 	}
+	downloadQuality := "best"
+	if a.data.DownloadQuality != nil && validDownloadQuality(*a.data.DownloadQuality) {
+		downloadQuality = *a.data.DownloadQuality
+	}
 	archiveWorkers := 1
 	if a.data.ArchiveWorkers != nil && *a.data.ArchiveWorkers >= 1 && *a.data.ArchiveWorkers <= 4 {
 		archiveWorkers = *a.data.ArchiveWorkers
@@ -217,7 +222,7 @@ func (a *Accounts) policy() AdminPolicy {
 	if a.data.TrashPolicy != nil {
 		trash = *a.data.TrashPolicy
 	}
-	return AdminPolicy{ArchiveWorkers: &archiveWorkers, SegmentWorkers: &workers, Trash: trash, Updates: updates, MinFreeGiB: minFree, MaxUserGiB: maxUser, RevisionLimit: revisionLimit, RevisionMaxGiB: &revisionMaxGiB, Defaults: defaults, SyncIntervalHours: hours, MaxScanPosts: a.data.MaxScanPosts, MaxImportPosts: a.data.MaxImportPosts, RegistrationOpen: a.data.RegistrationOpen, CompressionLevel: level, DeduplicateMedia: dedup, Video: video}
+	return AdminPolicy{DownloadQuality: &downloadQuality, ArchiveWorkers: &archiveWorkers, SegmentWorkers: &workers, Trash: trash, Updates: updates, MinFreeGiB: minFree, MaxUserGiB: maxUser, RevisionLimit: revisionLimit, RevisionMaxGiB: &revisionMaxGiB, Defaults: defaults, SyncIntervalHours: hours, MaxScanPosts: a.data.MaxScanPosts, MaxImportPosts: a.data.MaxImportPosts, RegistrationOpen: a.data.RegistrationOpen, CompressionLevel: level, DeduplicateMedia: dedup, Video: video}
 }
 
 func validatePolicy(p AdminPolicy) error {
@@ -229,6 +234,9 @@ func validatePolicy(p AdminPolicy) error {
 	}
 	if err := validateVideoPolicy(p.Video); err != nil {
 		return err
+	}
+	if p.DownloadQuality != nil && !validDownloadQuality(*p.DownloadQuality) {
+		return errors.New("недопустимое качество скачиваемого видео")
 	}
 	if p.ArchiveWorkers != nil && (*p.ArchiveWorkers < 1 || *p.ArchiveWorkers > 4) {
 		return errors.New("одновременные архивы: от 1 до 4")
@@ -288,6 +296,10 @@ func (a *Accounts) changePolicy(p AdminPolicy) error {
 	a.data.DeduplicateMedia = &p.DeduplicateMedia
 	a.data.MinFreeGiB = &p.MinFreeGiB
 	a.data.MaxUserGiB = &p.MaxUserGiB
+	if p.DownloadQuality != nil {
+		value := *p.DownloadQuality
+		a.data.DownloadQuality = &value
+	}
 	if p.ArchiveWorkers != nil {
 		value := *p.ArchiveWorkers
 		a.data.ArchiveWorkers = &value

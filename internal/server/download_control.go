@@ -1,9 +1,14 @@
 package server
 
 import (
+	"context"
 	"net/http"
 	"time"
 )
+
+type downloadRun struct {
+	cancel context.CancelFunc
+}
 
 // Stopping is scoped to the current owner. Reuse the retryable failed state
 // rather than introducing a new persisted SQL/JSON state. A running archive
@@ -41,7 +46,7 @@ func (a *App) stopDownloads(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	for _, jobID := range running {
-		a.downloadCancel[jobID]()
+		a.downloadCancel[jobID].cancel()
 	}
 	reply(w, 200, map[string]int{"stopped": len(queued), "stopping": len(running)})
 }

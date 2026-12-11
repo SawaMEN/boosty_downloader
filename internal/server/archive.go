@@ -350,14 +350,17 @@ func (a *App) runJob(id string) {
 	}
 	ctx, cancel := context.WithTimeout(a.ctx, 3*time.Hour)
 	if a.downloadCancel == nil {
-		a.downloadCancel = make(map[string]context.CancelFunc)
+		a.downloadCancel = make(map[string]*downloadRun)
 	}
-	a.downloadCancel[id] = cancel
+	run := &downloadRun{cancel: cancel}
+	a.downloadCancel[id] = run
 	a.downloadMu.Unlock()
 	defer func() {
 		cancel()
 		a.downloadMu.Lock()
-		delete(a.downloadCancel, id)
+		if a.downloadCancel[id] == run {
+			delete(a.downloadCancel, id)
+		}
 		a.downloadMu.Unlock()
 	}()
 	// Hold the write gate through durable completion metadata. A ZIP, HTML
@@ -430,6 +433,7 @@ func (a *App) archive(ctx context.Context, j *Job) error {
 	policy := a.accounts.policy()
 	ctx = withStorageBudget(ctx, a.store.root, j.OwnerID, policy.MinFreeGiB, policy.MaxUserGiB)
 	ctx = withSegmentWorkers(ctx, policy.SegmentWorkers)
+	ctx = withDownloadQuality(ctx, policy.DownloadQuality)
 	if err := checkStorageBudget(ctx, 0); err != nil {
 		return err
 	}
@@ -572,7 +576,7 @@ func (a *App) archive(ctx context.Context, j *Job) error {
 			continue
 		}
 		dest := filepath.Join(mediaFolder, name)
-		if previous, known := prior[name]; known && previous.Type == m.Type {
+		if previous, known := prior[name]; known && previous.Type == m.Type && m.Type != "ok_video" {
 			valid, err := verifyAsset(dest, previous)
 			if err == nil && valid && (m.Size <= 0 || m.Size == previous.Size) {
 				verified := previous
