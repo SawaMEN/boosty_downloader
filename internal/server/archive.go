@@ -342,10 +342,24 @@ func writeJSON(p string, val any) error {
 	return writeAtomic(p, b)
 }
 func (a *App) runJob(id string) {
+	a.downloadMu.Lock()
 	job, ok := a.store.claimQueued(id)
 	if !ok {
+		a.downloadMu.Unlock()
 		return
 	}
+	ctx, cancel := context.WithTimeout(a.ctx, 3*time.Hour)
+	if a.downloadCancel == nil {
+		a.downloadCancel = make(map[string]context.CancelFunc)
+	}
+	a.downloadCancel[id] = cancel
+	a.downloadMu.Unlock()
+	defer func() {
+		cancel()
+		a.downloadMu.Lock()
+		delete(a.downloadCancel, id)
+		a.downloadMu.Unlock()
+	}()
 	// Hold the write gate through durable completion metadata. A ZIP, HTML
 	// or Range reader must never observe a partially refreshed live archive.
 	unlock := a.archiveGates.write(job)
@@ -368,8 +382,6 @@ func (a *App) runJob(id string) {
 		}
 	}
 	job.Error = ""
-	ctx, cancel := context.WithTimeout(a.ctx, 3*time.Hour)
-	defer cancel()
 	previousCapture := job.ArchiveUpdatedAt
 	err := a.archive(ctx, &job)
 	// The directory transaction has already persisted the final job and
@@ -379,6 +391,9 @@ func (a *App) runJob(id string) {
 		return
 	}
 	finishUnpublishedArchiveAttempt(&job, err, a.ctx.Err() != nil)
+	if a.ctx.Err() == nil && errors.Is(ctx.Err(), context.Canceled) {
+		job.Error = "загрузка остановлена пользователем"
+	}
 	if err := a.store.upsert(job); err == nil {
 		// File history and manifest changes have finished. SQL media shadow
 		// is non-authoritative and follows only after the durable JSON status.
@@ -657,6 +672,9 @@ func (a *App) archive(ctx context.Context, j *Job) error {
 	// archive after a failed final storage check.
 	if err := checkStorageBudget(ctx, 0); err != nil {
 		return fmt.Errorf("публикация архива прервана: %w", err)
+	}
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 	published, err := a.store.publishArchiveUpdate(*j, stage)
 	if err != nil {

@@ -92,6 +92,8 @@ type App struct {
 	accounts           *Accounts
 	clients            map[string]*boosty.Client
 	clientsMu          sync.Mutex
+	downloadMu         sync.Mutex
+	downloadCancel     map[string]context.CancelFunc
 	queue              chan string
 	importQueue        chan string
 	subscriptionSource func(context.Context, string) (boosty.SubscriptionList, error)
@@ -332,18 +334,41 @@ func (a *App) queueJob(id string) bool {
 	}
 }
 func (a *App) worker() {
+	var running sync.WaitGroup
+	defer running.Wait()
+	finished := make(chan struct{}, 4)
+	active := 0
+	ticker := time.NewTicker(250 * time.Millisecond)
+	defer ticker.Stop()
 	for {
+		limit := 1
+		if configured := a.accounts.policy().ArchiveWorkers; configured != nil {
+			limit = *configured
+		}
+		var queue <-chan string
+		if active < limit {
+			queue = a.queue
+		}
 		select {
 		case <-a.ctx.Done():
 			return
-		case id := <-a.queue:
-			a.runJob(id)
-			if a.accounts.policy().Video.Enabled && a.accounts.policy().Video.Automatic {
-				select {
-				case a.videoQueue <- VideoTask{JobID: id}:
-				default:
+		case <-finished:
+			active--
+		case <-ticker.C:
+		case id := <-queue:
+			active++
+			running.Add(1)
+			go func(id string) {
+				defer running.Done()
+				defer func() { finished <- struct{}{} }()
+				a.runJob(id)
+				if a.accounts.policy().Video.Enabled && a.accounts.policy().Video.Automatic {
+					select {
+					case a.videoQueue <- VideoTask{JobID: id}:
+					default:
+					}
 				}
-			}
+			}(id)
 		}
 	}
 }
@@ -525,6 +550,8 @@ func (a *App) Handler() http.Handler {
 	})
 	private.HandleFunc("POST /api/jobs", a.require("createArchives", a.newJob))
 	private.HandleFunc("POST /api/jobs/{id}/retry", a.require("createArchives", a.retryJob))
+	private.HandleFunc("POST /api/jobs/{id}/stop", a.stopDownloads)
+	private.HandleFunc("POST /api/downloads/stop", a.stopDownloads)
 	private.HandleFunc("GET /api/jobs/{id}/zip", a.zipJob)
 	private.HandleFunc("GET /api/jobs/{id}/manifest", a.jobManifest)
 	private.HandleFunc("GET /api/jobs/{id}/revisions", a.listJobRevisions)

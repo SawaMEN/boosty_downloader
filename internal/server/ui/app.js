@@ -6,6 +6,9 @@ let postRequest = 0;
 let feedRequest = 0;
 let sessionCheckPending = false;
 let activeSettings = 'automation';
+let downloadCenterPage = 0;
+let feedSelection = new Map();
+let batchBusy = false;
 let boostyConnectionBusy = false;
 let boostyConnectionRevision = 0;
 let boostyVerifiedOwner = '';
@@ -192,6 +195,7 @@ function nav(page, {focus = true} = {}) {
       title.scrollIntoView({block:'start'});
     }
   }
+  if (page === 'downloads') { renderDownloadCenter(); refreshJobs(); }
   if (page === 'library') { refreshLibraryCatalog(); loadAuthors(); refreshTrash(); }
   if (page === 'authors') { loadAuthors(); refreshImports(); }
   if (page === 'shared') refreshShared();
@@ -267,6 +271,7 @@ function buildJob(job, shared, compact) {
       progress.value = job.doneFiles;
     }
     fileCount.append(progress);
+    if (job.totalFiles > 0) fileCount.append(text('small', Math.floor(100 * job.doneFiles / job.totalFiles) + '% · осталось файлов: ' + Math.max(0, job.totalFiles-job.doneFiles)));
   }
   const updated = job.archiveUpdatedAt && !job.archiveUpdatedAt.startsWith('0001-01-01');
   const stamp = new Date(updated ? job.archiveUpdatedAt : job.createdAt);
@@ -275,6 +280,7 @@ function buildJob(job, shared, compact) {
   date.append(text('span', Number.isNaN(stamp.getTime()) ? 'Дата неизвестна' : stamp.toLocaleDateString('ru-RU'), 'small'));
   const actions = el('div', 'inventory-actions');
   const archived = ['done', 'partial'].includes(job.state);
+  if (!shared && ['queued','running'].includes(job.state)) actions.append(libraryAction('Остановить', () => stopDownload(job.id)));
   const path = encodeURIComponent(job.id);
   if (archived) {
     const link = safeLink('Открыть', `/library/${path}/index.html`);
@@ -339,6 +345,7 @@ function refreshJobs({poll = false} = {}) {
       if (state.user?.id !== user.id) return;
       const changed = JSON.stringify(jobs) !== JSON.stringify(state.jobs);
       state.jobs = jobs;
+      if (state.page === 'downloads') renderDownloadCenter();
       const recent = $('recentJobs');
       if (changed || !poll) {
         renderInventory(recent, jobs.slice(0, 8), 'Загрузок пока нет',
@@ -400,6 +407,7 @@ function renderMedia(p,m){const wrap=el('div','post-media');const title=text('st
 async function openPost(url){if(!url)throw new Error('Укажите ссылку на публикацию');if(!permissionValue('browsePosts'))return;
  const request=++postRequest;
  state.post=null;
+ $('exportPostText').hidden=true;$('exportPostMarkdown').hidden=true;
  nav('browse');const viewer=$('postViewer');viewer.hidden=false;$('postTitle').textContent='Загрузка публикации…';$('postAuthor').textContent='';$('postMeta').textContent='';$('postBlocks').replaceChildren();$('commentsArea').replaceChildren();$('loadComments').hidden=true;$('openOriginal').hidden=true;$('startArchive').hidden=true;
  viewer.scrollIntoView({block:'start'});
  let p;
@@ -413,6 +421,7 @@ async function openPost(url){if(!url)throw new Error('Укажите ссылк�
  if(request!==postRequest)return;
  state.post=p;$('openOriginal').hidden=false;$('loadComments').hidden=!p.hasAccess;$('startArchive').hidden=!p.hasAccess||!permissionValue('createArchives');$('postTitle').textContent=p.title||'Без названия';$('postAuthor').textContent=p.author;$('postMeta').textContent=`${p.hasAccess?'Доступно для просмотра':'Доступ ограничен подпиской'} · ${p.media.length} медиа · ${p.comments} комментариев`;$('openOriginal').onclick=()=>window.open(p.source,'_blank','noopener,noreferrer');
  if(!p.hasAccess){$('postBlocks').append(empty('Требуется доступ Boosty','Подключите аккаунт с подпиской на автора, чтобы прочитать закрытый пост.'));return}
+ $('exportPostText').hidden=false;$('exportPostMarkdown').hidden=false;
  for(const block of p.blocks||[]){if(['text','header','list','link'].includes(block.type)){if(block.text){const tag=block.type==='header'?'h2':block.type==='list'?'li':'p';const node=text(tag,block.text,'post-paragraph');if(tag==='li'){const list=el('ul');list.append(node);$('postBlocks').append(list)}else $('postBlocks').append(node)}}else if(block.type==='unsupported'){$('postBlocks').append(text('p','Неподдерживаемый блок Boosty: исходные данные доступны только в архиве, содержимое не отображено.','post-paragraph muted'))}else{const m=p.media.find(x=>x.index===block.index);if(m)$('postBlocks').append(renderMedia(p,m))}}
  if(!(p.blocks||[]).length)$('postBlocks').append(empty('Нет содержимого','Публикация может быть ограничена Boosty'));
 }
@@ -429,6 +438,8 @@ async function loadFeed(reset = false) {
   const status = $('feedStatus');
   if (reset) {
     target.replaceChildren();
+    feedSelection.clear();
+    updateBatchSelection();
     state.feedAuthor = '';
     state.nextOffset = '';
     $('pinFeedAuthor').hidden = true;
@@ -460,7 +471,16 @@ async function loadFeed(reset = false) {
       const date = new Date(post.publishTime * 1000).toLocaleDateString('ru-RU');
       item.append(text('span', `${date} · ${post.mediaCount} медиа · ${post.comments} комментариев`, 'meta'));
       item.onclick = () => openPost(post.url).catch(error => toast(error.message, true));
-      target.append(item);
+      const wrap = el('div','feed-selectable');
+      if(post.hasAccess && permissionValue('createArchives')) {
+        const check = el('input','',{type:'checkbox','aria-label':'Выбрать '+(post.title||'публикацию')});
+        check.dataset.batchUrl = post.url;
+        check.dataset.batchTime = String(post.publishTime);
+        check.checked = feedSelection.has(post.url);
+        check.onchange = () => {if(check.checked)feedSelection.set(post.url, true);else feedSelection.delete(post.url);updateBatchSelection()};
+        wrap.append(check);
+      }
+      wrap.append(item);target.append(wrap);
     }
   } catch (error) {
     if (request === feedRequest) status.textContent = error.message;
@@ -708,6 +728,15 @@ function events(){
    loadFeed(true);
  });
  $('feedMore').onclick = () => loadFeed();
+ $('batchSelect').onclick = selectFeedRange;
+ $('batchQueue').onclick = queueSelectedPosts;
+ $('refreshDownloadCenter').onclick = () => refreshJobs();
+ $('stopDownloadQueue').onclick = () => stopDownload('');
+ $('downloadCenterFilter').onchange = () => {downloadCenterPage=0;renderDownloadCenter()};
+ $('downloadCenterPrev').onclick = () => {downloadCenterPage--;renderDownloadCenter()};
+ $('downloadCenterNext').onclick = () => {downloadCenterPage++;renderDownloadCenter()};
+ $('exportPostText').onclick = () => exportCurrentPost(false);
+ $('exportPostMarkdown').onclick = () => exportCurrentPost(true);
  $('loadComments').onclick=loadComments;
  $('startArchive').onclick=showArchiveDialog;
  $('closeArchive').onclick=()=>$('archiveDialog').close();
@@ -740,7 +769,7 @@ function events(){
  subscriptionEvents();
  adminEvents();
  function updateVisibleJobs() {
-   if (state.user && document.visibilityState === 'visible' && ['home','library'].includes(state.page)) {
+   if (state.user && document.visibilityState === 'visible' && ['home','library','downloads'].includes(state.page)) {
      refreshJobs({poll:true});
    }
  }
@@ -783,3 +812,81 @@ $('retrySession').onclick = init;
 $('submitLogin').disabled = false;
 if ($('sessionScreen').hidden) showLogin();
 else init();
+
+function renderDownloadCenter() {
+  const jobs = state.jobs.filter(j=>!j.deletedAt);
+  const active = jobs.filter(j=>['queued','running'].includes(j.state));
+  const failed = jobs.filter(j=>j.state==='failed');
+  const done = jobs.filter(j=>['done','partial'].includes(j.state));
+  $('downloadCenterStatus').textContent = 'Всего: '+jobs.length+' · в работе: '+active.length+' · завершено: '+done.length+' · ошибки: '+failed.length;
+  $('stopDownloadQueue').disabled = active.length===0;
+  const filter=$('downloadCenterFilter').value;
+  const selected=filter==='all'?jobs:filter==='active'?active:filter==='failed'?failed:done;
+  const pages=Math.max(1,Math.ceil(selected.length/20));
+  downloadCenterPage=Math.max(0,Math.min(downloadCenterPage,pages-1));
+  renderInventory($('downloadCenterJobs'),selected.slice(downloadCenterPage*20,downloadCenterPage*20+20),'Нет заданий','Выберите публикации для загрузки.');
+  $('downloadCenterPage').textContent=(downloadCenterPage+1)+' / '+pages;
+  $('downloadCenterPrev').disabled=downloadCenterPage===0;
+  $('downloadCenterNext').disabled=downloadCenterPage>=pages-1;
+}
+async function stopDownload(id) {
+  if(!confirm(id?'Остановить эту загрузку?':'Остановить все текущие загрузки и ожидающие задания вашего аккаунта?'))return;
+  try {
+    const result=await api(id?'/api/jobs/'+encodeURIComponent(id)+'/stop':'/api/downloads/stop',{method:'POST'});
+    toast('Остановлено: '+result.stopped+' · останавливается: '+result.stopping);
+    refreshJobs();
+  } catch(error){toast(error.message,true)}
+}
+function updateBatchSelection() {
+  $('batchQueue').disabled=batchBusy||!feedSelection.size;
+  $('batchStatus').textContent='Выбрано: '+feedSelection.size;
+}
+function selectFeedRange() {
+  const from=$('batchFrom').value,to=$('batchTo').value;
+  if(from&&to&&from>to){toast('Начальная дата позже конечной',true);return}
+  for(const check of document.querySelectorAll('[data-batch-url]')){
+    const date=new Date(Number(check.dataset.batchTime)*1000);
+    const valid=Number.isFinite(date.getTime());
+    const day=valid?date.getFullYear()+'-'+String(date.getMonth()+1).padStart(2,'0')+'-'+String(date.getDate()).padStart(2,'0'):'';
+    check.checked=(!from&&!to)||(valid&&(!from||day>=from)&&(!to||day<=to));
+    if(check.checked)feedSelection.set(check.dataset.batchUrl,true);else feedSelection.delete(check.dataset.batchUrl);
+  }
+  updateBatchSelection();
+}
+async function queueSelectedPosts() {
+  if(batchBusy||!permissionValue('createArchives'))return;
+  const urls=[...feedSelection.keys()];
+  if(!urls.length)return;
+  if(!confirm('Добавить '+urls.length+' публикаций с текущими настройками архивации?'))return;
+  batchBusy=true;updateBatchSelection();
+  const options={includeComments:$('optionComments').checked,includeFiles:$('optionFiles').checked,includeVideos:$('optionVideo').checked,includeAudio:$('optionAudio').checked,autoSync:$('optionSync').checked};
+  let done=0;
+  try {
+    for(const url of urls) {
+      await api('/api/jobs',{method:'POST',body:{url,...options}});
+      feedSelection.delete(url);done++;
+      $('batchStatus').textContent='Обработано: '+done+' / '+urls.length;
+    }
+  } catch(error){toast('Добавлено/найдено: '+done+'. '+error.message,true)}
+  finally {
+    batchBusy=false;
+    for(const check of document.querySelectorAll('[data-batch-url]'))check.checked=feedSelection.has(check.dataset.batchUrl);
+    updateBatchSelection();refreshJobs();
+    if(done===urls.length) {toast('Публикации добавлены в очередь или уже сохранены');nav('downloads')}
+  }
+}
+function exportCurrentPost(markdown) {
+  const p=state.post;if(!p?.hasAccess)return;
+  const esc = value=>String(value||'').replace(/[\\`*_{}\[\]<>#]/g,'\\$&');
+  const lines=[markdown?'# '+esc(p.title):p.title||'Публикация',p.author||'',''];
+  for(const block of p.blocks||[]){
+    if(!['text','header','list','link'].includes(block.type)||!block.text)continue;
+    let value=markdown?esc(block.text):block.text;
+    if(markdown&&block.type==='header')value='## '+value;
+    if(markdown&&block.type==='list')value='- '+value;
+    lines.push(value,'');
+  }
+  const objectURL=URL.createObjectURL(new Blob([lines.join('\n')],{type:'text/plain;charset=utf-8'}));
+  const link=el('a');link.href=objectURL;link.download='publication.'+(markdown?'md':'txt');link.click();
+  setTimeout(()=>URL.revokeObjectURL(objectURL),1000);
+}

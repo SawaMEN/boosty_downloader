@@ -154,6 +154,7 @@ type AdminPolicy struct {
 	DeduplicateMedia  bool            `json:"deduplicateMedia"`
 	MinFreeGiB        int             `json:"minFreeGiB"`
 	MaxUserGiB        int             `json:"maxUserGiB"`
+	ArchiveWorkers    *int            `json:"archiveWorkers"`
 	SegmentWorkers    *int            `json:"segmentWorkers"`
 	RevisionLimit     int             `json:"revisionLimit"`
 	RevisionMaxGiB    *int            `json:"revisionMaxGiB"`
@@ -192,6 +193,10 @@ func (a *Accounts) policy() AdminPolicy {
 	if a.data.MaxUserGiB != nil {
 		maxUser = *a.data.MaxUserGiB
 	}
+	archiveWorkers := 1
+	if a.data.ArchiveWorkers != nil && *a.data.ArchiveWorkers >= 1 && *a.data.ArchiveWorkers <= 4 {
+		archiveWorkers = *a.data.ArchiveWorkers
+	}
 	workers := 0
 	if a.data.SegmentWorkers != nil {
 		workers = *a.data.SegmentWorkers
@@ -212,7 +217,7 @@ func (a *Accounts) policy() AdminPolicy {
 	if a.data.TrashPolicy != nil {
 		trash = *a.data.TrashPolicy
 	}
-	return AdminPolicy{SegmentWorkers: &workers, Trash: trash, Updates: updates, MinFreeGiB: minFree, MaxUserGiB: maxUser, RevisionLimit: revisionLimit, RevisionMaxGiB: &revisionMaxGiB, Defaults: defaults, SyncIntervalHours: hours, MaxScanPosts: a.data.MaxScanPosts, MaxImportPosts: a.data.MaxImportPosts, RegistrationOpen: a.data.RegistrationOpen, CompressionLevel: level, DeduplicateMedia: dedup, Video: video}
+	return AdminPolicy{ArchiveWorkers: &archiveWorkers, SegmentWorkers: &workers, Trash: trash, Updates: updates, MinFreeGiB: minFree, MaxUserGiB: maxUser, RevisionLimit: revisionLimit, RevisionMaxGiB: &revisionMaxGiB, Defaults: defaults, SyncIntervalHours: hours, MaxScanPosts: a.data.MaxScanPosts, MaxImportPosts: a.data.MaxImportPosts, RegistrationOpen: a.data.RegistrationOpen, CompressionLevel: level, DeduplicateMedia: dedup, Video: video}
 }
 
 func validatePolicy(p AdminPolicy) error {
@@ -224,6 +229,9 @@ func validatePolicy(p AdminPolicy) error {
 	}
 	if err := validateVideoPolicy(p.Video); err != nil {
 		return err
+	}
+	if p.ArchiveWorkers != nil && (*p.ArchiveWorkers < 1 || *p.ArchiveWorkers > 4) {
+		return errors.New("одновременные архивы: от 1 до 4")
 	}
 	if p.SegmentWorkers != nil && !validSegmentWorkers(*p.SegmentWorkers) {
 		return errors.New("потоки сегментов: 0, 1, 2 или 3")
@@ -280,6 +288,10 @@ func (a *Accounts) changePolicy(p AdminPolicy) error {
 	a.data.DeduplicateMedia = &p.DeduplicateMedia
 	a.data.MinFreeGiB = &p.MinFreeGiB
 	a.data.MaxUserGiB = &p.MaxUserGiB
+	if p.ArchiveWorkers != nil {
+		value := *p.ArchiveWorkers
+		a.data.ArchiveWorkers = &value
+	}
 	if p.SegmentWorkers != nil {
 		value := *p.SegmentWorkers
 		a.data.SegmentWorkers = &value
