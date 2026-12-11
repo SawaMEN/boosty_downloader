@@ -1005,3 +1005,9 @@ body:has(#loginScreen:not([hidden])) .night-sky > .moon { display: none; }
 #shareParticipants, #revisionsList { min-width: 0; }
 #shareParticipants .participant-row > *, #revisionsList .participant-row > * { min-width: 0; overflow-wrap: anywhere; }
 #shareParticipants .tiny-btn, #revisionsList .tiny-btn { white-space: normal; }
+
+/* Local application account settings, not the linked Boosty account. */
+.profile-card { max-width: 680px; }
+.topbar .header-profile { background: transparent; }
+.topbar .header-profile:hover:enabled { background: var(--panel-2); }
+.profile-card .form-grid label small { display: block; margin-top: 4px; }

@@ -40,7 +40,7 @@ async function api(path,opts={}){
   }
   if(options.method && !['GET','HEAD'].includes(options.method))options.headers['X-BD-Request']='1';
   let resp;
-  try{resp=await fetch(path,options)}catch{throw new Error('Не удалось связаться с сервером. Проверьте HTTPS и соединение.')}
+  try{resp=await fetch(path,options)}catch{throw new Error('Не удалось связаться с сервером. Проверьте адрес панели и соединение.')}
   let result;try{result=await resp.json()}catch{throw new Error(`Сервер вернул не JSON (HTTP ${resp.status}). Проверьте адрес панели или прокси.`)}
   if(!resp.ok){const error=new Error(result?.error||`HTTP ${resp.status}`);error.status=resp.status;throw error;}
   return result;
@@ -110,7 +110,7 @@ async function init() {
 }
 async function onLogin(event){event.preventDefault();$('authError').textContent='';$('submitLogin').disabled=true;
  try{const method=state.authMode==='register'?'register':'login';await api(`/api/account/${method}`,{method:'POST',body:{username:$('loginUser').value.trim(),password:$('loginPass').value}});
-  try{state.user=await api('/api/account', {signal: AbortSignal.timeout(12000)})}catch(e){if(e.status===401)throw new Error('Пароль принят, но браузер не сохранил сессию. Разрешите cookies для HTTPS-адреса панели и повторите вход.');throw e}
+  try{state.user=await api('/api/account', {signal: AbortSignal.timeout(12000)})}catch(e){if(e.status===401)throw new Error('Пароль принят, но браузер не сохранил сессию. Разрешите cookies для адреса панели и повторите вход.');throw e}
   $('loginPass').value='';setPasswordVisibility(false);await appReady;enterApp({focus: true})}
  catch(e){$('authError').textContent=e.message}finally{$('submitLogin').disabled=false}}
 function enterApp({focus = false, page = 'home'} = {}) {
@@ -173,6 +173,7 @@ function nav(page, {focus = true} = {}) {
   if (page === 'authors') { loadAuthors(); refreshImports(); }
   if (page === 'shared') refreshShared();
   if (page === 'boosty') refreshBoosty();
+  if (page === 'profile' && previous !== page) resetProfileForm();
   if (page === 'settings' && state.user?.admin && !currentPolicy) loadAdminPanel();
   return true;
 }
@@ -446,7 +447,47 @@ async function connectBoosty(method) {
   }
 }
 
+function resetProfileForm() {
+  $('profileForm').reset();
+  $('profileUsername').value = state.user.username;
+  $('profileRole').textContent = state.user.admin ? 'Администратор' : 'Участник';
+  $('profileError').textContent = '';
+  $('profileStatus').textContent = '';
+}
+async function saveProfile(event) {
+  event.preventDefault();
+  const error = $('profileError'), status = $('profileStatus'), button = $('profileSave');
+  error.textContent = ''; status.textContent = '';
+  const username = $('profileUsername').value.trim();
+  const currentPassword = $('profileCurrentPassword').value;
+  const newPassword = $('profileNewPassword').value;
+  if (newPassword !== $('profileConfirmPassword').value) {
+    error.textContent = 'Новые пароли не совпадают.'; return;
+  }
+  if (username === state.user.username && !newPassword) {
+    error.textContent = 'Измените логин или введите новый пароль.'; return;
+  }
+  button.disabled = true;
+  try {
+    const updated = await api('/api/account/profile', {method:'PUT',body:{username,currentPassword,newPassword}});
+    state.user = {...state.user, ...updated};
+    $('userName').textContent = state.user.username;
+    $('userInitial').textContent = state.user.username.slice(0,1).toUpperCase();
+    resetProfileForm();
+    status.textContent = 'Изменения сохранены. Остальные сеансы завершены.';
+    toast('Профиль обновлён');
+  } catch (e) {
+    error.textContent = e.status === 401 ? 'Сеанс завершён. Войдите снова.' : e.message;
+  } finally {
+    $('profileCurrentPassword').value = '';
+    $('profileNewPassword').value = '';
+    $('profileConfirmPassword').value = '';
+    button.disabled = false;
+  }
+}
+
 function events(){
+ $('profileForm').addEventListener('submit', saveProfile);
  $('logout').onclick=async()=>{
    try { await api('/api/account/logout', {method:'POST'}); }
    catch (error) { toast(error.message, true); return; }

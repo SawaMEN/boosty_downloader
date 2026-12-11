@@ -417,6 +417,7 @@ func (a *App) Handler() http.Handler {
 		u := principal(r)
 		reply(w, 200, map[string]any{"id": u.ID, "username": u.Username, "admin": u.Admin, "permissions": a.accounts.effective(u.ID)})
 	})
+	private.HandleFunc("PUT /api/account/profile", a.updateProfile)
 	private.HandleFunc("POST /api/account/logout", func(w http.ResponseWriter, r *http.Request) {
 		err := a.accounts.logout(sessionToken(r))
 		setSessionCookie(w, "", -1, !a.cfg.AllowHTTP || r.TLS != nil)

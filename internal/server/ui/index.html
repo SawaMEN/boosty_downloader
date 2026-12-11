@@ -58,6 +58,7 @@
           <div class="account-line">
             <div id="userInitial" class="avatar" aria-hidden="true"></div>
             <div class="account-name"><b id="userName"></b><small id="userRole"></small></div>
+            <button class="icon-btn header-profile" data-go="profile" type="button" aria-label="Мой профиль" title="Мой профиль"><span class="glyph person" aria-hidden="true"></span></button>
             <button class="icon-btn header-logout" id="logout" type="button" aria-label="Выйти" title="Выйти"><span class="glyph logout" aria-hidden="true"></span></button>
           </div>
         </div>
@@ -78,6 +79,7 @@
             <button class="nav-item" data-page="authors"><span class="glyph person" aria-hidden="true"></span> Авторы</button>
             <button class="nav-item" data-page="shared"><span class="glyph share" aria-hidden="true"></span> Общий доступ</button>
             <button class="nav-item nav-divider" data-page="boosty"><span class="glyph link" aria-hidden="true"></span> Аккаунт Boosty</button>
+            <button class="nav-item" data-page="profile"><span class="glyph person" aria-hidden="true"></span> Мой профиль</button>
             <button class="nav-item" data-page="settings"><span class="glyph sliders" aria-hidden="true"></span> Настройки</button>
           </nav>
         </aside>
@@ -112,6 +114,22 @@
         <section id="page-boosty" class="page"><div class="page-heading"><h1>Аккаунт Boosty</h1><button id="pickSubscriptionsFromBoosty" class="btn subtle">Создать архивы подписок</button></div>
           <div class="card connection-card"><div class="connection-top"><div class="connection-mark"><span class="glyph link" aria-hidden="true"></span></div><div><h2 id="connectionText">Подключение к Boosty</h2><p class="muted" id="connectionDetail">Токены хранятся отдельно для каждого пользователя и шифруются.</p></div><button class="btn primary" type="button" id="openBoostyEntry">Подключить</button><button id="disconnectBoosty" class="btn danger-outline" hidden>Отключить</button></div></div>
 
+        </section>
+        <section id="page-profile" class="page">
+          <div class="page-heading"><div><h1>Мой профиль</h1><p class="muted">Управление учётной записью Boosty Downloader, не аккаунтом Boosty.</p></div></div>
+          <div class="card settings-card profile-card">
+            <div class="panel-head"><div><h2>Личные данные и безопасность</h2><p id="profileRole" class="muted small"></p></div></div>
+            <form id="profileForm" class="form-grid">
+              <label>Логин<input id="profileUsername" name="username" autocomplete="username" required minlength="3" maxlength="32" pattern="[A-Za-z0-9_.\-]{3,32}" spellcheck="false"><small class="muted">3–32 латинских символа, цифры, точка, дефис или подчёркивание.</small></label>
+              <label>Текущий пароль<input id="profileCurrentPassword" name="current-password" type="password" autocomplete="current-password" required minlength="12" maxlength="1024"></label>
+              <label>Новый пароль<input id="profileNewPassword" name="new-password" type="password" autocomplete="new-password" minlength="12" maxlength="1024"><small class="muted">От 12 байт. Оставьте пустым, если меняете только логин.</small></label>
+              <label>Повторите новый пароль<input id="profileConfirmPassword" type="password" autocomplete="new-password" maxlength="1024"></label>
+              <p class="muted small">После сохранения другие сеансы будут завершены. Архивы, права доступа и подключение Boosty сохранятся.</p>
+              <button id="profileSave" class="btn primary" type="submit">Сохранить изменения</button>
+              <p id="profileError" class="error" role="alert"></p>
+              <p id="profileStatus" class="muted small" role="status"></p>
+            </form>
+          </div>
         </section>
         <section id="page-settings" class="page"><div class="page-heading"><h1>Настройки</h1></div>
           <details class="card settings-card" id="archivePreferences"><summary>Архивация по умолчанию</summary><p class="muted">Вы сможете изменить эти параметры перед каждой загрузкой.</p><div class="check-grid"><label class="check"><input id="optionComments" type="checkbox" checked><span><strong>Комментарии и ответы</strong><small>Сохранить всю доступную историю обсуждений</small></span></label><label class="check"><input id="optionFiles" type="checkbox" checked><span><strong>Прикреплённые файлы</strong><small>Документы, архивы и другие вложения</small></span></label><label class="check"><input id="optionVideo" type="checkbox" checked><span><strong>Видео</strong><small>Скачать доступные видеофайлы</small></span></label><label class="check"><input id="optionAudio" type="checkbox" checked><span><strong>Аудио</strong><small>Сохранить аудиозаписи</small></span></label><label class="check"><input id="optionSync" type="checkbox"><span><strong>Автосинхронизация</strong><small>Обновлять копии и находить новые посты по расписанию сервера</small></span></label></div></details>
