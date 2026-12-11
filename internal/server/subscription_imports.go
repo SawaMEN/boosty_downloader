@@ -334,7 +334,7 @@ func (s *Storage) setImportSchedule(owner, id string, enabled bool) error {
 	if v == nil || v.OwnerID != owner {
 		return errors.New("импорт не найден")
 	}
-	if v.State != "done" && v.State != "failed" {
+	if v.State != "done" && v.State != "failed" && v.State != "canceled" {
 		return errors.New("изменить расписание можно после завершения поиска")
 	}
 	next := *v

@@ -145,8 +145,9 @@ async function refreshImports(){
   const request = ++importRequest;
   const target = $('authorImports');
   try {
-    const items = await api('/api/imports');
+    const [items,settings] = await Promise.all([api('/api/imports'),api('/api/settings')]);
     if (state.page !== 'authors' || request !== importRequest) return;
+    $('syncSummary').textContent=settings.syncIntervalHours>0?'Проверка по расписанию каждые '+settings.syncIntervalHours+' ч · авторов с автосинхронизацией: '+items.filter(i=>i.autoSync).length:'Автоматический планировщик отключён администратором';
     target.replaceChildren();
     if(!items.length){target.append(empty('Импортов пока нет','Подключите Boosty и выберите авторов для создания копий.'));return;}
     for(const item of items.slice(0,50)){
@@ -163,7 +164,10 @@ async function refreshImports(){
       if(item.error)info.append(text('div',item.error,'error'));
       card.append(info);
       const b=text('button','Открыть автора','tiny-btn');b.onclick=()=>chooseAuthor(item.author);card.append(b);
-      if(['done','failed'].includes(item.state)&&(permissionValue('autoArchive')||item.autoSync)){
+      if(!['queued','running'].includes(item.state)&&permissionValue('createArchives')){
+        const sync=text('button','Синхронизировать сейчас','tiny-btn');sync.onclick=()=>synchronizeArchives(item.author);card.append(sync);
+      }
+      if(['done','failed','canceled'].includes(item.state)&&(permissionValue('autoArchive')||item.autoSync)){
         const toggle=text('button',item.autoSync?'Выключить автопроверку':'Включить автопроверку','tiny-btn secondary');
         toggle.onclick=async()=>{
           toggle.disabled=true;
@@ -205,4 +209,22 @@ function subscriptionEvents(){
   };
   $('subscriptionSubmit').onclick = submitSubscriptionImport;
   $('refreshImports').onclick = refreshImports;
+}
+
+async function synchronizeArchives(author) {
+  if(!permissionValue('createArchives'))return;
+  if(!confirm(author?'Проверить новые посты автора '+author+' и обновить его сохранённые публикации?':'Проверить новых посты импортированных авторов и обновить сохранённые публикации?'))return;
+  try {
+    const result=await api('/api/sync',{method:'POST',body:{author}});
+    toast('Посты в очереди: '+result.posts+' · поиск авторов: '+result.authors+(result.limited?' · лимит очереди, повторите после завершения':''));
+    refreshImports();refreshJobs();
+  }catch(e){toast(e.message,true)}
+}
+async function changeSyncSchedule(author,enabled) {
+  if(!confirm((enabled?'Включить':'Отключить')+' автосинхронизацию '+(author||'всех сохранённых публикаций и импортированных авторов')+'?'))return;
+  try {
+    const r=await api('/api/sync/schedule',{method:'PUT',body:{author,enabled}});
+    toast('Настройки обновлены: '+r.posts+' постов, '+r.authors+' авторов');
+    refreshImports();refreshJobs();
+  }catch(e){toast(e.message,true)}
 }

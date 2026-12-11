@@ -317,9 +317,9 @@ func (s *Storage) removeOwned(owner, id, author string) (int, error) {
 	if err := s.sqlitePrimaryGuardMutationLocked(); err != nil {
 		return 0, err
 	}
-	if author != "" {
+	if id == "" {
 		for _, v := range s.imports {
-			if v.OwnerID == owner && v.Author == author && (v.State == "queued" || v.State == "running") {
+			if v.OwnerID == owner && (author == "" || strings.EqualFold(v.Author, author)) && (v.State == "queued" || v.State == "running") {
 				return 0, errors.New("сначала остановите импорт автора")
 			}
 		}
@@ -351,7 +351,17 @@ func (s *Storage) removeOwned(owner, id, author string) (int, error) {
 		item.UpdatedAt = now
 		next = append(next, item)
 	}
-	if err := s.replaceStorageBatchLocked(next, nil); err != nil {
+	var imports []AuthorImport
+	if id == "" {
+		for _, v := range s.imports {
+			if v.OwnerID == owner && (author == "" || strings.EqualFold(v.Author, author)) && v.AutoSync {
+				item := cloneStorageImport(*v)
+				item.AutoSync = false
+				imports = append(imports, item)
+			}
+		}
+	}
+	if err := s.replaceStorageBatchLocked(next, imports); err != nil {
 		return 0, err
 	}
 	return len(selected), nil

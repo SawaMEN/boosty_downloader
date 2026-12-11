@@ -763,6 +763,12 @@ function events(){
  $('batchQueue').onclick = queueSelectedPosts;
  $('refreshDownloadCenter').onclick = () => refreshJobs();
  $('stopDownloadQueue').onclick = () => stopDownload('');
+ $('stopHomeDownloads').onclick = () => stopDownload('');
+ $('stopLibraryDownloads').onclick = () => stopDownload('');
+ $('syncLibrary').onclick = () => synchronizeArchives($('archiveAuthorFilter').value);
+ $('syncAllAuthors').onclick = () => synchronizeArchives('');
+ $('enableAllSync').onclick = () => changeSyncSchedule('',true);
+ $('disableAllSync').onclick = () => changeSyncSchedule('',false);
  $('downloadCenterFilter').onchange = () => {downloadCenterPage=0;renderDownloadCenter()};
  $('downloadCenterPrev').onclick = () => {downloadCenterPage--;renderDownloadCenter()};
  $('downloadCenterNext').onclick = () => {downloadCenterPage++;renderDownloadCenter()};
@@ -860,7 +866,7 @@ function renderDownloadCenter() {
   const done = jobs.filter(j=>['done','partial'].includes(j.state));
   $('downloadCenterStatus').textContent = 'Всего: '+jobs.length+' · в работе: '+active.length+' · завершено: '+done.length+' · ошибки: '+failed.length;
   $('downloadCenterStatus').textContent += ' · поиск авторов: '+activeDownloadImports;
-  $('stopDownloadQueue').disabled = active.length===0 && activeDownloadImports===0;
+  $('stopDownloadQueue').disabled = false;
   const filter=$('downloadCenterFilter').value;
   const selected=filter==='all'?jobs:filter==='active'?active:filter==='failed'?failed:done;
   const pages=Math.max(1,Math.ceil(selected.length/20));

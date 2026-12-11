@@ -353,6 +353,7 @@ function libraryEvents() {
   $('archivePrev').addEventListener('click',()=>{if(libraryCatalogPage>1){libraryCatalogPage--;refreshLibraryCatalog()}});
   $('archiveNext').addEventListener('click',()=>{if(libraryCatalogPage<libraryCatalogPages){libraryCatalogPage++;refreshLibraryCatalog()}});
   $('deleteAuthorArchives').addEventListener('click',deleteAuthorArchives);
+  $('deleteAllArchives').addEventListener('click',deleteAllArchives);
   $('refreshTrash').addEventListener('click',refreshTrash);
   $('revisionsDialog').addEventListener('close',()=>{if(!$('revisionsDialog').open)activeRevisionJobID=''});
   $('closeRevisions').addEventListener('click',()=>$('revisionsDialog').close());
@@ -398,4 +399,14 @@ function libraryEvents() {
     shareControls();
   });
   $('closeShare').addEventListener('click',()=>$('shareDialog').close());
+}
+
+async function deleteAllArchives() {
+  const typed=prompt('Переместить ВСЕ ваши публикации в корзину и отключить автосинхронизацию? Общий доступ будет отозван. Введите УДАЛИТЬ для подтверждения. Сначала остановите активные загрузки.');
+  if(typed!=='УДАЛИТЬ')return;
+  try{
+    const r=await api('/api/jobs',{method:'DELETE',body:{confirm:typed}});
+    toast('Перемещено в корзину: '+r.trashed);
+    await refreshJobs();await loadAuthors();await refreshTrash();
+  }catch(e){toast(e.message,true)}
 }

@@ -35,6 +35,8 @@ func TestStorageMetadataDirectAccessInventory(t *testing.T) {
 		"library_management.go:trashed",
 		"library_management.go:trashedJob",
 		"metadata_transaction.go:saveJobsImportsLocked",
+		"sync_controls.go:prepareManualSync",
+		"sync_controls.go:setSyncSchedule",
 		// Admin preview reads only copied job identities under Storage.mu and
 		// validates SQL generation before the snapshot; no job pointers escape.
 		"revision_retention_preview.go:adminRevisionPreview",
