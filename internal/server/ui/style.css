@@ -562,7 +562,6 @@ body:has(#loginScreen:not([hidden])) .night-sky > .moon { display: none; }
   gap: 7px;
   margin-top: 9px;
 }
-#archivePreferences summary { cursor: pointer; font-size: 1.1rem; font-weight: 680; }
 #archivePreferences p { margin-top: 7px; }
 .inventory {
   position: relative;
@@ -1006,27 +1005,23 @@ body:has(#loginScreen:not([hidden])) .night-sky > .moon { display: none; }
 #shareParticipants .participant-row > *, #revisionsList .participant-row > * { min-width: 0; overflow-wrap: anywhere; }
 #shareParticipants .tiny-btn, #revisionsList .tiny-btn { white-space: normal; }
 
-/* Local application account settings, not the linked Boosty account. */
-.profile-card { max-width: 680px; }
+/* The original avatar and name are one plain navigation link. */
 .topbar .header-profile {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: inherit;
   min-width: 0;
-  padding: 3px;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--text);
-  text-align: start;
+  color: inherit;
+  text-decoration: none;
   cursor: pointer;
 }
-.topbar .header-profile:hover:enabled { background: var(--panel-2); }
-.topbar .header-profile:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-#profileSettingsSummary { cursor: pointer; font-size: 1.1rem; font-weight: 680; scroll-margin-top: calc(var(--topbar-height) + 16px); }
-#profileSettings[open] > summary { margin-bottom: 12px; }
-#profileSettings .panel-head { margin-top: 16px; }
-.profile-card .form-grid label small { display: block; margin-top: 4px; }
+.topbar .header-profile:hover { color: inherit; }
+#settingsProfile .form-grid { max-width: 680px; }
+#settingsProfile .panel-head { margin-top: 16px; }
+#settingsProfile .form-grid label small { display: block; margin-top: 4px; }
+#profileTitle:focus-visible { outline: none; }
+.settings-admin-group { margin-top: 20px; padding-top: 14px; border-top: 1px solid var(--stroke); }
+#adminPolicyFeedback:not([hidden]) { margin-bottom: 16px; }
 
 /* Guided Boosty account connection */
 .boosty-connection-check { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 12px; }
@@ -1035,7 +1030,7 @@ body:has(#loginScreen:not([hidden])) .night-sky > .moon { display: none; }
 
 /* The avatar itself is the profile shortcut on narrow displays. */
 @media (max-width: 480px) {
-  .topbar .header-profile { padding: 0; flex: 0 0 auto; }
+  .topbar .header-profile { flex: 0 0 auto; }
 }
 @media (max-width: 380px) {
   .masthead { padding-inline: 8px; gap: 5px; }

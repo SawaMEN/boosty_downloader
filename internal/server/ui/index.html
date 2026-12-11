@@ -58,10 +58,10 @@
             <span class="update-notice-tooltip" aria-hidden="true">Доступно обновление</span>
           </button>
           <div class="account-line">
-            <button id="openMyProfile" class="header-profile" type="button" aria-label="Мой профиль" title="Мой профиль">
+            <a id="openMyProfile" class="header-profile" href="#settingsProfile" aria-label="Мой профиль" title="Мой профиль">
               <span id="userInitial" class="avatar" aria-hidden="true"></span>
               <span class="account-name"><b id="userName"></b><small id="userRole"></small></span>
-            </button>
+            </a>
             <button class="icon-btn header-logout" id="logout" type="button" aria-label="Выйти" title="Выйти"><span class="glyph logout" aria-hidden="true"></span></button>
           </div>
         </div>
@@ -118,8 +118,23 @@
 
         </section>
         <section id="page-settings" class="page"><div class="page-heading"><h1>Настройки</h1></div>
-          <details class="card settings-card profile-card" id="profileSettings">
-            <summary id="profileSettingsSummary">Мой профиль</summary>
+          <div class="card" id="adminControlPanel">
+            <div id="adminPolicyFeedback" class="inline-status" hidden>
+              <p id="adminPolicyStatus" class="muted" role="status">Загрузка настроек…</p>
+              <button id="adminRetryPolicy" type="button" class="btn subtle" hidden>Повторить</button>
+            </div>
+            <div id="adminSettingsLayout" class="settings-layout">
+              <nav class="settings-nav" aria-label="Разделы настроек">
+                <button type="button" data-settings="profile" aria-controls="settingsProfile">Мой профиль</button>
+                <button type="button" data-settings="automation" aria-current="true" aria-controls="settingsAutomation">Автоматизация</button>
+                <button type="button" data-settings="storage" data-admin-only hidden aria-controls="settingsStorage">Хранилище</button>
+                <button type="button" data-settings="updates" data-admin-only hidden aria-controls="settingsUpdates">Обновления</button>
+                <button type="button" data-settings="video" data-admin-only hidden aria-controls="settingsVideo">Видео</button>
+                <button type="button" data-settings="access" aria-controls="settingsAccess">Доступ</button>
+              </nav>
+              <div class="settings-content">
+                <section class="settings-section" id="settingsProfile" data-settings-panel="profile" aria-labelledby="profileTitle" hidden>
+                  <h3 id="profileTitle" tabindex="-1">Мой профиль</h3>
             <p class="muted small">Управление учётной записью Boosty Downloader, не аккаунтом Boosty.</p>
             <div class="panel-head"><div><h2>Личные данные и безопасность</h2><p id="profileRole" class="muted small"></p></div></div>
             <form id="profileForm" class="form-grid">
@@ -132,31 +147,19 @@
               <p id="profileError" class="error" role="alert"></p>
               <p id="profileStatus" class="muted small" role="status"></p>
             </form>
-          </details>
-          <details class="card settings-card" id="archivePreferences"><summary>Архивация по умолчанию</summary><p class="muted">Вы сможете изменить эти параметры перед каждой загрузкой.</p><div class="check-grid"><label class="check"><input id="optionComments" type="checkbox" checked><span><strong>Комментарии и ответы</strong><small>Сохранить всю доступную историю обсуждений</small></span></label><label class="check"><input id="optionFiles" type="checkbox" checked><span><strong>Прикреплённые файлы</strong><small>Документы, архивы и другие вложения</small></span></label><label class="check"><input id="optionVideo" type="checkbox" checked><span><strong>Видео</strong><small>Скачать доступные видеофайлы</small></span></label><label class="check"><input id="optionAudio" type="checkbox" checked><span><strong>Аудио</strong><small>Сохранить аудиозаписи</small></span></label><label class="check"><input id="optionSync" type="checkbox"><span><strong>Автосинхронизация</strong><small>Обновлять копии и находить новые посты по расписанию сервера</small></span></label></div></details>
-          <div class="card" id="adminControlPanel" hidden>
-            <div class="panel-head"><h2>Настройки сервера</h2></div>
-            <div id="adminPolicyFeedback" class="inline-status">
-              <p id="adminPolicyStatus" class="muted" role="status">Загрузка настроек…</p>
-              <button id="adminRetryPolicy" type="button" class="btn subtle" hidden>Повторить</button>
-            </div>
-            <div id="adminSettingsLayout" class="settings-layout" hidden>
-              <nav class="settings-nav" aria-label="Настройки сервера">
-                <button type="button" data-settings="automation" aria-current="true" aria-controls="settingsAutomation">Автоматизация</button>
-                <button type="button" data-settings="storage" aria-controls="settingsStorage">Хранилище</button>
-                <button type="button" data-settings="updates" aria-controls="settingsUpdates">Обновления</button>
-                <button type="button" data-settings="video" aria-controls="settingsVideo">Видео</button>
-                <button type="button" data-settings="access" aria-controls="settingsAccess">Доступ</button>
-              </nav>
-              <div class="settings-content">
+                </section>
                 <section class="settings-section" id="settingsAutomation" data-settings-panel="automation" aria-labelledby="automationTitle">
-                  <h3 id="automationTitle">Расписание и импорт</h3>
+                  <h3 id="automationTitle">Архивация по умолчанию</h3>
+                  <div id="archivePreferences"><p class="muted">Вы сможете изменить эти параметры перед каждой загрузкой.</p><div class="check-grid"><label class="check"><input id="optionComments" type="checkbox" checked><span><strong>Комментарии и ответы</strong><small>Сохранить всю доступную историю обсуждений</small></span></label><label class="check"><input id="optionFiles" type="checkbox" checked><span><strong>Прикреплённые файлы</strong><small>Документы, архивы и другие вложения</small></span></label><label class="check"><input id="optionVideo" type="checkbox" checked><span><strong>Видео</strong><small>Скачать доступные видеофайлы</small></span></label><label class="check"><input id="optionAudio" type="checkbox" checked><span><strong>Аудио</strong><small>Сохранить аудиозаписи</small></span></label><label class="check"><input id="optionSync" type="checkbox"><span><strong>Автосинхронизация</strong><small>Обновлять копии и находить новые посты по расписанию сервера</small></span></label></div><p class="muted small">Личные параметры сохраняются автоматически в этом браузере.</p></div>
+                  <div id="adminAutomationControls" class="settings-admin-group" hidden>
+                  <h3>Расписание и импорт</h3>
             <div class="policy-controls">
               <label class="check"><input id="adminRegistration" type="checkbox"><span><strong>Разрешить регистрацию</strong><small>Новые пользователи смогут создавать аккаунты</small></span></label>
               <label>Интервал проверки (часы)<input id="adminSyncHours" type="number" min="0" max="168" step="1" value="24"><small>24 — раз в сутки; 0 — отключить весь планировщик</small></label>
               <label>Новых постов за проверку<input id="adminMaxScan" type="number" min="1" max="200" value="50"><small>Ограничение нагрузки при ежедневной синхронизации</small></label>
               <label>Лимит первичного импорта<input id="adminMaxImport" type="number" min="1" max="2000" value="2000"><small>Максимальное число постов у одного автора</small></label>
             </div>
+                  </div>
                 </section>
                 <section class="settings-section" id="settingsStorage" data-settings-panel="storage" aria-labelledby="storageTitle" hidden>
                   <h3 id="storageTitle">Хранилище архивов</h3>
@@ -279,19 +282,19 @@
             <button class="btn subtle" id="adminVideoConvert" type="button">Добавить видео в очередь</button>
             <div id="adminVideoTasks" class="video-diagnostics"></div>
                 </section>
-                <section class="settings-section" id="settingsAccess" data-settings-panel="access" aria-labelledby="accessTitle" hidden>
-                  <h3 id="accessTitle">Разрешения по умолчанию</h3><p class="muted small">Действуют для обычных пользователей, если для них не заданы персональные исключения. Администратор имеет все права.</p>
+                <section class="settings-section" id="settingsAccess" data-settings-panel="access" aria-label="Доступ" hidden>
+                  <div id="adminAccessControls" hidden><h3 id="accessTitle">Разрешения по умолчанию</h3><p class="muted small">Действуют для обычных пользователей, если для них не заданы персональные исключения. Администратор имеет все права.</p>
             <div id="adminDefaults" class="check-grid policy-grid"></div>
             <div class="panel-head user-policy-heading"><div><h3>Индивидуальные разрешения</h3><p class="muted small">Выберите участника и укажите, какие функции ему разрешены или запрещены.</p></div></div>
             <label>Участник <select id="adminUserPicker"></select></label>
             <div id="adminUserFeatures" class="user-permission-grid"></div>
-            <button class="btn subtle" id="saveUserRights" disabled>Сохранить права участника</button>
+            <button class="btn subtle" id="saveUserRights" disabled>Сохранить права участника</button></div>
+                  <div id="myRightsCard" hidden><h3>Доступные функции</h3><p class="muted small">Доступом и ограничениями управляет администратор сервера.</p><div id="myRights" class="user-permission-grid"></div></div>
                 </section>
-                <div class="settings-save"><button class="btn primary" id="adminSavePolicy" type="button" disabled>Сохранить настройки сервера</button></div>
+                <div class="settings-save" id="settingsServerSave" hidden><button class="btn primary" id="adminSavePolicy" type="button" disabled>Сохранить настройки сервера</button></div>
               </div>
             </div>
           </div>
-          <div class="card" id="myRightsCard" hidden><h2>Доступные функции</h2><p class="muted small">Доступом и ограничениями управляет администратор сервера.</p><div id="myRights" class="user-permission-grid"></div></div>
 
         </section>
         </main>

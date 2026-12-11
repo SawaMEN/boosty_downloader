@@ -45,8 +45,7 @@ function updatePermissionUI(){
       if(!can(key)) checkbox.checked=false;
     }
   }
-  $('adminControlPanel').hidden=!state.user.admin;
-  if(!state.user.admin)$('archivePreferences').open=true;
+  renderSettingsVisibility();
   $('myRights').replaceChildren();
   if(!state.user.admin){
     for(const [key,entry] of Object.entries(capabilityLabels)){
@@ -132,8 +131,7 @@ async function loadAdminPanel(){
     if(users.some(u=>u.id===selected&&!u.admin))$('adminUserPicker').value=selected;
     selectPolicyUser();
     $('adminSavePolicy').disabled = false;
-    $('adminSettingsLayout').hidden = false;
-    $('adminPolicyFeedback').hidden = true;
+    renderSettingsVisibility();
   } catch (error) {
     if (initialLoad) {
       $('adminPolicyStatus').textContent = error.message;

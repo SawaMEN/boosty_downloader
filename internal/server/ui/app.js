@@ -5,6 +5,7 @@ let jobsRequest;
 let postRequest = 0;
 let feedRequest = 0;
 let sessionCheckPending = false;
+let activeSettings = 'automation';
 let boostyConnectionBusy = false;
 let boostyConnectionRevision = 0;
 let boostyVerifiedOwner = '';
@@ -129,6 +130,7 @@ function enterApp({focus = false, page = 'home'} = {}) {
   $('userInitial').textContent = state.user.username.slice(0,1).toUpperCase();
   $('userRole').textContent = state.user.admin ? 'Администратор' : 'Участник';
   updatePermissionUI();
+  if (location.hash === '#settingsProfile') page = 'profile';
   if (!nav(page, {focus:false})) nav('home', {focus:false});
   $('sessionScreen').hidden = true;
   $('loginScreen').hidden = true;
@@ -159,13 +161,12 @@ function toggleSidebar(open) {
   }
 }
 function nav(page, {focus = true} = {}) {
-  const legacyProfile = page === 'profile';
+  const legacyProfile = page === 'profile' || (page === 'settings' && location.hash === '#settingsProfile');
   if (legacyProfile) page = 'settings';
   const button = [...$('navigation').querySelectorAll('[data-page]')].find(node => node.dataset.page === page);
   if (!button || button.hidden) return;
   const previous = state.page;
   if (previous === 'settings' && page !== 'settings') {
-    $('profileSettings').open = false;
     resetProfileForm();
   }
   state.page = page;
@@ -196,19 +197,37 @@ function nav(page, {focus = true} = {}) {
   if (page === 'shared') refreshShared();
   if (page === 'boosty') refreshBoosty();
   if (page === 'settings' && previous !== page) resetProfileForm();
-  if (legacyProfile) $('profileSettings').open = true;
-  if (page === 'settings' && state.user?.admin && !currentPolicy) loadAdminPanel();
+  if (page === 'settings') {
+    showSettings(legacyProfile ? 'profile' : activeSettings);
+    if (state.user?.admin && !currentPolicy) loadAdminPanel();
+  }
   return true;
 }
-function showSettings(section) {
-  if (section === 'updates') loadAdminUpdates();
+function renderSettingsVisibility() {
+  const admin = Boolean(state.user?.admin);
+  const loaded = admin && Boolean(currentPolicy);
   for (const button of document.querySelectorAll('[data-settings]')) {
-    if (button.dataset.settings === section) button.setAttribute('aria-current', 'true');
+    if (button.hasAttribute('data-admin-only')) button.hidden = !admin;
+    if (button.dataset.settings === activeSettings) button.setAttribute('aria-current', 'true');
     else button.removeAttribute('aria-current');
   }
   for (const panel of document.querySelectorAll('[data-settings-panel]')) {
-    panel.hidden = panel.dataset.settingsPanel !== section;
+    const section = panel.dataset.settingsPanel;
+    const available = ['profile','automation','access'].includes(section) || loaded;
+    panel.hidden = section !== activeSettings || !available;
   }
+  $('adminAutomationControls').hidden = !loaded;
+  $('adminAccessControls').hidden = !loaded;
+  $('adminPolicyFeedback').hidden = !admin || loaded || activeSettings === 'profile';
+  $('settingsServerSave').hidden = !loaded || activeSettings === 'profile';
+}
+function showSettings(section) {
+  const button = [...document.querySelectorAll('[data-settings]')].find(node => node.dataset.settings === section);
+  if (!button || (button.hasAttribute('data-admin-only') && !state.user?.admin)) section = 'automation';
+  if (activeSettings !== section && (activeSettings === 'profile' || section === 'profile')) resetProfileForm();
+  activeSettings = section;
+  renderSettingsVisibility();
+  if (section === 'updates' && state.user?.admin) loadAdminUpdates();
 }
 function jobState(j){const states={done:'Готово',partial:'Частично',queued:'В очереди',running:'Загружается',failed:'Ошибка'};return states[j.state]||j.state}
 function renderInventory(node, jobs, emptyTitle, emptyHint, {shared = false, compact = false} = {}) {
@@ -601,16 +620,14 @@ async function saveProfile(event) {
 
 function events(){
  $('profileForm').addEventListener('submit', saveProfile);
- $('profileSettings').addEventListener('toggle', ()=>{
-   if (!$('profileSettings').open) resetProfileForm();
- });
- $('openMyProfile').onclick=()=>{
+ $('openMyProfile').onclick=event=>{
+   if(event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || event.button!==0)return;
+   event.preventDefault();
    if(!nav('settings',{focus:false}))return;
-   if (!$('profileSettings').open) resetProfileForm();
-   $('profileSettings').open=true;
-   const summary=$('profileSettingsSummary');
-   summary.focus({preventScroll:true});
-   summary.scrollIntoView({block:'start'});
+   showSettings('profile');
+   const title=$('profileTitle');
+   title.focus({preventScroll:true});
+   title.scrollIntoView({block:'nearest'});
  };
  $('logout').onclick=async()=>{
    try { await api('/api/account/logout', {method:'POST'}); }
