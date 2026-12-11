@@ -881,12 +881,14 @@ const downloadColumns = [
 const downloadDefaultColumns = ['name','status','progress','speed','eta','bytes'];
 let downloadOwner='', downloadVisibleColumns=new Set(downloadDefaultColumns);
 let downloadRows=new Map(), downloadSelected=new Set(), downloadPageIDs=[];
+let downloadRateHistory=[];
 let downloadBulkBusy=false, downloadDetailID='', downloadDetailTab='general', downloadDetailKey='', downloadDetailSerial=0;
 function downloadPrefKey(){return 'download-view:'+state.user?.id}
 function loadDownloadView() {
   if(downloadOwner===state.user?.id)return;
   downloadOwner=state.user?.id||'';
   downloadSelected.clear();downloadRows.clear();$('downloadTableBody').replaceChildren();
+  downloadRateHistory=[];drawDownloadGraph();
   downloadDetailID='';downloadDetailKey='';downloadDetailSerial++;
   $('downloadDetail').hidden=true;downloadCenterPage=0;
   let pref={};try{pref=JSON.parse(preferenceGet(downloadPrefKey())||'{}')||{}}catch{}
@@ -939,7 +941,7 @@ function makeDownloadRow(j){
   const meter=el('progress','progress',{'aria-label':'Прогресс по файлам'});meter.max=100;
   const percent=text('small','','download-percent');cells.progress.append(meter,percent);
   const status=text('span','','status-badge');cells.status.append(status);
-  row.addEventListener('contextmenu',event=>{event.preventDefault();openDownloadDetail(j.id);$('downloadDetail').scrollIntoView({block:'nearest'})});
+  row.addEventListener('contextmenu',event=>{if(event.target.closest('button,input,a'))return;event.preventDefault();openDownloadDetail(j.id);$('downloadDetail').scrollIntoView({block:'nearest'})});
   return {row,check,cells,name,subtitle,meter,percent,status};
 }
 function updateDownloadRow(item,j){
@@ -970,12 +972,13 @@ function downloadEligible(job,action){
 }
 function updateDownloadSelection(){
   const selected=selectedDownloadJobs();
-  for(const [id,item] of downloadRows){item.check.checked=downloadSelected.has(id);item.row.classList.toggle('selected',item.check.checked)}
+  for(const [id,item] of downloadRows){item.check.checked=downloadSelected.has(id);item.check.disabled=downloadBulkBusy;item.row.classList.toggle('selected',item.check.checked)}
   const all=$('downloadSelectPage'), count=downloadPageIDs.filter(id=>downloadSelected.has(id)).length;
   all.checked=downloadPageIDs.length>0&&count===downloadPageIDs.length;
   all.indeterminate=count>0&&count<downloadPageIDs.length;
   all.disabled=downloadBulkBusy||downloadPageIDs.length===0;
-  setDownloadText($('downloadSelectedCount'),'Выбрано: '+selected.length);
+  const outside=selected.length-count;
+  setDownloadText($('downloadSelectedCount'),'Выбрано: '+selected.length+(outside?' · вне страницы: '+outside:''));
   $('downloadClearSelection').disabled=downloadBulkBusy||selected.length===0;
   for(const [id,action] of [['downloadBulkRetry','retry'],['downloadBulkStop','stop'],['downloadBulkDelete','delete']]){
     const button=$(id);button.hidden=action==='retry'?!permissionValue('createArchives'):action==='delete'?!permissionValue('deleteArchives'):false;
@@ -1054,11 +1057,13 @@ async function runDownloadBulk(action){
     for(const job of jobs){
       try{
         const base='/api/jobs/'+encodeURIComponent(job.id);
-        await api(base+(action==='delete'?'':'/'+action),{method:action==='delete'?'DELETE':'POST',signal:AbortSignal.timeout(20000)});
+        const result=await api(base+(action==='delete'?'':'/'+action),{method:action==='delete'?'DELETE':'POST',signal:AbortSignal.timeout(20000)});
+        if(action==='stop'&&!result.stopped&&!result.stopping)throw new Error('Задание уже не активно');
         succeeded++;downloadSelected.delete(job.id);
       }catch(e){failed++;lastError=e.message}
       setDownloadText($('downloadSelectedCount'),'Обработано: '+(succeeded+failed)+' / '+jobs.length);
     }
+    if(jobsRequest)await jobsRequest;
     await refreshJobs();
     if(action==='delete'){await Promise.all([loadAuthors(),refreshTrash()]);refreshOwnStorage(true)}
     toast('Успешно: '+succeeded+' · ошибок: '+failed+(lastError?' · '+lastError:''),failed>0);
@@ -1127,6 +1132,28 @@ async function loadDownloadFiles(j,key){
     if(!assets.length)list.append(text('p','Нет сохранённых медиа','muted'));
     target.append(list);
   }catch(e){if(serial===downloadDetailSerial&&downloadDetailKey===key){target.replaceChildren(text('p',e.message,'error'),libraryAction('Повторить',()=>loadDownloadFiles(j,key)))}}
+}
+function recordDownloadRate(now,rate){
+  downloadRateHistory.push({time:now,rate});
+  downloadRateHistory=downloadRateHistory.filter(p=>p.time>=now-180000).slice(-61);
+  drawDownloadGraph();
+}
+function drawDownloadGraph(){
+  const line=$('downloadGraphLine'),summary=$('downloadGraphSummary');
+  const valid=downloadRateHistory.filter(p=>p.rate!==null);
+  if(valid.length<2){line.removeAttribute('d');summary.textContent='Недостаточно измерений.';return}
+  const end=downloadRateHistory.at(-1).time, start=end-180000;
+  const peak=Math.max(0,...valid.map(p=>p.rate));
+  let path='',pen=false,previous=0;
+  for(const point of downloadRateHistory){
+    if(point.rate===null){pen=false;continue}
+    const x=Math.max(0,Math.min(600,(point.time-start)/180000*600));
+    const y=118-point.rate/Math.max(1,peak)*112;
+    path+=(pen&&point.time-previous<10000?' L':' M')+x.toFixed(1)+' '+y.toFixed(1);
+    pen=true;previous=point.time;
+  }
+  line.setAttribute('d',path);
+  summary.textContent='Пик: '+formatDownloadBytes(peak)+'/с · среднее по измерениям: '+formatDownloadBytes(valid.reduce((n,p)=>n+p.rate,0)/valid.length)+'/с';
 }
 function downloadCenterEvents(){
   $('downloadAddPost').onclick=()=>openDialog('postEntryDialog');
@@ -1235,11 +1262,14 @@ async function refreshDownloadMetrics() {
       const rate=same?Math.max(0,(m.bytes-prev.bytes)/Math.max(0.001,(now-prev.time)/1000)):0;
       const fileSame=same&&m.file&&prev.file&&m.file.sequence===prev.file.sequence;
       const fileRate=fileSame?Math.max(0,(m.file.received-prev.file.received)/Math.max(0.001,(now-prev.time)/1000)):0;
-      metrics[id]={...m,rate,fileRate};
+      metrics[id]={...m,rate,fileRate,rateMeasured:same};
       samples[id]={started:m.started,bytes:m.bytes,time:now,file:m.file};
     }
     downloadMetrics=metrics;downloadSamples=samples;downloadMetricsOK=true;
-  }catch{downloadMetrics={};downloadSamples={};downloadMetricsOK=false}
+    const values=Object.values(metrics);
+    if(!values.length||values.every(m=>m.rateMeasured))recordDownloadRate(now,values.reduce((n,m)=>n+m.rate,0));
+    else recordDownloadRate(now,null);
+  }catch{downloadMetrics={};downloadSamples={};downloadMetricsOK=false;recordDownloadRate(Date.now(),null)}
 }
 async function scanFeedDateRange() {
   if(batchScanBusy||batchBusy||!permissionValue('createArchives'))return;
