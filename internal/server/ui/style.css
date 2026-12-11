@@ -1065,3 +1065,15 @@ body:has(#loginScreen:not([hidden])) .night-sky > .moon { display: none; }
 #postViewer.plain-post-text :is(.post-paragraph,.comment-text) { font-size: 1rem; font-weight: normal; }
 #postViewer.plain-post-text :is(.post-paragraph,.comment-text) :is(strong,em,u,s,code) { font: inherit; text-decoration: none; background: none; }
 #postViewer.plain-post-text #postBlocks ul { list-style: none; padding-inline-start: 0; }
+
+.sidebar-storage { margin: 14px 5px 5px; padding: 12px 4px 4px; border-top: 1px solid var(--stroke); display: grid; gap: 7px; }
+.sidebar-storage p { margin: 0; overflow-wrap: anywhere; }
+.sidebar-storage progress, .quota-meter { width: 100%; height: 8px; accent-color: var(--accent); }
+.sidebar-storage progress.unlimited, .quota-meter.unlimited { opacity: .6; }
+.sidebar-storage progress.quota-full, .quota-meter.quota-full { accent-color: #df6969; }
+.user-storage-list { display: grid; gap: 12px; }
+.user-storage-row { display: grid; grid-template-columns: minmax(85px,.65fr) minmax(140px,1fr) minmax(150px,1fr); align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--stroke); overflow-wrap: anywhere; }
+.user-storage-info,.user-quota-controls { display: grid; gap: 7px; }
+.user-quota-controls { grid-template-columns: minmax(0,1fr) auto; align-items: end; }
+.user-quota-controls input { width: 100%; min-width: 0; }
+@media (max-width: 700px) { .user-storage-row { grid-template-columns: minmax(0,1fr); } }

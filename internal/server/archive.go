@@ -442,7 +442,7 @@ func (a *App) archive(ctx context.Context, j *Job) error {
 	// The archive worker holds its archive gate. The video worker never
 	// blocks on archive gates while holding an owner gate (tryRead/tryWrite).
 	setDownloadPhase(ctx, "Ожидание записи")
-	policy := a.accounts.policy()
+	policy := a.accounts.policyForOwner(j.OwnerID)
 	shared := policy.MaxUserGiB == 0
 	acquire := a.mediaOwnerGates.acquire
 	if shared {
@@ -454,14 +454,14 @@ func (a *App) archive(ctx context.Context, j *Job) error {
 	}
 	// A quota may have been enabled while waiting. Never begin a quota
 	// snapshot under a shared lease. Existing jobs keep their policy snapshot.
-	policy = a.accounts.policy()
+	policy = a.accounts.policyForOwner(j.OwnerID)
 	if shared && policy.MaxUserGiB > 0 {
 		unlockOwner()
 		unlockOwner, err = a.mediaOwnerGates.acquire(ctx, j.OwnerID)
 		if err != nil {
 			return err
 		}
-		policy = a.accounts.policy()
+		policy = a.accounts.policyForOwner(j.OwnerID)
 	}
 	defer unlockOwner()
 	ctx = withStorageBudget(ctx, a.store.root, j.OwnerID, policy.MinFreeGiB, policy.MaxUserGiB)

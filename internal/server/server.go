@@ -504,6 +504,8 @@ func (a *App) Handler() http.Handler {
 	private.HandleFunc("GET /api/admin/updates", a.adminUpdates)
 	private.HandleFunc("POST /api/admin/updates/{action}", a.adminRunUpdate)
 	private.HandleFunc("GET /api/admin/users", a.adminUsers)
+	private.HandleFunc("PUT /api/admin/users/{id}/quota", a.adminUserQuota)
+	private.HandleFunc("GET /api/account/storage", a.accountStorage)
 	private.HandleFunc("PUT /api/admin/users/{id}/permissions", a.adminUserPermissions)
 	private.HandleFunc("GET /api/admin/registration", a.adminRegistration)
 	private.HandleFunc("POST /api/admin/registration", a.adminRegistration)

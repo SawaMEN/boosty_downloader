@@ -89,7 +89,7 @@ async function loadAuthors() {
     const pins = $('savedAuthors');
     if (pins) {
       pins.replaceChildren();
-      const bookmarked = authorsCache.filter(a => a.pinned);
+      const bookmarked = authorsCache.filter(a => a.pinned || a.archives > 0);
       if (!bookmarked.length) pins.append(empty('Пока нет избранных авторов', 'Сохраните имя автора, чтобы быстро возвращаться к его постам.'));
       bookmarked.forEach(a => {
         const card = el('article', 'author-row');
@@ -100,7 +100,8 @@ async function loadAuthors() {
         const publications = libraryAction('Публикации', () => chooseAuthor(a.name));
         publications.append(glyph('arrow-right'));
         card.append(publications);
-        card.append(libraryAction('Убрать', () => unpin(a.name), 'secondary'));
+        if(a.pinned)card.append(libraryAction('Убрать из избранного', () => unpin(a.name), 'secondary'));
+        if(a.archives>0&&permissionValue('deleteArchives'))card.append(libraryAction('Удалить публикации',()=>deleteAuthorArchives(a.name),'delete'));
         pins.append(card);
       });
     }
@@ -145,8 +146,7 @@ async function deleteArchivedPost(job) {
     await refreshJobs(); await loadAuthors(); await refreshShared(); await refreshTrash();
   } catch(e) { toast(e.message,true); }
 }
-async function deleteAuthorArchives() {
-  const author = $('archiveAuthorFilter').value;
+async function deleteAuthorArchives(author = $('archiveAuthorFilter').value) {
   if(!author) return toast('Выберите автора для удаления',true);
   const expected = `Переместить ВСЕ ваши архивы автора ${author} в корзину? Общий доступ будет отозван. Введите имя автора для подтверждения:`;
   const typed = prompt(expected);
@@ -276,6 +276,11 @@ async function refreshTrash() {
   const node=$('trashJobs');
   try {
     const jobs=await api('/api/trash');
+    const picker=$('trashAuthorFilter'), selected=picker.value;
+    picker.replaceChildren(new Option('Выберите автора',''));
+    for(const author of [...new Set(jobs.map(j=>j.author))].sort())picker.add(new Option(author,author));
+    picker.value=[...picker.options].some(o=>o.value===selected)?selected:'';
+    $('purgeAuthorTrash').disabled=!picker.value||purgeAuthorBusy;
     node.replaceChildren();
     if(!jobs.length){node.append(empty('Корзина пуста','Удалённые архивы появятся здесь.'));return;}
     for(const job of jobs){
@@ -290,7 +295,7 @@ async function refreshTrash() {
       }));
       actions.append(libraryAction('Удалить навсегда',async()=>{
         if(!confirm('Окончательно удалить «'+(job.title||job.postId)+'» вместе с медиафайлами? Восстановить будет нельзя.'))return;
-        try {await api('/api/trash/'+encodeURIComponent(job.id),{method:'DELETE'});toast('Архив удалён окончательно');await refreshTrash();}
+        try {await api('/api/trash/'+encodeURIComponent(job.id),{method:'DELETE'});toast('Архив удалён окончательно');await refreshTrash();refreshOwnStorage(true);}
         catch(err){toast(err.message,true);}
       },'delete'));
       body.append(actions);row.append(body);node.append(row);
@@ -352,7 +357,9 @@ function libraryEvents() {
   for(const id of ['archiveStateFilter','archiveSort'])$(id).addEventListener('change',()=>refreshLibraryCatalog(true));
   $('archivePrev').addEventListener('click',()=>{if(libraryCatalogPage>1){libraryCatalogPage--;refreshLibraryCatalog()}});
   $('archiveNext').addEventListener('click',()=>{if(libraryCatalogPage<libraryCatalogPages){libraryCatalogPage++;refreshLibraryCatalog()}});
-  $('deleteAuthorArchives').addEventListener('click',deleteAuthorArchives);
+  $('deleteAuthorArchives').addEventListener('click',()=>deleteAuthorArchives());
+  $('trashAuthorFilter').onchange=()=>{$('purgeAuthorTrash').disabled=!$('trashAuthorFilter').value};
+  $('purgeAuthorTrash').addEventListener('click',purgeSelectedAuthorTrash);
   $('deleteAllArchives').addEventListener('click',deleteAllArchives);
   $('refreshTrash').addEventListener('click',refreshTrash);
   $('revisionsDialog').addEventListener('close',()=>{if(!$('revisionsDialog').open)activeRevisionJobID=''});
@@ -409,4 +416,25 @@ async function deleteAllArchives() {
     toast('Перемещено в корзину: '+r.trashed);
     await refreshJobs();await loadAuthors();await refreshTrash();
   }catch(e){toast(e.message,true)}
+}
+
+let purgeAuthorBusy=false;
+async function purgeSelectedAuthorTrash() {
+  if(purgeAuthorBusy||!permissionValue('deleteArchives'))return;
+  const author=$('trashAuthorFilter').value;
+  if(!author)return;
+  const typed=prompt('Безвозвратно удалить все публикации автора '+author+' из корзины? Введите имя автора для подтверждения.');
+  if(typed!==author)return;
+  purgeAuthorBusy=true;
+  const button=$('purgeAuthorTrash');button.disabled=true;
+  let done=0;
+  try{
+    const jobs=(await api('/api/trash')).filter(j=>j.author===author);
+    for(const j of jobs){
+      await api('/api/trash/'+encodeURIComponent(j.id),{method:'DELETE'});
+      done++;button.textContent='Удалено '+done+' / '+jobs.length;
+    }
+    toast('Окончательно удалено: '+done);
+  }catch(e){toast('Удалено: '+done+'. '+e.message,true)}
+  finally{purgeAuthorBusy=false;button.textContent='Удалить автора из корзины навсегда';await refreshTrash();refreshOwnStorage(true)}
 }

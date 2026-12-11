@@ -54,6 +54,7 @@ type accountFile struct {
 	CompressionLevel   *int                       `json:"compressionLevel,omitempty"`
 	DeduplicateMedia   *bool                      `json:"deduplicateMedia,omitempty"`
 	MinFreeGiB         *int                       `json:"minFreeGiB,omitempty"`
+	UserQuotaGiB       map[string]int             `json:"userQuotaGiB,omitempty"`
 	MaxUserGiB         *int                       `json:"maxUserGiB,omitempty"`
 	DownloadQuality    *string                    `json:"downloadQuality,omitempty"`
 	ArchiveWorkers     *int                       `json:"archiveWorkers,omitempty"`

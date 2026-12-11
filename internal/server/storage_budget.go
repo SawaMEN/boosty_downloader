@@ -224,6 +224,9 @@ func guardedCopy(ctx context.Context, dst io.Writer, src io.Reader) (int64, erro
 }
 
 type storageOwnerUsage struct {
+	ID            string `json:"id"`
+	LimitGiB      int    `json:"limitGiB"`
+	OverrideGiB   *int   `json:"overrideGiB"`
 	Username      string `json:"username"`
 	Bytes         int64  `json:"bytes"`
 	Error         string `json:"error,omitempty"`
@@ -246,7 +249,8 @@ func (a *App) adminStorage(w http.ResponseWriter, r *http.Request) {
 	owners := make([]storageOwnerUsage, 0)
 	for _, account := range a.accounts.listUsers() {
 		used, err := ownerStorageTreeBytes(r.Context(), a.store.root, "library", account.ID)
-		entry := storageOwnerUsage{Username: account.Username, Bytes: used}
+		limit, override := a.accounts.ownerQuota(account.ID)
+		entry := storageOwnerUsage{ID: account.ID, Username: account.Username, Bytes: used, LimitGiB: limit, OverrideGiB: override}
 		if err != nil {
 			entry.Error = "ошибка чтения каталога"
 		}

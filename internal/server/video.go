@@ -552,7 +552,7 @@ func (a *App) processVideoTask(task VideoTask) {
 			a.videoMarkFailure(key)
 			continue
 		}
-		storagePolicy := a.accounts.policy()
+		storagePolicy := a.accounts.policyForOwner(job.OwnerID)
 		quotaCtx := withStorageBudget(a.ctx, a.store.root, job.OwnerID, storagePolicy.MinFreeGiB, storagePolicy.MaxUserGiB)
 		if err := checkStorageBudget(quotaCtx, stat.Size()); err != nil {
 			a.setVideoStatus(key, VideoJobStatus{Filename: original.Filename, State: "skipped", Message: err.Error()})

@@ -166,6 +166,10 @@ type AdminPolicy struct {
 }
 
 func (a *Accounts) policy() AdminPolicy {
+	return a.policyForOwner("")
+}
+
+func (a *Accounts) policyForOwner(owner string) AdminPolicy {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	defaults := make(map[string]bool, len(defaultCapabilities))
@@ -193,6 +197,9 @@ func (a *Accounts) policy() AdminPolicy {
 	}
 	if a.data.MaxUserGiB != nil {
 		maxUser = *a.data.MaxUserGiB
+	}
+	if quota, ok := a.data.UserQuotaGiB[owner]; owner != "" && ok {
+		maxUser = quota
 	}
 	downloadQuality := "best"
 	if a.data.DownloadQuality != nil && validDownloadQuality(*a.data.DownloadQuality) {

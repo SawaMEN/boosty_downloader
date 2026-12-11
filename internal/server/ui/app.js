@@ -150,6 +150,7 @@ function enterApp({focus = false, page = 'home'} = {}) {
     title.focus({preventScroll:true});
   }
   refreshJobs();
+  refreshOwnStorage(true);
   if (state.page !== 'boosty') refreshBoosty();
   if (state.user.admin) loadAdminUpdates();
 }
@@ -229,7 +230,7 @@ function renderSettingsVisibility() {
   $('adminAutomationControls').hidden = !loaded;
   $('adminAccessControls').hidden = !loaded;
   $('adminPolicyFeedback').hidden = !admin || loaded || activeSettings === 'profile';
-  $('settingsServerSave').hidden = !loaded || activeSettings === 'profile';
+  $('settingsServerSave').hidden = !loaded || ['profile','users'].includes(activeSettings);
 }
 function showSettings(section) {
   const button = [...document.querySelectorAll('[data-settings]')].find(node => node.dataset.settings === section);
@@ -238,6 +239,7 @@ function showSettings(section) {
   activeSettings = section;
   renderSettingsVisibility();
   if (section === 'updates' && state.user?.admin) loadAdminUpdates();
+  if (section === 'users' && state.user?.admin) loadUserStorageAdmin();
 }
 function jobState(j){const states={done:'Готово',partial:'Частично',queued:'В очереди',running:'Загружается',failed:'Ошибка'};return states[j.state]||j.state}
 function renderInventory(node, jobs, emptyTitle, emptyHint, {shared = false, compact = false} = {}) {
@@ -374,6 +376,7 @@ function refreshJobs({poll = false} = {}) {
       if (state.user?.id !== user.id) return;
       const changed = JSON.stringify(jobs) !== JSON.stringify(state.jobs);
       state.jobs = jobs;
+      if(changed)refreshOwnStorage();
       if (state.page === 'downloads') renderDownloadCenter();
       const recent = $('recentJobs');
       if (changed || !poll) {
@@ -828,6 +831,7 @@ function events(){
  setInterval(()=>{if(state.page!=='downloads')updateVisibleJobs()}, 15000);
  setInterval(()=>{if(state.page==='downloads')updateVisibleJobs()}, 3000);
  document.addEventListener('visibilitychange', updateVisibleJobs);
+ setInterval(()=>{if(state.user&&document.visibilityState==='visible')refreshOwnStorage()},60000);
 }
 let startupFailed = false;
 function showStartupFailure() {
@@ -1022,4 +1026,30 @@ function renderInlineRuns(node,block) {
     }
     node.append(part);
   }
+}
+
+let ownStoragePending=false;
+let ownStorageLast=0;
+function quotaLabel(bytes,limitGiB) {
+  return formatDownloadBytes(bytes)+' / '+(limitGiB===0?'∞':formatDownloadBytes(limitGiB*1073741824));
+}
+function setQuotaBar(bar,bytes,limitGiB) {
+  bar.max=100;
+  bar.value=limitGiB>0?Math.min(100,Math.max(0,bytes/(limitGiB*1073741824)*100)):0;
+  bar.classList.toggle('unlimited',limitGiB===0);
+  bar.classList.toggle('quota-full',limitGiB>0&&bytes>=limitGiB*1073741824);
+}
+async function refreshOwnStorage(force=false) {
+  if(!state.user||ownStoragePending||(!force&&Date.now()-ownStorageLast<30000))return;
+  ownStoragePending=true;
+  const owner=state.user.id;
+  try {
+    const data=await api('/api/account/storage',{signal:AbortSignal.timeout(15000)});
+    if(state.user?.id!==owner)return;
+    $('sidebarStorageValue').textContent=quotaLabel(data.bytes,data.limitGiB);
+    $('sidebarStorageNote').textContent=data.limitGiB===0?'Без ограничений':'Свободно: '+formatDownloadBytes(Math.max(0,data.limitGiB*1073741824-data.bytes));
+    setQuotaBar($('sidebarStorageBar'),data.bytes,data.limitGiB);
+    ownStorageLast=Date.now();
+  }catch(e){if(state.user?.id===owner){$('sidebarStorageValue').textContent='Размер недоступен';$('sidebarStorageNote').textContent='Повторим проверку';$('sidebarStorageBar').value=0}}
+  finally{ownStoragePending=false}
 }

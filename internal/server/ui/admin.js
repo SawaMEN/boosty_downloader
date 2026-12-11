@@ -366,7 +366,7 @@ async function loadAdminStorage(){
     target.replaceChildren(text('strong','Всего: '+format(data.totalBytes)+' · свободно: '+format(data.freeBytes)));
     for(const u of data.users||[]){
       const history=u.revisionError||((u.revisionBytes==null)?'—':format(u.revisionBytes));
-      target.append(text('p',u.username+' · библиотека: '+(u.error||format(u.bytes))+' · история: '+history,'muted small'))
+      target.append(text('p',u.username+' · библиотека: '+(u.error||quotaLabel(u.bytes,u.limitGiB??data.maxUserGiB))+' · история: '+history,'muted small'))
     }
     if(Number(data.freeBytes)<Number(data.minFreeGiB)*1024**3)target.append(text('p','Свободное место ниже заданного резерва. Новые загрузки будут приостановлены.','error'));
   }catch(e){target.replaceChildren(text('p',e.message,'error'))}
@@ -628,6 +628,8 @@ function adminEvents(){
   $('adminTrashStatusRefresh').onclick=loadAdminTrash;
   $('adminTrashCleanupNow').onclick=runAdminTrashCleanup;
   $('adminStorageRefresh').onclick=loadAdminStorage;
+  $('refreshUsersStorage').onclick=loadUserStorageAdmin;
+  $('manageUserPermissions').onclick=()=>showSettings('access');
   $('adminRevisionPreview').onclick=loadRevisionPreview;
   $('adminSQLiteRefresh').onclick=loadAdminSQLite;
   $('adminSQLiteCommit').onclick=commitAdminSQLite;
@@ -639,4 +641,46 @@ function adminEvents(){
   $('adminRetryPolicy').onclick = loadAdminPanel;
   $('adminUserPicker').onchange=selectPolicyUser;
   $('saveUserRights').onclick=saveUserRights;
+}
+
+let usersStorageBusy=false;
+async function loadUserStorageAdmin() {
+  if(!state.user?.admin||usersStorageBusy)return;
+  usersStorageBusy=true;
+  const target=$('usersStorageReport'), button=$('refreshUsersStorage');
+  button.disabled=true;
+  target.replaceChildren(text('p','Подсчёт места пользователей…','muted'));
+  try {
+    const data=await api('/api/admin/storage',{signal:AbortSignal.timeout(30000)});
+    if(!state.user?.admin)return;
+    target.replaceChildren(text('p','Диск сервера: свободно '+formatDownloadBytes(data.freeBytes)+' из '+formatDownloadBytes(data.totalBytes),'muted small'));
+    for(const user of data.users||[]){
+      const row=el('div','user-storage-row');
+      row.append(text('strong',user.username));
+      const info=el('div','user-storage-info');
+      info.append(text('span',user.error||quotaLabel(user.bytes,user.limitGiB),'muted small'));
+      const bar=el('progress','quota-meter');bar.setAttribute('aria-label','Квота '+user.username);
+      setQuotaBar(bar,user.bytes,user.limitGiB);if(!user.error)info.append(bar);
+      info.append(text('small','История версий: '+(user.revisionError||formatDownloadBytes(user.revisionBytes)),'muted'));
+      row.append(info);
+      const controls=el('div','user-quota-controls');
+      const label=el('label');label.append(text('span','Лимит, ГиБ'));
+      const input=el('input');input.type='number';input.min='0';input.max='16384';input.step='1';
+      input.placeholder='По умолчанию: '+data.maxUserGiB;
+      input.value=user.overrideGiB==null?'':String(user.overrideGiB);
+      label.append(input);
+      const save=text('button','Сохранить','btn subtle');save.type='button';
+      save.onclick=async()=>{
+        const value=input.value.trim()===''?null:Number(input.value);
+        if(input.validity.badInput||(value!==null&&(!Number.isInteger(value)||value<0||value>16384))){toast('Укажите лимит от 0 до 16384 ГиБ или оставьте поле пустым',true);return}
+        save.disabled=true;
+        try{
+          await api('/api/admin/users/'+encodeURIComponent(user.id)+'/quota',{method:'PUT',body:{limitGiB:value}});
+          toast('Квота сохранена');refreshOwnStorage(true);await loadUserStorageAdmin();
+        }catch(e){toast(e.message,true)}finally{save.disabled=false}
+      };
+      controls.append(label,save);row.append(controls);target.append(row);
+    }
+  }catch(e){target.replaceChildren(text('p',e.message,'error'))}
+  finally{usersStorageBusy=false;button.disabled=false}
 }
