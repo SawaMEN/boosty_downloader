@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"embed"
 	"encoding/hex"
 	"encoding/json"
@@ -27,7 +28,31 @@ import (
 //go:embed ui/*
 var ui embed.FS
 
+// Tie the HTML and every embedded UI asset to a single bundle generation.
+var uiVersion = embeddedUIVersion()
 var sessionIndex, guestIndex = renderIndexPages()
+
+func embeddedUIVersion() string {
+	h := sha256.New()
+	entries, err := ui.ReadDir("ui")
+	if err != nil {
+		panic(err)
+	}
+	for _, entry := range entries {
+		if entry.IsDir() {
+			continue
+		}
+		b, err := ui.ReadFile("ui/" + entry.Name())
+		if err != nil {
+			panic(err)
+		}
+		h.Write([]byte(entry.Name()))
+		h.Write([]byte{0})
+		h.Write(b)
+		h.Write([]byte{0})
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}
 
 func renderIndexPages() (string, string) {
 	index := template.Must(template.ParseFS(ui, "ui/index.html"))
@@ -36,7 +61,14 @@ func renderIndexPages() (string, string) {
 		if err := index.Execute(&page, guest); err != nil {
 			panic(err)
 		}
-		return page.String()
+		return strings.NewReplacer(
+			"/ui/style.css", "/ui/style.css?v="+uiVersion,
+			"/ui/startup.js", "/ui/startup.js?v="+uiVersion,
+			"/ui/app.js", "/ui/app.js?v="+uiVersion,
+			"/ui/library.js", "/ui/library.js?v="+uiVersion,
+			"/ui/subscriptions.js", "/ui/subscriptions.js?v="+uiVersion,
+			"/ui/admin.js", "/ui/admin.js?v="+uiVersion,
+		).Replace(page.String())
 	}
 	return render(false), render(true)
 }
@@ -395,8 +427,13 @@ func (a *App) Handler() http.Handler {
 	})
 	public.HandleFunc("GET /ui/{asset}", func(w http.ResponseWriter, r *http.Request) {
 		name := r.PathValue("asset")
+		w.Header().Set("Cache-Control", "no-store")
+		if version := r.URL.Query().Get("v"); version != "" && version != uiVersion {
+			http.Error(w, "UI version changed; reload the page", http.StatusConflict)
+			return
+		}
 		switch name {
-		case "app.js", "library.js", "subscriptions.js", "admin.js":
+		case "startup.js", "app.js", "library.js", "subscriptions.js", "admin.js":
 			w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
 		case "style.css":
 			w.Header().Set("Content-Type", "text/css; charset=utf-8")

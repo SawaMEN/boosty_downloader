@@ -98,9 +98,8 @@ async function init() {
       $('sessionError').textContent = error.message;
       $('sessionFailure').hidden = false;
     }
-    return;
-  } finally {
     sessionCheckPending = false;
+    return;
   }
 
   let page = 'home';
@@ -109,23 +108,35 @@ async function init() {
   } catch {
     // Storage can be blocked by browser privacy settings.
   }
-  await appReady;
-  enterApp({page});
+  try {
+    await appReady;
+    enterApp({page});
+  } catch {
+    showStartupFailure();
+  } finally {
+    sessionCheckPending = false;
+  }
 }
 async function onLogin(event){event.preventDefault();$('authError').textContent='';$('submitLogin').disabled=true;
  try{const method=state.authMode==='register'?'register':'login';await api(`/api/account/${method}`,{method:'POST',body:{username:$('loginUser').value.trim(),password:$('loginPass').value}});
   try{state.user=await api('/api/account', {signal: AbortSignal.timeout(12000)})}catch(e){if(e.status===401)throw new Error('Пароль принят, но браузер не сохранил сессию. Разрешите cookies для адреса панели и повторите вход.');throw e}
   $('loginPass').value='';setPasswordVisibility(false);await appReady;enterApp({focus: true})}
- catch(e){$('authError').textContent=e.message}finally{$('submitLogin').disabled=false}}
+ catch(e){$('authError').textContent=e.message}finally{if(!startupFailed)$('submitLogin').disabled=false}}
 function enterApp({focus = false, page = 'home'} = {}) {
-  $('sessionScreen').hidden = true;
-  $('loginScreen').hidden = true;
-  $('appScreen').hidden = false;
+  if (startupFailed) return;
   $('userName').textContent = state.user.username;
   $('userInitial').textContent = state.user.username.slice(0,1).toUpperCase();
   $('userRole').textContent = state.user.admin ? 'Администратор' : 'Участник';
   updatePermissionUI();
-  if (!nav(page, {focus})) nav('home', {focus});
+  if (!nav(page, {focus:false})) nav('home', {focus:false});
+  $('sessionScreen').hidden = true;
+  $('loginScreen').hidden = true;
+  $('appScreen').hidden = false;
+  if (focus) {
+    const title = $(`page-${state.page}`).querySelector('.page-heading h1');
+    title.tabIndex = -1;
+    title.focus({preventScroll:true});
+  }
   refreshJobs();
   if (state.page !== 'boosty') refreshBoosty();
   if (state.user.admin) loadAdminUpdates();
@@ -699,12 +710,33 @@ function events(){
  setInterval(updateVisibleJobs, 15000);
  document.addEventListener('visibilitychange', updateVisibleJobs);
 }
-const appReady = new Promise(resolve => {
-  document.addEventListener('DOMContentLoaded', () => {
-    events();
-    resolve();
-  }, {once:true});
+let startupFailed = false;
+function showStartupFailure() {
+  startupFailed = true;
+  $('appScreen').hidden = true;
+  $('sessionScreen').hidden = false;
+  $('loginScreen').hidden = true;
+  $('sessionLoading').hidden = true;
+  $('sessionError').textContent = 'Не удалось запустить интерфейс. Перезагрузите страницу после обновления.';
+  $('sessionFailure').hidden = false;
+  $('retrySession').onclick = () => location.reload();
+}
+const appReady = new Promise((resolve, reject) => {
+  function prepare() {
+    try {
+      events();
+      if (window.bdStartup && !window.bdStartup.ready()) throw new Error('startup failed');
+      resolve();
+    } catch (error) {
+      showStartupFailure();
+      reject(error);
+    }
+  }
+  if (document.readyState === 'loading' || document.readyState === 'interactive') {
+    document.addEventListener('DOMContentLoaded', prepare, {once:true});
+  } else prepare();
 });
+appReady.catch(() => {});
 
 $('loginForm').addEventListener('submit', onLogin);
 $('togglePassword').onclick = () => setPasswordVisibility($('loginPass').type === 'password');

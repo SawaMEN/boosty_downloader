@@ -283,7 +283,7 @@ class BrowserE2E(unittest.TestCase):
         page = self.page
         pending = {}
         account_requests = []
-        page.route("**/ui/admin.js", lambda route: pending.update(admin=route))
+        page.route(re.compile(r"/ui/admin\.js(?:\?|$)"), lambda route: pending.update(admin=route))
         page.route("**/api/public-config", lambda route: pending.update(config=route))
         page.on("request", lambda request: account_requests.append(request.url)
                 if request.url.endswith("/api/account") else None)
@@ -357,6 +357,29 @@ class BrowserE2E(unittest.TestCase):
         page.locator("#retrySession").click()
         expect(page.locator("#appScreen")).to_be_visible()
         expect(page.locator("#sessionScreen")).to_be_hidden()
+
+    def test_session_recovers_when_ui_script_fails(self):
+        self.login()
+        page = self.page
+        route_pattern = re.compile(r"/ui/admin\.js(?:\?|$)")
+        page.route(route_pattern, lambda route: route.abort())
+        page.reload(wait_until="domcontentloaded")
+        expect(page.locator("#sessionFailure")).to_be_visible()
+        expect(page.locator("#sessionLoading")).to_be_hidden()
+        expect(page.locator("#appScreen")).to_be_hidden()
+        page.unroute(route_pattern)
+        page.locator("#retrySession").click()
+        expect(page.locator("#appScreen")).to_be_visible()
+
+    def test_ui_bundle_version_is_consistent(self):
+        page = self.page
+        page.goto(self.url, wait_until="domcontentloaded")
+        assets = page.locator('script[src], link[rel="stylesheet"]').evaluate_all(
+            "(nodes) => nodes.map(n => n.getAttribute('src') || n.getAttribute('href'))")
+        versions = {parse_qs(urlsplit(asset).query).get("v", [""])[0] for asset in assets}
+        self.assertEqual(len(versions), 1)
+        self.assertRegex(next(iter(versions)), r"^[a-f0-9]{64}$")
+        self.assertEqual(self.context.request.get(self.url + "/ui/app.js?v=obsolete").status, 409)
 
     def test_login_password_visibility_toggle(self):
         page = self.page

@@ -8,10 +8,11 @@
 <body>
   <div class="night-sky" aria-hidden="true"><span class="moon"></span></div>
   <section id="sessionScreen" class="auth-layout"{{if .}} hidden{{end}}>
-    <p id="sessionLoading" class="session-loading" role="status">Проверяем сессию…</p>
+    <p id="sessionLoading" class="session-loading" role="status">Проверяем сессию… <a class="session-reload" href="/">Обновить страницу</a></p>
     <div id="sessionFailure" class="session-failure card" hidden>
       <p id="sessionError" role="alert"></p>
       <button id="retrySession" class="btn subtle" type="button">Повторить</button>
+      <a class="btn subtle" href="/">Перезагрузить страницу</a>
     </div>
   </section>
 
@@ -36,6 +37,7 @@
           <button class="btn primary" id="submitLogin" type="submit" disabled><span id="submitLoginLabel">Войти</span> <span class="glyph arrow-right" aria-hidden="true"></span></button>
         </form>
         <p id="authError" class="error" role="alert"></p>
+        <p id="startupLoginRecovery" class="muted small" hidden><a href="/">Перезагрузить страницу</a></p>
         <div class="auth-bottom" id="registerHint"><span id="registrationMessage"></span><button id="switchAuth" class="text-button" type="button" hidden>Создать аккаунт</button></div>
       </div>
     </div>
@@ -355,6 +357,7 @@
     <div class="subscription-footer"><label>Постов на автора<select id="subscriptionMaxPosts" disabled><option value="20">Последние 20 (рекомендуется)</option><option value="100">Последние 100</option><option value="0">Все доступные (до 2000)</option></select></label><p class="muted small">Будут использованы настройки архивации из раздела «Настройки». Закрытые или недоступные вам публикации пропускаются. Дополнительный трафик и место на VPS зависят от количества файлов.</p><p id="subscriptionSelected" class="muted small" role="status">Выбрано: 0</p><p id="subscriptionError" class="error" role="alert"></p><button id="subscriptionSubmit" class="btn primary full" disabled>Создать выбранные архивы</button></div>
   </dialog>
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+  <script src="/ui/startup.js"></script>
   <script src="/ui/app.js" defer></script>
   <script src="/ui/library.js" defer></script>
   <script src="/ui/subscriptions.js" defer></script>

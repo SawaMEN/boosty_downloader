@@ -1056,3 +1056,5 @@ body:has(#loginScreen:not([hidden])) .night-sky > .moon { display: none; }
 .boosty-login-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .boosty-login-step > a { justify-self: start; }
 .boosty-login-step input { min-width: 0; width: 100%; }
+
+.session-reload { display: block; margin-top: 12px; font-size: .85rem; color: var(--muted); }
