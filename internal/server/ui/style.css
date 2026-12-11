@@ -954,7 +954,7 @@ body:has(#loginScreen:not([hidden])) .night-sky > .moon { display: none; }
   .drawer { border-radius: 0; }
   .header-actions, .account-line { gap: 6px; }
   .account-line { padding-inline-start: 0; border-inline-start: 0; }
-  .account-line .avatar, .account-name { display: none; }
+  .account-name { display: none; }
   .page-heading, .panel-head, .post-top { flex-wrap: wrap; }
   .stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   .stat { padding: 11px; gap: 6px; }
@@ -1008,8 +1008,24 @@ body:has(#loginScreen:not([hidden])) .night-sky > .moon { display: none; }
 
 /* Local application account settings, not the linked Boosty account. */
 .profile-card { max-width: 680px; }
-.topbar .header-profile { background: transparent; }
+.topbar .header-profile {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 3px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  text-align: start;
+  cursor: pointer;
+}
 .topbar .header-profile:hover:enabled { background: var(--panel-2); }
+.topbar .header-profile:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+#profileSettingsSummary { cursor: pointer; font-size: 1.1rem; font-weight: 680; scroll-margin-top: calc(var(--topbar-height) + 16px); }
+#profileSettings[open] > summary { margin-bottom: 12px; }
+#profileSettings .panel-head { margin-top: 16px; }
 .profile-card .form-grid label small { display: block; margin-top: 4px; }
 
 /* Guided Boosty account connection */
@@ -1020,9 +1036,15 @@ body:has(#loginScreen:not([hidden])) .night-sky > .moon { display: none; }
 #boostyEntryDialog label small { display: block; margin-top: 4px; }
 #boostyEntryDialog input[type=file] { max-width: 100%; }
 
-/* Profile stays available in the mobile navigation without crowding the header. */
+/* The avatar itself is the profile shortcut on narrow displays. */
 @media (max-width: 480px) {
-  .topbar .header-profile { display: none; }
+  .topbar .header-profile { padding: 0; flex: 0 0 auto; }
+}
+@media (max-width: 380px) {
+  .masthead { padding-inline: 8px; gap: 5px; }
+  .header-actions, .account-line { gap: 4px; }
+  .topbar .icon-btn, .topbar .header-open-post { width: 34px; }
+  .topbar .header-profile .avatar { width: 30px; height: 30px; flex-basis: 30px; }
 }
 
 .boosty-login-help { margin-bottom: 16px; }

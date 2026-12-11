@@ -147,9 +147,15 @@ function toggleSidebar(open) {
   }
 }
 function nav(page, {focus = true} = {}) {
+  const legacyProfile = page === 'profile';
+  if (legacyProfile) page = 'settings';
   const button = [...$('navigation').querySelectorAll('[data-page]')].find(node => node.dataset.page === page);
   if (!button || button.hidden) return;
   const previous = state.page;
+  if (previous === 'settings' && page !== 'settings') {
+    $('profileSettings').open = false;
+    resetProfileForm();
+  }
   state.page = page;
   try {
     sessionStorage.setItem('boosty-page:' + state.user.id, page);
@@ -177,7 +183,8 @@ function nav(page, {focus = true} = {}) {
   if (page === 'authors') { loadAuthors(); refreshImports(); }
   if (page === 'shared') refreshShared();
   if (page === 'boosty') refreshBoosty();
-  if (page === 'profile' && previous !== page) resetProfileForm();
+  if (page === 'settings' && previous !== page) resetProfileForm();
+  if (legacyProfile) $('profileSettings').open = true;
   if (page === 'settings' && state.user?.admin && !currentPolicy) loadAdminPanel();
   return true;
 }
@@ -524,6 +531,7 @@ async function checkBoostyConnection() {
 
 function resetProfileForm() {
   $('profileForm').reset();
+  if (!state.user) return;
   $('profileUsername').value = state.user.username;
   $('profileRole').textContent = state.user.admin ? 'Администратор' : 'Участник';
   $('profileError').textContent = '';
@@ -563,6 +571,17 @@ async function saveProfile(event) {
 
 function events(){
  $('profileForm').addEventListener('submit', saveProfile);
+ $('profileSettings').addEventListener('toggle', ()=>{
+   if (!$('profileSettings').open) resetProfileForm();
+ });
+ $('openMyProfile').onclick=()=>{
+   if(!nav('settings',{focus:false}))return;
+   if (!$('profileSettings').open) resetProfileForm();
+   $('profileSettings').open=true;
+   const summary=$('profileSettingsSummary');
+   summary.focus({preventScroll:true});
+   summary.scrollIntoView({block:'start'});
+ };
  $('logout').onclick=async()=>{
    try { await api('/api/account/logout', {method:'POST'}); }
    catch (error) { toast(error.message, true); return; }
