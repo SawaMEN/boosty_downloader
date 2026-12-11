@@ -302,8 +302,8 @@ if [[ ! -f "$ETC/environment" ]]; then
   USERNAME="${BD_ADMIN_USER:-admin}"
   [[ "$USERNAME" =~ ^[A-Za-z0-9_.-]{3,32}$ ]] || die 'Логин администратора: 3–32 латинских символа, цифры, точка, дефис или подчёркивание'
   PASSWORD="${BD_ADMIN_PASSWORD:-$(openssl rand -hex 18)}"
-  [[ ${#PASSWORD} -ge 12 && ${#PASSWORD} -le 1024 && "$PASSWORD" =~ ^[A-Za-z0-9_.-]+$ ]] ||
-    die 'Пароль: не менее 12 латинских букв/цифр'
+  [[ ${#PASSWORD} -ge 6 && ${#PASSWORD} -le 1024 && "$PASSWORD" =~ ^[A-Za-z0-9_.-]+$ ]] ||
+    die 'Пароль: 6–1024 латинских букв, цифр, точек, дефисов или подчёркиваний'
   SECRET="$(openssl rand -base64 32 | tr -d '\n')"
   case "$PUBLIC_HOST" in
     127.0.0.1) LISTEN="127.0.0.1:$PORT";;

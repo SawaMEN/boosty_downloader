@@ -222,8 +222,8 @@ class BrowserE2E(unittest.TestCase):
         previous = self.context.request.get(registration_url).json()["registrationOpen"]
         user = "profile-" + secrets.token_hex(5)
         renamed = user + "-new"
-        password = "profile-test-password-123"
-        new_password = "profile-new-password-456"
+        password = "T3st!a"
+        new_password = "N3w!ab"
         member = self.browser.new_context(ignore_https_errors=True)
         try:
             self.assertEqual(self.context.request.post(

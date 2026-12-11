@@ -93,8 +93,8 @@ func New(cfg Config) (*App, error) {
 // offline selection in production. The internal constructor also supports
 // integration tests without changing process-global configuration.
 func newAppMode(cfg Config, sqlPrimary bool) (*App, error) {
-	if cfg.AdminUser == "" || len(cfg.AdminPassword) < 12 {
-		return nil, errors.New("задайте BD_ADMIN_USER и пароль BD_ADMIN_PASSWORD от 12 символов")
+	if cfg.AdminUser == "" || len(cfg.AdminPassword) < minPasswordChars {
+		return nil, errors.New("задайте BD_ADMIN_USER и пароль BD_ADMIN_PASSWORD от 6 символов")
 	}
 	if sqlPrimary {
 		for _, flag := range []string{"BD_SQLITE_SHADOW", "BD_SQLITE_VERIFY", "BD_SQLITE_MEDIA_SHADOW", "BD_SQLITE_CATALOG_READS"} {

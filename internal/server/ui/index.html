@@ -29,7 +29,7 @@
           <div class="password-field">
             <label for="loginPass">Пароль</label>
             <div class="password-control">
-              <input id="loginPass" name="password" type="password" autocomplete="current-password" required minlength="12">
+              <input id="loginPass" name="password" type="password" autocomplete="current-password" required maxlength="1024">
               <button id="togglePassword" class="btn subtle" type="button" aria-label="Показать пароль" aria-controls="loginPass" hidden>Показать</button>
             </div>
           </div>
@@ -121,8 +121,8 @@
             <div class="panel-head"><div><h2>Личные данные и безопасность</h2><p id="profileRole" class="muted small"></p></div></div>
             <form id="profileForm" class="form-grid">
               <label>Логин<input id="profileUsername" name="username" autocomplete="username" required minlength="3" maxlength="32" pattern="[A-Za-z0-9_.\-]{3,32}" spellcheck="false"><small class="muted">3–32 латинских символа, цифры, точка, дефис или подчёркивание.</small></label>
-              <label>Текущий пароль<input id="profileCurrentPassword" name="current-password" type="password" autocomplete="current-password" required minlength="12" maxlength="1024"></label>
-              <label>Новый пароль<input id="profileNewPassword" name="new-password" type="password" autocomplete="new-password" minlength="12" maxlength="1024"><small class="muted">От 12 байт. Оставьте пустым, если меняете только логин.</small></label>
+              <label>Текущий пароль<input id="profileCurrentPassword" name="current-password" type="password" autocomplete="current-password" required maxlength="1024"></label>
+              <label>Новый пароль<input id="profileNewPassword" name="new-password" type="password" autocomplete="new-password" minlength="6" maxlength="1024"><small class="muted">От 6 символов. Оставьте пустым, если меняете только логин.</small></label>
               <label>Повторите новый пароль<input id="profileConfirmPassword" type="password" autocomplete="new-password" maxlength="1024"></label>
               <p class="muted small">После сохранения другие сеансы будут завершены. Архивы, права доступа и подключение Boosty сохранятся.</p>
               <button id="profileSave" class="btn primary" type="submit">Сохранить изменения</button>

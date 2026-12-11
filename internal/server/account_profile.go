@@ -23,8 +23,10 @@ func (a *Accounts) changeProfile(expected Account, oldToken, peer, username, cur
 	if !usernamePattern.MatchString(username) {
 		return Account{}, "", errors.New("логин: 3–32 латинских символа, цифры, точка, дефис или подчёркивание")
 	}
-	if newPassword != "" && (len(newPassword) < 12 || len(newPassword) > 1024) {
-		return Account{}, "", errors.New("новый пароль должен содержать от 12 до 1024 байт")
+	if newPassword != "" {
+		if err := validateNewPassword(newPassword); err != nil {
+			return Account{}, "", err
+		}
 	}
 	if username == expected.Username && newPassword == "" {
 		return Account{}, "", errors.New("нет изменений")

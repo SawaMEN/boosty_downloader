@@ -55,7 +55,7 @@ func TestProfileCredentialsAndSessionRotation(t *testing.T) {
 		b, _ := json.Marshal(map[string]string{"username": user, "currentPassword": current, "newPassword": next})
 		return string(b)
 	}
-	good := body("renamed", "initial-password-123", "replacement-password-123")
+	good := body("renamed", "initial-password-123", "N3w!ab")
 	for _, c := range []struct {
 		token, body string
 		csrf        bool
@@ -108,7 +108,7 @@ func TestProfileCredentialsAndSessionRotation(t *testing.T) {
 	if _, err := reloaded.authenticate("renamed", "initial-password-123", "peer"); err == nil {
 		t.Fatal("old password accepted")
 	}
-	if _, err := reloaded.authenticate("renamed", "replacement-password-123", "peer"); err != nil {
+	if _, err := reloaded.authenticate("renamed", "N3w!ab", "peer"); err != nil {
 		t.Fatal(err)
 	}
 	if _, ok := reloaded.current(cookies[0].Value); !ok {

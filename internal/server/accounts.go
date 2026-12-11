@@ -18,11 +18,14 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 )
 
 // PBKDF2-HMAC-SHA256 in the Go standard library, with per-user random salt.
 // The stored format includes parameters for future migration to Argon2id.
 const passwordIterations = 310000
+const minPasswordChars = 6
+const maxPasswordBytes = 1024
 const sessionTTL = 7 * 24 * time.Hour
 const sessionCookie = "bd_session"
 
@@ -86,9 +89,16 @@ func passwordKey(pass string, salt []byte, count int) []byte {
 	}
 	return out
 }
+func validateNewPassword(password string) error {
+	if len(password) > maxPasswordBytes || !utf8.ValidString(password) || utf8.RuneCountInString(password) < minPasswordChars {
+		return errors.New("пароль должен содержать не менее 6 символов и не более 1024 байт")
+	}
+	return nil
+}
+
 func hashPassword(password string) (string, error) {
-	if len(password) < 12 || len(password) > 1024 {
-		return "", errors.New("пароль должен содержать от 12 до 1024 байт")
+	if err := validateNewPassword(password); err != nil {
+		return "", err
 	}
 	salt := make([]byte, 24)
 	if _, err := rand.Read(salt); err != nil {
@@ -228,7 +238,9 @@ func (a *Accounts) authenticateWith(user, password, peer string, verify func(str
 	}
 	a.mu.Unlock()
 
-	if len(password) < 12 || len(password) > 1024 || !usernamePattern.MatchString(user) {
+	// Keep previously stored passwords valid, including multi-byte passwords
+	// accepted by the former byte-count policy.
+	if len(password) == 0 || len(password) > maxPasswordBytes || !usernamePattern.MatchString(user) {
 		return Account{}, errors.New("неверный логин или пароль")
 	}
 	// Unknown names still perform the same bounded password derivation.
