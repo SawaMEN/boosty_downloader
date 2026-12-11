@@ -104,7 +104,14 @@ install_packages() {
     DEBIAN_FRONTEND=noninteractive apt-get install -y "$@"
   elif command -v dnf >/dev/null; then dnf install -y "$@"
   elif command -v zypper >/dev/null; then zypper --non-interactive install "$@"
-  elif command -v pacman >/dev/null; then pacman -Sy --noconfirm --needed "$@"
+  elif command -v pacman >/dev/null; then
+    local -a packages=()
+    local package
+    for package in "$@"; do
+      if [[ "$package" == python3 ]]; then package=python; fi
+      packages+=("$package")
+    done
+    pacman -S --noconfirm --needed "${packages[@]}"
   else die "Установите системные пакеты вручную: $*"; fi
 }
 require_command() {

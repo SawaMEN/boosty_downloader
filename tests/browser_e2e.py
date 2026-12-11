@@ -750,6 +750,31 @@ class BrowserE2E(unittest.TestCase):
         expect(page.locator("#accessToken")).to_have_value("")
 
 
+    def test_video_setup_progress_and_verified_profile(self):
+        self.login()
+        page = self.page
+        run = "a" * 32
+        queued = []
+        def setup(route):
+            if route.request.method == "POST":
+                queued.append(True)
+                route.fulfill(status=202, json={"runId": run})
+            else:
+                route.fulfill(json={"available": True, "pendingRunId": "",
+                                    "status": {"runId": run, "state": "updated",
+                                               "detail": "Пакеты установлены"} if queued else {}})
+        page.route("**/api/admin/video/setup", setup)
+        page.route("**/api/admin/video?probe=1", lambda route: route.fulfill(json={
+            "hardware": {"profile": {"backend": "cpu", "codec": "h264", "verified": True}},
+            "diagnostics": {}, "archives": [], "jobs": {}}))
+        page.on("dialog", lambda dialog: dialog.accept())
+        page.locator('#navigation [data-page="settings"]').click()
+        page.locator('[data-settings="video"]').click()
+        expect(page.locator("#adminVideoSetup")).to_be_enabled()
+        page.locator("#adminVideoSetup").click()
+        expect(page.locator("#adminVideoSetupStatus")).to_contain_text("подтверждён CPU / H264")
+        self.assertEqual(len(queued), 1)
+
     def test_boosty_connection_wizard_methods(self):
         self.login()
         page = self.page

@@ -270,3 +270,21 @@ func TestConfirmedUpdateCandidate(t *testing.T) {
 		t.Fatal("unpinned apply accepted")
 	}
 }
+
+func TestVideoSetupQueueSharesMaintenanceLock(t *testing.T) {
+	root := t.TempDir()
+	run, err := queueHostUpdate(root, "video-setup", nil)
+	if err != nil || pendingUpdateRun(root) != run {
+		t.Fatal("video setup request not published", err)
+	}
+	data, err := os.ReadFile(filepath.Join(root, updateRequestFile))
+	if err != nil || string(data) != "video-setup "+run+"\n" {
+		t.Fatal("unexpected request format", err)
+	}
+	if _, err := queueHostUpdate(root, "check", nil); err == nil {
+		t.Fatal("another maintenance operation replaced video setup")
+	}
+	if _, err := queueHostUpdate(t.TempDir(), "arbitrary", nil); err == nil {
+		t.Fatal("unknown operation accepted")
+	}
+}

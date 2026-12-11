@@ -300,8 +300,13 @@ async function runVideoSetup() {
     }
     if (!finished) throw new Error('Время ожидания истекло. Проверьте состояние службы.');
     label.textContent = 'Пакеты установлены. Проверяем кодирование…';
-    await loadVideoReport(true);
-    label.textContent = 'Установка завершена. Результаты реального кодирования приведены ниже.';
+    const report = await loadVideoReport(true);
+    const profile = report?.hardware?.profile;
+    if (!profile?.verified) {
+      label.textContent = 'Пакеты установлены, но рабочий кодер не подтверждён. Причины указаны ниже.';
+    } else {
+      label.textContent = 'Готово: подтверждён ' + profile.backend.toUpperCase() + ' / ' + profile.codec.toUpperCase() + '. Рекомендуемый профиль доступен ниже.';
+    }
   } catch (error) {
     label.textContent = error.message;
   } finally {
@@ -339,7 +344,8 @@ async function loadVideoReport(active){
     const jobs=Object.entries(data.jobs||{}).sort((a,b)=>new Date(b[1].updatedAt)-new Date(a[1].updatedAt)).slice(0,12);
     if(jobs.length)task.append(text('h4','Последние задачи кодирования'));
     for(const [id,item] of jobs){task.append(text('p',`${item.state==='done'?'Готово':item.state==='running'?'Обработка':item.state==='skipped'?'Пропущено':'Ошибка'} · ${id} · ${item.backend||''} · ${item.message||''}`,'muted small'))}
-  }catch(e){$('adminVideoDiagnostics').replaceChildren(text('p',e.message,'error'));$('adminHardwareReport').replaceChildren(text('p',e.message,'error'))}
+    return data;
+  }catch(e){$('adminVideoDiagnostics').replaceChildren(text('p',e.message,'error'));$('adminHardwareReport').replaceChildren(text('p',e.message,'error'));return null}
   finally{button.disabled=false}
 }
 async function enqueueAdminVideo(){

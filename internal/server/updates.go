@@ -193,6 +193,14 @@ func pendingUpdateRun(root string) string {
 // Publish a complete request in one operation without replacing a queued or
 // running operation. The host removes the request after writing its outcome.
 func queueHostUpdate(root, action string, candidate *updateCandidate) (string, error) {
+	switch action {
+	case "check", "apply", "rollback", "video-setup":
+	default:
+		return "", errors.New("неизвестная системная операция")
+	}
+	if action != "apply" && candidate != nil {
+		return "", errors.New("лишние параметры операции")
+	}
 	if action == "apply" && (candidate == nil || !candidate.valid()) {
 		return "", errors.New("неподтверждённая сборка")
 	}

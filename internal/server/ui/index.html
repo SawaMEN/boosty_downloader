@@ -320,15 +320,22 @@
     <div class="panel-head"><h2 id="boostyEntryTitle">Подключение Boosty</h2><button class="icon-btn" id="closeBoostyEntry" type="button" aria-label="Закрыть"><span class="glyph close" aria-hidden="true"></span></button></div>
     <div class="instruction boosty-login-intro">
       <h3>1. Войдите в свой аккаунт на Boosty</h3>
-      <p>Откройте официальный сайт, выберите привычный способ входа и завершите авторизацию там. Пароль Boosty вводится только на официальном сайте.</p>
+      <p>На официальном сайте нажмите «Войти». Используйте тот же способ, которым уже входили: электронная почта, социальная сеть или номер телефона (если доступен). Пароль и код подтверждения вводите только на Boosty.</p>
       <a class="btn subtle" href="https://boosty.to/" target="_blank" rel="noopener noreferrer">Открыть Boosty <span class="glyph external" aria-hidden="true"></span></a>
-      <p class="muted small">Вход на сайте сам по себе не подключает загрузчик. Для подключения нужны уже полученные вами разрешённые данные доступа.</p>
+      <p class="muted small">Вход на сайте не передаёт автоматически доступ загрузчику. Если у вас нет готовых данных подключения, см. справку ниже.</p>
     </div>
-    <h3>2. Выберите способ передачи данных</h3>
-    <div class="tab-bar" aria-label="Способы подключения">
-      <button type="button" class="tab active" data-connect="cookie" aria-pressed="true">Вставить JSON</button>
-      <button type="button" class="tab" data-connect="file" aria-pressed="false">Из файла JSON</button>
-      <button type="button" class="tab" data-connect="tokens" aria-pressed="false">Отдельные поля</button>
+    <details class="instruction boosty-login-help" open>
+      <summary>У меня нет данных подключения. Что делать?</summary>
+      <p>Обычный вход на Boosty и подключение стороннего загрузчика — разные действия. Публичный механизм выдачи доступа этому приложению пока не подтверждён. Не нужно искать пароль Boosty или вводить коды из SMS сюда.</p>
+      <p>Открытые публикации можно просматривать без подключения аккаунта. Для личных подписок требуется разрешённый доступ.</p>
+      <a class="btn subtle" href="https://boosty.to/app/help" target="_blank" rel="noopener noreferrer">Справка Boosty</a>
+      <button id="boostyPublicBrowse" class="btn subtle" type="button">Перейти к публикациям</button>
+    </details>
+    <h3>2. У меня уже есть данные подключения</h3>
+    <div class="tab-bar boosty-method-options" aria-label="Способы импорта доступа">
+      <button type="button" class="tab active" data-connect="cookie" aria-pressed="true">Вставить готовый текст</button>
+      <button type="button" class="tab" data-connect="file" aria-pressed="false">Выбрать файл</button>
+      <button type="button" class="tab" data-connect="tokens" aria-pressed="false">Расширенный способ</button>
     </div>
     <div id="cookieFields" class="form-grid">
       <p class="muted">Если у вас уже есть разрешённые данные доступа одним текстом в формате JSON, вставьте их целиком в поле ниже. Не вставляйте пароль, коды подтверждения или данные другого пользователя.</p>

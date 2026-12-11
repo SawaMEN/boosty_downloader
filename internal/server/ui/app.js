@@ -659,6 +659,7 @@ function events(){
    resetBoostyEntry();
    selectBoostyMethod('cookie');
    $('boostyTransportWarning').hidden = location.protocol === 'https:';
+   $('boostyPublicBrowse').hidden = !permissionValue('browsePosts');
    openDialog('boostyEntryDialog');
  };
  $('closeBoostyEntry').onclick=()=>$('boostyEntryDialog').close();
@@ -669,6 +670,7 @@ function events(){
    $('boostyFeedback').textContent='';
    selectBoostyMethod(button.dataset.connect);
  };
+ $('boostyPublicBrowse').onclick=()=>{if(!boostyConnectionBusy){$('boostyEntryDialog').close();nav('browse')}};
  $('copyBoostyExample').onclick=copyBoostyExample;
  $('boostyAuthFile').onchange=updateBoostyFile;
  $('connectCookie').onclick=()=>connectBoosty('cookie');
