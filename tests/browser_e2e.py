@@ -796,6 +796,19 @@ class BrowserE2E(unittest.TestCase):
         expect(page.locator("#boostyFeedback")).to_contain_text("Boosty не подтвердил ключ")
         self.assertEqual(submitted[0]["method"], "verified")
         self.assertEqual(submitted[0]["accessToken"], "fixture-key")
+        # Synthetic exported key; unrelated fields must not leave the browser.
+        supplied = base64.b64encode(json.dumps({
+            "authorization": "Bearer fixture-exported-key",
+            "expires_in": int(time.time() * 1000) + 600000,
+            "full_cookie": "synthetic-unrelated-data",
+        }).encode()).decode()
+        page.locator("#boostyLoginValue").fill(supplied)
+        page.locator("#connectBoostyValue").click()
+        expect(page.locator("#boostyFeedback")).to_contain_text("Boosty не подтвердил ключ")
+        self.assertEqual(submitted[1], {
+            "method": "verified", "accessToken": "fixture-exported-key",
+            "refreshToken": "", "deviceId": "",
+        })
         page.keyboard.press("Escape")
         expect(page.locator("#boostyEntryDialog")).to_be_hidden()
         page.locator("#openBoostyEntry").click()
