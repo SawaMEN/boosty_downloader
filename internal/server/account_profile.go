@@ -10,10 +10,10 @@ import (
 )
 
 var (
-	errProfileSession = errors.New("сеанс завершён; войдите снова")
+	errProfileSession  = errors.New("сеанс завершён; войдите снова")
 	errProfileConflict = errors.New("логин уже занят")
-	errProfileChanged = errors.New("учётная запись изменилась; повторите операцию")
-	errProfileSave = errors.New("не удалось сохранить профиль")
+	errProfileChanged  = errors.New("учётная запись изменилась; повторите операцию")
+	errProfileSave     = errors.New("не удалось сохранить профиль")
 )
 
 // Change the credentials and rotate sessions in a single persisted account
@@ -91,9 +91,9 @@ func (a *Accounts) changeProfile(expected Account, oldToken, peer, username, cur
 
 func (a *App) updateProfile(w http.ResponseWriter, r *http.Request) {
 	var v struct {
-		Username string `json:"username"`
+		Username        string `json:"username"`
 		CurrentPassword string `json:"currentPassword"`
-		NewPassword string `json:"newPassword"`
+		NewPassword     string `json:"newPassword"`
 	}
 	if decodeRequest(w, r, &v) != nil {
 		return

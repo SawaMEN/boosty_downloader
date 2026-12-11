@@ -215,6 +215,54 @@ class BrowserE2E(unittest.TestCase):
         expect(page.locator("#loginScreen")).to_be_hidden()
         expect(page.locator("#userName")).to_have_text(ADMIN_USER)
 
+    def test_profile_changes_credentials_in_real_browser(self):
+        self.login()
+        headers = {"X-BD-Request": "1"}
+        registration_url = self.url + "/api/admin/registration"
+        previous = self.context.request.get(registration_url).json()["registrationOpen"]
+        user = "profile-" + secrets.token_hex(5)
+        renamed = user + "-new"
+        password = "profile-test-password-123"
+        new_password = "profile-new-password-456"
+        member = self.browser.new_context(ignore_https_errors=True)
+        try:
+            self.assertEqual(self.context.request.post(
+                registration_url, headers=headers, data={"registrationOpen": True}).status, 200)
+            self.assertEqual(member.request.post(
+                self.url + "/api/account/register", headers=headers,
+                data={"username": user, "password": password}).status, 201)
+            page = member.new_page()
+            page.goto(self.url, wait_until="domcontentloaded")
+            expect(page.locator("#appScreen")).to_be_visible()
+            before = member.request.get(self.url + "/api/account").json()
+            page.locator('#navigation [data-page="profile"]').click()
+            expect(page.locator("#profileUsername")).to_have_value(user)
+            page.locator("#profileUsername").fill(renamed)
+            page.locator("#profileCurrentPassword").fill(password)
+            page.locator("#profileNewPassword").fill(new_password)
+            page.locator("#profileConfirmPassword").fill("mismatched-password")
+            page.locator("#profileSave").click()
+            expect(page.locator("#profileError")).to_have_text("Новые пароли не совпадают.")
+            page.locator("#profileConfirmPassword").fill(new_password)
+            page.locator("#profileSave").click()
+            expect(page.locator("#profileStatus")).to_contain_text("Изменения сохранены")
+            expect(page.locator("#profileCurrentPassword")).to_have_value("")
+            expect(page.locator("#userName")).to_have_text(renamed)
+            after = member.request.get(self.url + "/api/account").json()
+            self.assertEqual(before["id"], after["id"])
+            self.assertFalse(after["admin"])
+            page.locator("#logout").click()
+            expect(page.locator("#loginScreen")).to_be_visible()
+            page.locator("#loginUser").fill(renamed)
+            page.locator("#loginPass").fill(new_password)
+            page.locator("#loginForm button[type=submit]").click()
+            expect(page.locator("#appScreen")).to_be_visible()
+            expect(page.locator("#userName")).to_have_text(renamed)
+        finally:
+            member.close()
+            self.context.request.post(
+                registration_url, headers=headers, data={"registrationOpen": previous})
+
     def test_fresh_tab_opens_login_while_panel_assets_and_registration_are_pending(self):
         page = self.page
         pending = {}
