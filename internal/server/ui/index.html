@@ -317,35 +317,49 @@
     <div class="panel-head"><h2 id="authorEntryTitle">Добавить автора</h2><button class="icon-btn" id="closeAuthorEntry" type="button" aria-label="Закрыть"><span class="glyph close" aria-hidden="true"></span></button></div>
     <form id="saveAuthorForm" class="form-grid"><label>Имя автора Boosty<input id="saveAuthorInput" autocomplete="off" required minlength="1" maxlength="128" autofocus></label><button class="btn primary" type="submit">Добавить в избранное</button></form>
   </dialog>
-  <dialog id="boostyEntryDialog" class="modal card drawer" aria-labelledby="boostyEntryTitle">
-    <div class="panel-head"><h2 id="boostyEntryTitle">Подключение Boosty</h2><button class="icon-btn" id="closeBoostyEntry" type="button" aria-label="Закрыть"><span class="glyph close" aria-hidden="true"></span></button></div>
-    <div class="boosty-login-step">
-      <h3>1. Откройте Boosty</h3>
-      <p class="muted">Войдите на официальном сайте под своим аккаунтом. Пароль и код подтверждения вводятся только там.</p>
-      <a class="btn subtle" href="https://boosty.to/" target="_blank" rel="noopener noreferrer">Открыть Boosty <span class="glyph external" aria-hidden="true"></span></a>
-    </div>
-    <div class="boosty-login-step">
-      <h3>2. Вставьте готовый ключ подключения</h3>
-      <p class="muted">Если у вас уже есть ключ для своего аккаунта, в том числе готовый токен из lowfc Boosty Downloader, вставьте его целиком. Формат определяется автоматически.</p>
-      <label>Ключ подключения<input id="boostyLoginValue" type="password" autocomplete="off" spellcheck="false" maxlength="65536" placeholder="Вставьте полученный ключ"></label>
-      <div class="boosty-login-actions">
-        <button id="pasteBoostyValue" class="btn subtle" type="button">Вставить из буфера</button>
-        <button id="showBoostyValue" class="btn subtle" type="button" aria-pressed="false">Показать</button>
+  <dialog id="boostyEntryDialog" class="modal card drawer boosty-connect" aria-labelledby="boostyEntryTitle">
+    <div class="panel-head"><div><h2 id="boostyEntryTitle">Вход в Boosty</h2><p class="muted small">Подключите свой аккаунт для работы с доступными вам публикациями.</p></div><button class="icon-btn" id="closeBoostyEntry" type="button" aria-label="Закрыть"><span class="glyph close" aria-hidden="true"></span></button></div>
+    <div class="boosty-connect-step">
+      <span class="boosty-step-number" aria-hidden="true">1</span>
+      <div>
+        <h3>Войдите на сайте Boosty</h3>
+        <p>Откройте сайт в новой вкладке и войдите привычным способом. Здесь пароль от Boosty вводить не нужно.</p>
+        <a class="btn subtle" href="https://boosty.to/" target="_blank" rel="noopener noreferrer">Открыть Boosty <span class="glyph external" aria-hidden="true"></span></a>
       </div>
-      <details class="instruction"><summary>У меня ещё нет ключа</summary>
-        <p>Обычный вход на сайте не выдаёт этому загрузчику доступ автоматически. Сейчас поддерживается подключение уже имеющегося разрешённого ключа. Первичное получение ключа через официальный интерфейс выдачи доступа пока не реализовано.</p>
-        <button id="boostyPublicBrowse" class="btn subtle" type="button">Продолжить без подключения</button>
-      </details>
     </div>
-    <div class="boosty-login-step">
-      <h3>3. Подключите аккаунт</h3>
-      <p class="muted">Сначала проверим доступ к вашим подпискам. Старое подключение сохраняется, если проверка не пройдёт.</p>
-      <button id="connectBoostyValue" class="btn primary full" type="button">Подключить и проверить</button>
-      <p id="boostyFeedback" class="error" role="alert"></p>
-      <p id="boostyLoginStatus" class="muted small" role="status" aria-live="polite"></p>
+    <div class="boosty-connect-step">
+      <span class="boosty-step-number" aria-hidden="true">2</span>
+      <div>
+        <h3>Подготовьте ключ доступа</h3>
+        <p>Если вам уже выдали ключ для подключения вашего аккаунта к приложению, скопируйте его целиком.</p>
+        <details class="instruction" id="boostyNoKey">
+          <summary>Где получить ключ?</summary>
+          <p>Официальный способ выдачи ключей сторонним загрузчикам не подтверждён. Обычный вход на сайте сам по себе ключ не выдаёт. Уточните у поддержки Boosty, можно ли подключить стороннее приложение к вашему аккаунту.</p>
+          <a class="btn subtle" href="https://boosty.to/knowledge-base/ru" target="_blank" rel="noopener noreferrer">Справка Boosty <span class="glyph external" aria-hidden="true"></span></a>
+          <button id="copyBoostySupportRequest" class="btn subtle" type="button">Скопировать вопрос для поддержки</button>
+          <p id="boostySupportCopyStatus" class="muted small" role="status"></p>
+        </details>
+      </div>
     </div>
-    <p id="boostyTransportWarning" class="error" hidden>Не передавайте ключи по открытому HTTP через интернет. Используйте HTTPS, локальный доступ или защищённый туннель.</p>
-    <p class="muted small">Ключ равнозначен секрету входа. Никому его не передавайте. Пароль и полный набор браузерных cookies загрузчику не нужны.</p>
+    <div class="boosty-connect-step">
+      <span class="boosty-step-number" aria-hidden="true">3</span>
+      <div>
+        <h3>Вставьте ключ и подключитесь</h3>
+        <label for="boostyLoginValue">Ключ доступа</label>
+        <input id="boostyLoginValue" type="password" autocomplete="off" spellcheck="false" maxlength="65536" placeholder="Вставьте ключ целиком">
+        <div class="boosty-login-actions">
+          <button id="pasteBoostyValue" class="btn subtle" type="button">Вставить из буфера</button>
+          <button id="showBoostyValue" class="btn subtle" type="button" aria-pressed="false">Показать</button>
+        </div>
+        <p class="muted small">Обычный ключ и ранее сохранённые данные подключения распознаются автоматически. Пароли, коды подтверждения и данные чужих аккаунтов не подходят.</p>
+        <button id="connectBoostyValue" class="btn primary full" type="button">Подключить аккаунт</button>
+        <p id="boostyFeedback" class="error" role="alert"></p>
+        <p id="boostyLoginStatus" class="muted small" role="status" aria-live="polite"></p>
+      </div>
+    </div>
+    <p id="boostyTransportWarning" class="error" hidden>Подключение открыто через HTTP. Передавайте ключ только по HTTPS или через защищённый локальный туннель.</p>
+    <button id="boostyPublicBrowse" class="btn subtle full" type="button">Продолжить без входа</button>
+    <p class="muted small">Доступ проверяется перед сохранением. При ошибке прежнее подключение не меняется.</p>
   </dialog>
   <dialog id="archiveDialog" class="modal card drawer" aria-labelledby="archiveDialogTitle"><div class="panel-head"><div><h2 id="archiveDialogTitle">Сохранить публикацию</h2></div><button id="closeArchive" class="icon-btn" aria-label="Закрыть"><span class="glyph close" aria-hidden="true"></span></button></div><p class="muted">Будет сохранён исходный текст и изображения. Опции включаются в настройках.</p><label class="check compact"><input type="checkbox" id="archiveComments" checked> Комментарии и ответы</label><label class="check compact"><input type="checkbox" id="archiveFiles" checked> Прикреплённые файлы</label><label class="check compact"><input type="checkbox" id="archiveVideo" checked> Видео</label><label class="check compact"><input type="checkbox" id="archiveAudio" checked> Аудио</label><label class="check compact"><input type="checkbox" id="archiveSync"> Автоматически проверять обновления</label><button id="confirmArchive" class="btn primary full">Добавить в очередь <span class="glyph arrow-right" aria-hidden="true"></span></button></dialog>
   <dialog id="revisionsDialog" class="modal card" aria-labelledby="revisionsDialogTitle"><div class="panel-head"><div><h2 id="revisionsDialogTitle">История версий</h2></div><button id="closeRevisions" class="icon-btn" type="button" aria-label="Закрыть"><span class="glyph close" aria-hidden="true"></span></button></div><p class="muted small">История доступна только владельцу. Медиафайлы повторно не копируются, используются жёсткие ссылки. Лимит истории задаётся в настройках сервера.</p><div id="revisionsList" class="participant-list"></div></dialog>

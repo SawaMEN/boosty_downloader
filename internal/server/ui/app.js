@@ -7,6 +7,7 @@ let feedRequest = 0;
 let sessionCheckPending = false;
 let boostyConnectionBusy = false;
 let boostyConnectionRevision = 0;
+let boostyVerifiedOwner = '';
 const optionNames=['Comments','Files','Video','Audio','Sync'];
 const text = (tag,value,cls) => {const node=document.createElement(tag);node.textContent=String(value??'');if(cls)node.className=cls;return node};
 function el(tag,cls,attrs={}){const node=document.createElement(tag);if(cls)node.className=cls;for(const [key,value] of Object.entries(attrs))node.setAttribute(key,value);return node}
@@ -343,13 +344,15 @@ async function refreshBoosty() {
     const {connected} = await api('/api/auth');
     if (state.user?.id !== user.id) return;
     state.boosty = connected;
-    $('connectionText').textContent = connected ? 'Данные подключения сохранены' : 'Подключите аккаунт Boosty';
-    $('connectionDetail').textContent = connected ? 'Нажмите «Проверить подключение», чтобы подтвердить доступ к Boosty.' : 'Для закрытых публикаций нужен аккаунт с подпиской.';
+    if (!connected) boostyVerifiedOwner = '';
+    const verified = connected && boostyVerifiedOwner === user.id;
+    $('connectionText').textContent = verified ? 'Аккаунт Boosty подключён' : connected ? 'Данные подключения сохранены' : 'Подключите аккаунт Boosty';
+    $('connectionDetail').textContent = verified ? 'Доступ подтверждён. Можно открывать доступные публикации.' : connected ? 'Нажмите «Проверить подключение», чтобы подтвердить доступ к Boosty.' : 'Для закрытых публикаций нужен аккаунт с подпиской.';
     $('checkBoosty').hidden = !connected;
     $('disconnectBoosty').hidden = !connected || !permissionValue('connectBoosty');
     $('openBoostyEntry').hidden = !permissionValue('connectBoosty');
     $('openBoostyEntry').textContent = connected ? 'Обновить подключение' : 'Подключить';
-    $('statAccount').textContent = connected ? 'Данные сохранены' : 'Не подключён';
+    $('statAccount').textContent = verified ? 'Подключён' : connected ? 'Данные сохранены' : 'Не подключён';
   } catch (error) { toast(error.message, true); }
 }
 function urlParams(url){return encodeURIComponent(url)}
@@ -455,6 +458,8 @@ function resetBoostyEntry() {
   $('showBoostyValue').setAttribute('aria-pressed', 'false');
   $('boostyFeedback').textContent = '';
   $('boostyLoginStatus').textContent = '';
+  $('boostySupportCopyStatus').textContent = '';
+  $('boostyNoKey').open = false;
 }
 // Interpret only a key explicitly supplied by the user. Never access
 // third-party browser storage or transfer an imported cookie collection.
@@ -481,6 +486,16 @@ function suppliedBoostyKey(input) {
   const deviceId = typeof data?.deviceId === 'string' ? data.deviceId.trim() : '';
   return {method:'verified', accessToken, refreshToken, deviceId};
 }
+async function copyBoostySupportRequest() {
+  const request = 'Здравствуйте! Можно ли выдать ограниченный ключ доступа или подключить стороннее приложение к моему аккаунту Boosty для работы с доступными мне публикациями? Подскажите официальный порядок подключения.';
+  const status = $('boostySupportCopyStatus');
+  try {
+    await navigator.clipboard.writeText(request);
+    status.textContent = 'Вопрос скопирован. Отправьте его поддержке Boosty.';
+  } catch {
+    status.textContent = request;
+  }
+}
 async function pasteBoostyValue() {
   const field = $('boostyLoginValue');
   try {
@@ -504,6 +519,7 @@ async function connectBoostyValue() {
     status.textContent = 'Проверяем доступ к Boosty…';
     await api('/api/auth', {method:'POST', body, signal:AbortSignal.timeout(35000)});
     ++boostyConnectionRevision;
+    boostyVerifiedOwner = state.user.id;
     $('boostyEntryDialog').close();
     await refreshBoosty();
     $('boostyCheckStatus').textContent = 'Подключение подтверждено.';
@@ -528,13 +544,16 @@ async function checkBoostyConnection() {
   try {
     await api('/api/auth/check', {method:'POST', signal:AbortSignal.timeout(35000)});
     if (revision !== boostyConnectionRevision) return;
+    boostyVerifiedOwner = state.user.id;
     status.textContent = 'Подключение подтверждено: Boosty ответил на запрос.';
     $('connectionText').textContent = 'Аккаунт Boosty подключён';
     $('connectionDetail').textContent = 'Доступ подтверждён. Можно открывать доступные публикации.';
     $('statAccount').textContent = 'Подключён';
   } catch (error) {
     if (revision !== boostyConnectionRevision) return;
+    boostyVerifiedOwner = '';
     status.textContent = error.message;
+    await refreshBoosty();
   } finally {
     button.disabled = false;
   }
@@ -688,6 +707,7 @@ function events(){
  $('boostyEntryDialog').addEventListener('close', resetBoostyEntry);
  $('boostyPublicBrowse').onclick=()=>{if(!boostyConnectionBusy){$('boostyEntryDialog').close();nav('browse')}};
  $('pasteBoostyValue').onclick=pasteBoostyValue;
+ $('copyBoostySupportRequest').onclick=copyBoostySupportRequest;
  $('showBoostyValue').onclick=()=>{
    const field=$('boostyLoginValue'), show=field.type==='password';
    field.type=show?'text':'password';
@@ -696,7 +716,7 @@ function events(){
  };
  $('connectBoostyValue').onclick=connectBoostyValue;
  $('checkBoosty').onclick=checkBoostyConnection;
- $('disconnectBoosty').onclick=async()=>{if(!confirm('Отключить аккаунт Boosty? Сохранённые архивы останутся.'))return;try{await api('/api/auth',{method:'DELETE'});++boostyConnectionRevision;$('boostyCheckStatus').textContent='';refreshBoosty();toast('Boosty отключён')}catch(e){toast(e.message,true)}};
+ $('disconnectBoosty').onclick=async()=>{if(!confirm('Отключить аккаунт Boosty? Сохранённые архивы останутся.'))return;try{await api('/api/auth',{method:'DELETE'});++boostyConnectionRevision;boostyVerifiedOwner='';$('boostyCheckStatus').textContent='';refreshBoosty();toast('Boosty отключён')}catch(e){toast(e.message,true)}};
  
  for(const key of optionNames){const control=$('option'+key);const saved=preferenceGet('option'+key);control.checked=saved==='true'||(saved===null&&key!=='Sync');control.onchange=()=>preferenceSet('option'+key,String(control.checked))}
  libraryEvents();
