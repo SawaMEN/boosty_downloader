@@ -57,14 +57,12 @@ func (s *Storage) commitImportPage(current AuthorImport, feed boosty.FeedResult,
 			return current, nil, errors.New("недопустимый идентификатор поста")
 		}
 		if state := known[post.ID]; state != importPostUnknown {
-			if state == importPostTrashed {
+			if state == importPostTrashed && !next.Incremental {
 				return current, nil, errors.New("архив находится в корзине — сначала восстановите его")
 			}
+			// A pinned or reordered known post is not a reliable boundary
+			// for discovery. Scan the bounded page range, never resurrect trash.
 			next.Skipped++
-			if next.Incremental {
-				stop = true
-				break
-			}
 			continue
 		}
 		id, err := randomHex(12)
@@ -94,6 +92,7 @@ func (s *Storage) commitImportPage(current AuthorImport, feed boosty.FeedResult,
 	if stop || !feed.HasMore || feed.NextOffset == "" || len(feed.Posts) == 0 {
 		next.State = "done"
 		next.Error = ""
+		next.LastCheckedAt = now
 	} else {
 		if invalidOffset || len(feed.NextOffset) > 200 || strings.ContainsAny(feed.NextOffset, "\r\n") || feed.NextOffset == current.NextOffset {
 			return current, nil, errors.New("Boosty возвратил повторяющийся или неверный offset списка постов")

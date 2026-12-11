@@ -100,7 +100,7 @@ func TestImportPageRejectsCancellationAndRollsBack(t *testing.T) {
 	}
 }
 
-func TestImportPageIncrementalBoundary(t *testing.T) {
+func TestImportPageIncrementalSkipsKnownPinnedPosts(t *testing.T) {
 	s, _, v := importBatchFixture(t, true)
 	if err := s.upsert(Job{ID: "known", OwnerID: v.OwnerID, Author: v.Author, PostID: "known", State: "done"}); err != nil {
 		t.Fatal(err)
@@ -109,8 +109,8 @@ func TestImportPageIncrementalBoundary(t *testing.T) {
 		{ID: "new", HasAccess: true}, {ID: "known", HasAccess: true}, {ID: "older", HasAccess: true},
 	}, HasMore: true, NextOffset: "next"}
 	next, ids, err := s.commitImportPage(v, feed, 100, false)
-	if err != nil || next.State != "done" || next.Scanned != 2 || next.Skipped != 1 || len(ids) != 1 {
-		t.Fatalf("incremental boundary changed: %+v %v", next, err)
+	if err != nil || next.State != "running" || next.Scanned != 3 || next.Skipped != 1 || len(ids) != 2 || next.NextOffset != "next" {
+		t.Fatalf("incremental scan stopped at known post: %+v %v", next, err)
 	}
 }
 

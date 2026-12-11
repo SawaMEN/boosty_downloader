@@ -50,7 +50,7 @@ func (s *Storage) prepareManualSync(owner, author string, postLimit, importLimit
 		if v.State == "queued" || v.State == "running" {
 			busy[key] = true
 		}
-		if old, ok := latest[key]; !ok || v.CreatedAt.After(old.CreatedAt) {
+		if old, ok := latest[key]; !ok || v.CreatedAt.After(old.CreatedAt) || (v.CreatedAt.Equal(old.CreatedAt) && v.ID > old.ID) {
 			latest[key] = cloneStorageImport(*v)
 		}
 	}

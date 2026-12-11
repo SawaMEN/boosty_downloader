@@ -59,7 +59,7 @@ func selectDueImports(records map[string]*AuthorImport, now time.Time, interval 
 	selected := make(importScheduleHeap, 0, min(limit, len(groups)))
 	for _, group := range groups {
 		v := group.latest
-		if group.busy || !(v.State == "done" || (v.State == "failed" && v.Incremental)) || !v.AutoSync ||
+		if group.busy || !(v.State == "done" || v.State == "failed" || v.State == "canceled") || !v.AutoSync ||
 			v.UpdatedAt.IsZero() || now.Sub(v.UpdatedAt) < interval || (allowed != nil && !allowed(v.OwnerID)) {
 			continue
 		}

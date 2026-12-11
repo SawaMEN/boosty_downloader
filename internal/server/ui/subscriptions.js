@@ -154,7 +154,7 @@ async function refreshImports(){
       const card=el('article','import-item');const info=el('div','import-main');
       info.append(text('strong',item.title||item.author));
       let status={queued:'Ожидает',running:'Поиск постов…',done:'Поиск завершён',failed:'Ошибка поиска',canceled:'Поиск остановлен'}[item.state]||item.state;
-      if(item.limited)status+=' · достигнут выбранный лимит';
+      if(item.limited)status+=' · достигнут лимит поиска';
       info.append(text('div',`${status} · просмотрено ${item.scanned}, добавлено ${item.queued}, пропущено ${item.skipped}`,'muted small'));
       if (item.lastCheckedAt && !item.lastCheckedAt.startsWith('0001-')) {
         const checked = new Date(item.lastCheckedAt).toLocaleString('ru-RU');
@@ -213,7 +213,7 @@ function subscriptionEvents(){
 
 async function synchronizeArchives(author) {
   if(!permissionValue('createArchives'))return;
-  if(!confirm(author?'Проверить новые посты автора '+author+' и обновить его сохранённые публикации?':'Проверить новых посты импортированных авторов и обновить сохранённые публикации?'))return;
+  if(!confirm(author?'Проверить новые посты автора '+author+' и обновить его сохранённые публикации?':'Проверить новые посты импортированных авторов и обновить сохранённые публикации?'))return;
   try {
     const result=await api('/api/sync',{method:'POST',body:{author}});
     toast('Посты в очереди: '+result.posts+' · поиск авторов: '+result.authors+(result.limited?' · лимит очереди, повторите после завершения':''));

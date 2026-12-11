@@ -24,7 +24,7 @@ func referenceDueImports(records map[string]*AuthorImport, now time.Time, interv
 	}
 	out := make([]*AuthorImport, 0, len(latest))
 	for key, v := range latest {
-		if !busy[key] && (v.State == "done" || (v.State == "failed" && v.Incremental)) && v.AutoSync &&
+		if !busy[key] && (v.State == "done" || v.State == "failed" || v.State == "canceled") && v.AutoSync &&
 			(allowed == nil || allowed(v.OwnerID)) && !v.UpdatedAt.IsZero() && now.Sub(v.UpdatedAt) >= interval {
 			out = append(out, v)
 		}

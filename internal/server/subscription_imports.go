@@ -40,7 +40,7 @@ type AuthorImport struct {
 	IncludeVideos   bool                  `json:"includeVideos"`
 	IncludeAudio    bool                  `json:"includeAudio"`
 	AutoSync        bool                  `json:"autoSync"`
-	Incremental     bool                  `json:"incremental,omitempty"` // Scheduled catch-up stops at the first previously discovered post.
+	Incremental     bool                  `json:"incremental,omitempty"` // Scheduled catch-up scans a bounded recent feed window.
 	Subscription    *CapturedSubscription `json:"subscription,omitempty"`
 }
 
@@ -342,7 +342,10 @@ func (s *Storage) setImportSchedule(owner, id string, enabled bool) error {
 	var jobs []Job
 	for _, j := range s.jobs {
 		if j.OwnerID == owner && j.DeletedAt == nil && strings.EqualFold(j.Author, v.Author) && j.AutoSync != enabled {
-			updated := *j
+			if j.State == "running" || j.State == "queued" {
+				return errors.New("сначала завершите активные загрузки автора")
+			}
+			updated := cloneStorageJob(*j)
 			updated.AutoSync = enabled
 			jobs = append(jobs, updated)
 		}
@@ -352,7 +355,7 @@ func (s *Storage) setImportSchedule(owner, id string, enabled bool) error {
 
 // scheduleDueImports reuses the latest import per author instead of creating
 // unbounded history entries every polling interval. The first catch-up pass
-// starts from the newest posts and stops on an already known post.
+// starts from the newest posts and skips already known posts.
 func (s *Storage) scheduleDueImports(now time.Time, interval time.Duration, limit int) ([]string, error) {
 	return s.scheduleDueImportsAllowed(now, interval, limit, nil)
 }
@@ -502,6 +505,7 @@ func (a *App) importWorker() {
 			} else {
 				v.State = "done"
 				v.Error = ""
+				v.LastCheckedAt = time.Now().UTC()
 			}
 			if a.ctx.Err() != nil {
 				v.State = "queued"
