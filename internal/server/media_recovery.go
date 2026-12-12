@@ -127,8 +127,12 @@ type mediaPostRefresh func(context.Context) (*boosty.Post, error)
 func downloadMediaWithRecovery(ctx context.Context, fetch mediaFetcher, refresh mediaPostRefresh, post *boosty.Post, media boosty.Media, dest string, expected int64) (int64, string, error) {
 	// Direct .part writes belong to this media only; nested remux
 	// attempts use their own scope and the segment cache stays separate.
+	if err := restoreMediaPauseCheckpoint(ctx, dest); err != nil {
+		return 0, "", err
+	}
 	ctx = withMediaStageBudget(ctx)
 	defer func() {
+		saveMediaPauseCheckpoint(ctx, dest)
 		_ = discardMediaPartial(ctx, dest+".part")
 		_ = os.Remove(dest + ".part.meta")
 	}()

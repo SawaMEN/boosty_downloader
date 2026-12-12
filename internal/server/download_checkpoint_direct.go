@@ -10,6 +10,8 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+
+	"golang.org/x/sys/unix"
 )
 
 const checkpointRecordName = "checkpoint.json"
@@ -126,6 +128,10 @@ func copyDirectCheckpoint(ctx context.Context, source, target string, size int64
 // The caller supplies a fresh bounded context after the worker stops writing.
 // Existing committed checkpoints are never overwritten by this primitive.
 func saveDirectDownloadCheckpoint(ctx context.Context, root string, j Job, quality, asset, source string) error {
+	return persistDirectDownloadCheckpoint(ctx, root, j, quality, asset, source, false)
+}
+
+func persistDirectDownloadCheckpoint(ctx context.Context, root string, j Job, quality, asset, source string, replace bool) error {
 	fingerprint, err := downloadCheckpointFingerprint(j, quality)
 	if err != nil {
 		return err
@@ -148,8 +154,12 @@ func saveDirectDownloadCheckpoint(ctx context.Context, root string, j Job, quali
 	if !record.valid(fingerprint) {
 		return errors.New("direct download cannot be resumed safely")
 	}
+	exists := false
 	if _, err := os.Lstat(target); err == nil {
-		return errors.New("checkpoint already exists")
+		if !replace {
+			return errors.New("checkpoint already exists")
+		}
+		exists = true
 	} else if !os.IsNotExist(err) {
 		return err
 	}
@@ -179,7 +189,13 @@ func saveDirectDownloadCheckpoint(ctx context.Context, root string, j Job, quali
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if err := os.Rename(stage, target); err != nil {
+	if exists {
+		// Atomically swap whole directories; the old complete checkpoint
+		// remains at stage until the new name is durable.
+		if err := unix.Renameat2(unix.AT_FDCWD, stage, unix.AT_FDCWD, target, unix.RENAME_EXCHANGE); err != nil {
+			return err
+		}
+	} else if err := os.Rename(stage, target); err != nil {
 		return err
 	}
 	return syncMetadataDirectory(parent)

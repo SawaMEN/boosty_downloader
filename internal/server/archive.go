@@ -394,6 +394,12 @@ func (a *App) runClaimedDownload(ctx context.Context, job Job, run *downloadRun)
 	run.phase.Store("Ожидание доступа к архиву")
 	unlock := a.archiveGates.write(job)
 	defer unlock()
+	keepCheckpoint := false
+	defer func() {
+		if !keepCheckpoint {
+			logCheckpointError(discardJobDownloadCheckpoint(a.store.root, job))
+		}
+	}()
 	// A permission can be revoked while a job is waiting in the queue.
 	for _, feature := range []struct {
 		requested bool
@@ -420,9 +426,21 @@ func (a *App) runClaimedDownload(ctx context.Context, job Job, run *downloadRun)
 	if !job.ArchiveUpdatedAt.Equal(previousCapture) {
 		return
 	}
+	a.downloadMu.Lock()
+	defer a.downloadMu.Unlock()
 	finishUnpublishedArchiveAttempt(&job, err, a.ctx.Err() != nil)
-	if a.ctx.Err() == nil && errors.Is(ctx.Err(), context.Canceled) {
+	if run.pause.Load() && errors.Is(ctx.Err(), context.Canceled) {
+		job.State = "failed"
+		job.Error = queuedPauseReason
+		keepCheckpoint = true
+		if run.pauseErr != nil {
+			job.Error = "не удалось сохранить паузу: " + redactNetError(run.pauseErr)
+			logCheckpointError(run.pauseErr)
+		}
+	} else if a.ctx.Err() == nil && errors.Is(ctx.Err(), context.Canceled) {
 		job.Error = "загрузка остановлена пользователем"
+	} else if a.ctx.Err() != nil {
+		keepCheckpoint = true
 	}
 	if err := a.store.upsert(job); err == nil {
 		// File history and manifest changes have finished. SQL media shadow
@@ -661,7 +679,11 @@ func (a *App) archive(ctx context.Context, j *Job) error {
 		if m.Type == "ok_video" {
 			expectedSize = 0 // Boosty may report a different resolution’s size.
 		}
-		size, digest, downloadErr := downloadMediaWithRecovery(ctx, trackDownloadBytes(ctx, c.MediaGet), func(ctx context.Context) (*boosty.Post, error) {
+		mediaCtx := ctx
+		if selectionKeys[i] != "" {
+			mediaCtx = withDirectPauseCheckpoint(ctx, a.store.root, *j, selectionKeys[i])
+		}
+		size, digest, downloadErr := downloadMediaWithRecovery(mediaCtx, trackDownloadBytes(ctx, c.MediaGet), func(ctx context.Context) (*boosty.Post, error) {
 			return c.Post(ctx, j.Author, j.PostID)
 		}, p, m, dest, expectedSize)
 		if downloadErr != nil {

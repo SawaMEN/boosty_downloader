@@ -20,6 +20,8 @@ type downloadRun struct {
 	file      currentDownload
 	limiter   *mediaRateLimiter
 	rate      func() int
+	pause     atomic.Bool
+	pauseErr  error // worker-only, read after archive returns
 }
 
 type downloadRunKey struct{}
@@ -150,7 +152,7 @@ func (a *App) stopDownloads(w http.ResponseWriter, r *http.Request) {
 		if j.OwnerID != owner || j.DeletedAt != nil || (id != "" && j.ID != id) {
 			continue
 		}
-		if j.State == "queued" {
+		if j.State == "queued" || (j.State == "failed" && j.Error == queuedPauseReason) {
 			next := cloneStorageJob(*j)
 			next.State = "failed"
 			next.Error = "загрузка остановлена пользователем"
@@ -177,7 +179,13 @@ func (a *App) stopDownloads(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	for _, job := range queued {
+		if err := discardJobDownloadCheckpoint(a.store.root, job); err != nil {
+			logCheckpointError(err)
+		}
+	}
 	for _, jobID := range running {
+		a.downloadCancel[jobID].pause.Store(false)
 		a.downloadCancel[jobID].cancel()
 	}
 	reply(w, 200, map[string]int{"stopped": len(queued), "stopping": len(running), "importsStopped": len(imports)})

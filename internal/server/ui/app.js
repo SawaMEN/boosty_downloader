@@ -975,8 +975,8 @@ function updateDownloadRow(item,j){
 }
 function selectedDownloadJobs(){return state.jobs.filter(j=>!j.deletedAt&&downloadSelected.has(j.id))}
 function downloadEligible(job,action){
-  if(action==='stop')return ['queued','running'].includes(job.state);
-  if(action==='pause')return job.state==='queued';
+  if(action==='stop')return ['queued','running'].includes(job.state)||downloadStatus(job)==='paused';
+  if(action==='pause')return ['queued','running'].includes(job.state);
   if(action==='priority')return permissionValue('createArchives')&&(job.state==='queued'||downloadStatus(job)==='paused');
   if(action==='retry')return permissionValue('createArchives')&&['failed','done','partial'].includes(job.state);
   return permissionValue('deleteArchives')&&!['queued','running'].includes(job.state);
@@ -1063,7 +1063,7 @@ async function runDownloadBulk(action,priority=0){
   if(downloadBulkBusy)return;
   const jobs=selectedDownloadJobs().filter(j=>downloadEligible(j,action));
   if(!jobs.length)return;
-  const verb={stop:'Остановить',pause:'Приостановить ожидающие',retry:'Поставить в очередь',delete:'Переместить в корзину',priority:'Изменить приоритет'}[action];
+  const verb={stop:'Остановить',pause:'Приостановить',retry:'Поставить в очередь',delete:'Переместить в корзину',priority:'Изменить приоритет'}[action];
   if(!confirm(verb+' '+jobs.length+' выбранных заданий?'+(action==='delete'?' Общий доступ будет отозван.':'')))return;
   downloadBulkBusy=true;updateDownloadSelection();
   let succeeded=0, failed=0, lastError='';
@@ -1124,8 +1124,9 @@ function renderDownloadDetail(){
     if(['done','partial'].includes(j.state)){
       actions.append(safeLink('Открыть архив','/library/'+base+'/index.html'),safeLink('Скачать ZIP','/api/jobs/'+base+'/zip',true),libraryAction('Проверить файлы',()=>verifyArchiveUI(j)));
     }
+    if(downloadEligible(j,'pause'))actions.append(libraryAction('Пауза',async()=>{try{const result=await api('/api/jobs/'+base+'/pause',{method:'POST'});toast(result.pausing?'Сохранение паузы…':'На паузе');refreshJobs()}catch(e){toast(e.message,true)}}));
     if(downloadEligible(j,'stop'))actions.append(libraryAction('Остановить',()=>stopDownload(j.id)));
-    if(downloadEligible(j,'retry'))actions.append(libraryAction('Повторить / обновить',async()=>{try{await api('/api/jobs/'+base+'/retry',{method:'POST'});toast('Добавлено в очередь');refreshJobs()}catch(e){toast(e.message,true)}}));
+    if(downloadEligible(j,'retry'))actions.append(libraryAction(downloadStatus(j)==='paused'?'Продолжить':'Повторить / обновить',async()=>{try{await api('/api/jobs/'+base+'/retry',{method:'POST'});toast('Добавлено в очередь');refreshJobs()}catch(e){toast(e.message,true)}}));
     if(downloadEligible(j,'delete'))actions.append(libraryAction('В корзину',()=>deleteArchivedPost(j),'delete'));
   }
 }

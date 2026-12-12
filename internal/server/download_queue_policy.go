@@ -50,7 +50,18 @@ func (s *Storage) changeQueuedDownload(owner, id string, pause bool, priority in
 }
 
 func (a *App) pauseQueuedDownload(w http.ResponseWriter, r *http.Request) {
-	if err := a.store.changeQueuedDownload(principal(r).ID, r.PathValue("id"), true, 0); err != nil {
+	owner, id := principal(r).ID, r.PathValue("id")
+	a.downloadMu.Lock()
+	defer a.downloadMu.Unlock()
+	if job, ok := a.store.get(id); ok && job.OwnerID == owner && job.DeletedAt == nil && job.State == "running" {
+		if run := a.downloadCancel[id]; run != nil && run.owner == owner {
+			run.pause.Store(true)
+			run.cancel()
+			reply(w, 200, map[string]bool{"ok": true, "pausing": true})
+			return
+		}
+	}
+	if err := a.store.changeQueuedDownload(owner, id, true, 0); err != nil {
 		fail(w, 409, err.Error())
 		return
 	}

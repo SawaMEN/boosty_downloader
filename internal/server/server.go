@@ -258,6 +258,9 @@ func newAppMode(cfg Config, sqlPrimary bool) (*App, error) {
 			return nil, err
 		}
 	}
+	if err := cleanupDownloadCheckpoints(s.root, s.jobs); err != nil {
+		return nil, fmt.Errorf("download checkpoint recovery: %w", err)
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	if os.Getenv("BD_SQLITE_SHADOW") == "1" {
 		if err := s.enableSQLiteShadow(ctx); err != nil {

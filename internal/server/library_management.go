@@ -378,6 +378,9 @@ func (s *Storage) removeOwned(owner, id, author string) (int, error) {
 	if err := s.replaceStorageBatchLocked(next, imports); err != nil {
 		return 0, err
 	}
+	for _, job := range next {
+		logCheckpointError(discardJobDownloadCheckpoint(s.root, job))
+	}
 	return len(selected), nil
 }
 
