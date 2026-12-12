@@ -34,13 +34,14 @@ type cachedVideoSegment struct {
 }
 
 type verifiedSegmentCache struct {
-	mu      sync.Mutex
-	parent  string
-	dir     string
-	entries map[videoSegmentKey]cachedVideoSegment
-	bytes   int64
-	serial  int
-	closed  bool
+	mu         sync.Mutex
+	parent     string
+	dir        string
+	entries    map[videoSegmentKey]cachedVideoSegment
+	bytes      int64
+	serial     int
+	closed     bool
+	persistent bool
 }
 
 // This cache belongs to exactly one media download, not a user, server or
@@ -48,9 +49,16 @@ type verifiedSegmentCache struct {
 // to create the optional cache must not prevent normal video archiving.
 func withVerifiedSegmentCache(ctx context.Context, dest string) (context.Context, func()) {
 	cache := &verifiedSegmentCache{parent: filepath.Dir(dest)}
+	if checkpoint, ok := ctx.Value(directPauseKey{}).(directPauseCheckpoint); ok {
+		cache.persistent = true
+		logCheckpointError(cache.loadPauseSegments(ctx, checkpoint))
+	}
 	return context.WithValue(ctx, verifiedSegmentCacheKey{}, cache), func() {
 		cache.mu.Lock()
 		defer cache.mu.Unlock()
+		if !cache.closed && cache.persistent {
+			cache.savePauseSegments(ctx)
+		}
 		cache.closed = true
 		if cache.dir != "" && os.RemoveAll(cache.dir) == nil {
 			releaseStorageBudget(withoutMediaStageBudget(ctx), cache.bytes)
@@ -122,6 +130,11 @@ func rememberCachedSegment(ctx context.Context, key videoSegmentKey, source stri
 		len(cache.entries) >= verifiedSegmentCacheMaxEntries {
 		return
 	}
+	finalURL := segmentResponseURL(res, key.url)
+	if cache.persistent {
+		key.url = partialMediaURLHash(key.url)
+		finalURL = partialMediaURLHash(finalURL)
+	}
 	if _, exists := cache.entries[key]; exists {
 		return
 	}
@@ -157,7 +170,7 @@ func rememberCachedSegment(ctx context.Context, key videoSegmentKey, source stri
 	cache.bytes += n
 	cache.entries[key] = cachedVideoSegment{
 		name: name, etag: tag, digest: hex.EncodeToString(hash.Sum(nil)),
-		finalURL: segmentResponseURL(res, key.url), size: n, total: total,
+		finalURL: finalURL, size: n, total: total,
 	}
 }
 
@@ -176,26 +189,34 @@ func reuseCachedSegment(ctx context.Context, fetch mediaFetcher, key videoSegmen
 	if cache.closed {
 		return 0, false
 	}
+	raw := key.url
+	if cache.persistent {
+		key.url = partialMediaURLHash(raw)
+	}
 	item, ok := cache.entries[key]
 	if !ok || item.size > budget || item.size > maxHLSSegmentBytes || ctx.Err() != nil {
 		return 0, false
 	}
-	res, err := fetch(ctx, key.url, fmt.Sprintf("bytes=%d-%d", key.offset, key.offset), item.etag)
+	res, err := fetch(ctx, raw, fmt.Sprintf("bytes=%d-%d", key.offset, key.offset), item.etag)
 	if err != nil {
 		return 0, false
 	}
 	defer res.Body.Close()
 	start, end, total, rangeErr := parseByteRange(res.Header.Get("Content-Range"))
 	tag := strongSegmentETag(res.Header)
+	finalURL := segmentResponseURL(res, raw)
+	if cache.persistent {
+		finalURL = partialMediaURLHash(finalURL)
+	}
 	// A changed strong validator on the same resource is definitive.
 	// Drop the old entry so a subsequent full download can cache the new one.
-	if tag != "" && tag != item.etag && segmentResponseURL(res, key.url) == item.finalURL {
+	if tag != "" && tag != item.etag && finalURL == item.finalURL {
 		cache.invalidate(ctx, key, item)
 		return 0, false
 	}
 	if res.StatusCode != http.StatusPartialContent || rangeErr != nil || start != key.offset || end != key.offset ||
 		total != item.total || tag != item.etag ||
-		segmentResponseURL(res, key.url) != item.finalURL ||
+		finalURL != item.finalURL ||
 		(res.ContentLength >= 0 && res.ContentLength != 1) || !segmentIdentityEncoding(res.Header) {
 		return 0, false
 	}
