@@ -356,11 +356,18 @@ func writeJSON(p string, val any) error {
 	return writeAtomic(p, b)
 }
 func (a *App) runJob(id string) {
+	job, ctx, run, ok := a.startDownload(id)
+	if ok {
+		a.runClaimedDownload(ctx, job, run)
+	}
+}
+
+func (a *App) startDownload(id string) (Job, context.Context, *downloadRun, bool) {
 	a.downloadMu.Lock()
+	defer a.downloadMu.Unlock()
 	job, ok := a.store.claimQueued(id)
 	if !ok {
-		a.downloadMu.Unlock()
-		return
+		return Job{}, nil, nil, false
 	}
 	ctx, cancel := context.WithTimeout(a.ctx, 3*time.Hour)
 	if a.downloadCancel == nil {
@@ -368,13 +375,16 @@ func (a *App) runJob(id string) {
 	}
 	run := &downloadRun{cancel: cancel, owner: job.OwnerID, started: time.Now().UTC(), limiter: &a.downloadLimiter, rate: a.accounts.downloadRate}
 	ctx = context.WithValue(ctx, downloadRunKey{}, run)
-	a.downloadCancel[id] = run
-	a.downloadMu.Unlock()
+	a.downloadCancel[job.ID] = run
+	return job, ctx, run, true
+}
+
+func (a *App) runClaimedDownload(ctx context.Context, job Job, run *downloadRun) {
 	defer func() {
-		cancel()
+		run.cancel()
 		a.downloadMu.Lock()
-		if a.downloadCancel[id] == run {
-			delete(a.downloadCancel, id)
+		if a.downloadCancel[job.ID] == run {
+			delete(a.downloadCancel, job.ID)
 		}
 		a.downloadMu.Unlock()
 	}()

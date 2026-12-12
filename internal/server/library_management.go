@@ -272,8 +272,22 @@ func (s *Storage) claimQueued(id string) (Job, bool) {
 	if err := s.sqlitePrimaryGuardMutationLocked(); err != nil {
 		return Job{}, false
 	}
-	j, ok := s.jobs[id]
-	if !ok || j.State != "queued" {
+	var j *Job
+	if id != "" {
+		j = s.jobs[id]
+	} else {
+		// Channel entries are wake signals; the durable queue determines
+		// which job is admitted next. One claim consumes one signal.
+		for _, candidate := range s.jobs {
+			if candidate.State != "queued" || candidate.DeletedAt != nil {
+				continue
+			}
+			if j == nil || queuedBefore(candidate, j) {
+				j = candidate
+			}
+		}
+	}
+	if j == nil || j.State != "queued" || j.DeletedAt != nil {
 		return Job{}, false
 	}
 	next := *j

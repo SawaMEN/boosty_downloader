@@ -113,6 +113,7 @@
           <div class="card download-workspace">
             <div class="download-toolbar">
               <button id="downloadBulkRetry" class="btn subtle" type="button" disabled>Запустить / повторить</button>
+              <button id="downloadBulkPause" class="btn subtle" type="button" disabled title="Приостановить ожидающие задания">Пауза очереди</button>
               <button id="downloadBulkStop" class="btn subtle" type="button" disabled>Остановить</button>
               <button id="downloadBulkDelete" class="btn danger-outline" type="button" disabled>В корзину</button>
               <button id="stopDownloadQueue" class="btn danger-outline" type="button">Остановить все загрузки</button>
@@ -124,11 +125,11 @@
             <p id="downloadCenterStatus" class="muted small"></p>
             <div class="download-filters">
               <label>Поиск<input id="downloadSearch" type="search" placeholder="Название, автор, ссылка"></label>
-              <label>Статус<select id="downloadCenterFilter"><option value="active">Активные</option><option value="all">Все</option><option value="running">Загружаются</option><option value="queued">Ожидают</option><option value="stopped">Остановленные</option><option value="failed">Ошибки</option><option value="done">Завершённые</option><option value="partial">Частично готовые</option></select></label>
+              <label>Статус<select id="downloadCenterFilter"><option value="active">Активные</option><option value="all">Все</option><option value="running">Загружаются</option><option value="queued">Ожидают</option><option value="paused">На паузе</option><option value="stopped">Остановленные</option><option value="failed">Ошибки</option><option value="done">Завершённые</option><option value="partial">Частично готовые</option></select></label>
               <label>Автор<select id="downloadAuthorFilter"><option value="">Все авторы</option></select></label>
-              <label>Сортировка<select id="downloadSort"><option value="new">Сначала новые</option><option value="old">Сначала старые</option><option value="name">Название А–Я</option><option value="speed">Скорость ↓</option><option value="progress">Прогресс ↓</option></select></label>
+              <label>Сортировка<select id="downloadSort"><option value="new">Сначала новые</option><option value="old">Сначала старые</option><option value="name">Название А–Я</option><option value="speed">Скорость ↓</option><option value="progress">Прогресс ↓</option><option value="priority">Приоритет ↓</option></select></label>
             </div>
-            <div class="download-selection"><label class="check"><input id="downloadSelectPage" type="checkbox"> Выбрать страницу</label><span id="downloadSelectedCount" class="muted small">Выбрано: 0</span><button id="downloadClearSelection" class="text-button" type="button">Снять выделение</button></div>
+            <div class="download-selection"><label class="check"><input id="downloadSelectPage" type="checkbox"> Выбрать страницу</label><span id="downloadSelectedCount" class="muted small">Выбрано: 0</span><button id="downloadClearSelection" class="text-button" type="button">Снять выделение</button><label>Приоритет выбранных <select id="downloadBulkPriority" disabled><option value="">Не менять</option><option value="1">Высокий</option><option value="0">Обычный</option><option value="-1">Низкий</option></select></label></div>
             <div class="download-table-scroll" id="downloadCenterJobs">
               <table class="download-table" aria-label="Задания загрузки">
                 <thead><tr id="downloadTableHead"></tr></thead>

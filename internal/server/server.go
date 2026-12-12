@@ -356,20 +356,26 @@ func (a *App) worker() {
 		case <-finished:
 			active--
 		case <-ticker.C:
-		case id := <-queue:
+		case <-queue:
+			// Claim synchronously so concurrent workers cannot choose the
+			// same job. A canceled or stale wake may have no queued job.
+			job, ctx, run, ok := a.startDownload("")
+			if !ok {
+				continue
+			}
 			active++
 			running.Add(1)
-			go func(id string) {
+			go func(job Job, ctx context.Context, run *downloadRun) {
 				defer running.Done()
 				defer func() { finished <- struct{}{} }()
-				a.runJob(id)
+				a.runClaimedDownload(ctx, job, run)
 				if a.accounts.policy().Video.Enabled && a.accounts.policy().Video.Automatic {
 					select {
-					case a.videoQueue <- VideoTask{JobID: id}:
+					case a.videoQueue <- VideoTask{JobID: job.ID}:
 					default:
 					}
 				}
-			}(id)
+			}(job, ctx, run)
 		}
 	}
 }
@@ -557,6 +563,8 @@ func (a *App) Handler() http.Handler {
 	private.HandleFunc("POST /api/jobs", a.require("createArchives", a.newJob))
 	private.HandleFunc("POST /api/jobs/{id}/retry", a.require("createArchives", a.retryJob))
 	private.HandleFunc("POST /api/jobs/{id}/stop", a.stopDownloads)
+	private.HandleFunc("POST /api/jobs/{id}/pause", a.pauseQueuedDownload)
+	private.HandleFunc("PUT /api/jobs/{id}/priority", a.require("createArchives", a.setDownloadPriority))
 	private.HandleFunc("POST /api/downloads/stop", a.stopDownloads)
 	private.HandleFunc("GET /api/downloads/progress", a.downloadProgress)
 	private.HandleFunc("GET /api/jobs/{id}/zip", a.zipJob)

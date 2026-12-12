@@ -67,6 +67,7 @@ type Job struct {
 	PostID           string                  `json:"postId"`
 	Title            string                  `json:"title"`
 	State            string                  `json:"state"`
+	Priority         int                     `json:"priority,omitempty"`
 	Error            string                  `json:"error,omitempty"`
 	CreatedAt        time.Time               `json:"createdAt"`
 	UpdatedAt        time.Time               `json:"updatedAt"`

@@ -23,6 +23,7 @@ func TestStorageMetadataDirectAccessInventory(t *testing.T) {
 		// Owner-filtered copies under Storage.mu after the SQL mutation guard;
 		// cancellation commits through replaceStorageBatchLocked.
 		"download_control.go:stopDownloads",
+		"download_queue_policy.go:changeQueuedDownload",
 		"import_page_batch.go:commitImportPage",
 		"library_management.go:changeShare",
 		"library_management.go:claimQueued",
