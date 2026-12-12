@@ -26,6 +26,8 @@ func TestStorageMetadataDirectAccessInventory(t *testing.T) {
 		// Owner-filtered copies under Storage.mu after the SQL mutation guard;
 		// cancellation commits through replaceStorageBatchLocked.
 		"download_control.go:stopDownloads",
+		// Registered worker identities are checked under downloadMu, then Storage.mu.
+		"download_orphan_recovery.go:recoverOrphanedDownloads",
 		"download_queue_policy.go:changeQueuedDownload",
 		// Startup only: guarded immutable copies, no job pointers escape.
 		"download_pause_runtime.go:recoverDownloadCheckpoints",
@@ -34,7 +36,7 @@ func TestStorageMetadataDirectAccessInventory(t *testing.T) {
 		"job_snapshot.go:ownerJobSnapshot",
 		"library_management.go:changeShare",
 		"library_management.go:claimQueued",
-		"library_management.go:createUniqueJob",
+		"library_management.go:createOrRetryJob",
 		"library_management.go:purgeOwnedBeforeUnderGate",
 		"library_management.go:removeOwned",
 		"library_management.go:restoreOwned",
