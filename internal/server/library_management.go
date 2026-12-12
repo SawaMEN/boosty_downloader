@@ -81,6 +81,8 @@ func (a *App) sharedJobs(w http.ResponseWriter, r *http.Request) {
 		}
 		// Keep the legacy shared list consistent with the permission-aware
 		// catalog: a share grant does not reveal other recipients or internal IDs.
+		j.Category = ""
+		j.Tags = nil
 		j.Subscription = nil
 		j.SharedWith = nil
 		j.OwnerID = ""
