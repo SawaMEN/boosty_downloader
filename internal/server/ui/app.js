@@ -1192,13 +1192,17 @@ function renderArchiveFileManager(target,j,assets,capturedAt){
     link.hidden=true;target.append(link);link.click();link.remove();
   });
   let removing=false;
+  const exclude=el('input','',{'type':'checkbox'});
+  const excludeLabel=el('label','check');excludeLabel.append(exclude,text('span','Не скачивать снова при обновлении'));
+  excludeLabel.hidden=!permissionValue('deleteArchives')||!capturedAt;
   const remove=libraryAction('Удалить выбранные',async()=>{
     if(removing||!selected.size||!capturedAt)return;
-    if(!confirm('Удалить '+selected.size+' файлов из текущего архива? Предыдущая версия останется в истории в пределах срока хранения. При обновлении публикации файлы могут скачаться снова.'))return;
+    const note=exclude.checked?' Выбранные исходные медиа будут исключены из будущих обновлений.':' При обновлении публикации файлы могут скачаться снова.';
+    if(!confirm('Удалить '+selected.size+' файлов из текущего архива? Предыдущая версия останется в истории в пределах срока хранения.'+note))return;
     removing=true;render();
     try{
-      const result=await api('/api/jobs/'+encodeURIComponent(j.id)+'/files/remove',{method:'POST',body:{files:[...selected],capturedAt},signal:AbortSignal.timeout(120000)});
-      toast('Удалено файлов: '+result.removed+' · предыдущая версия сохранена');
+      const result=await api('/api/jobs/'+encodeURIComponent(j.id)+'/files/remove',{method:'POST',body:{files:[...selected],capturedAt,exclude:exclude.checked},signal:AbortSignal.timeout(120000)});
+      toast('Удалено файлов: '+result.removed+' · предыдущая версия сохранена'+(result.excluded?' · исключено: '+result.excluded:''));
       if(jobsRequest)await jobsRequest;
       await refreshJobs();
       if(downloadDetailID===j.id&&downloadDetailTab==='files'&&target.contains(remove)){
@@ -1223,7 +1227,7 @@ function renderArchiveFileManager(target,j,assets,capturedAt){
     page=Math.max(1,Math.min(pages,page));
     summary.textContent='Файлов: '+filtered.length+' из '+files.length+' · '+formatDownloadBytes(filtered.reduce((n,a)=>n+(Number(a.size)||0),0));
     selection.textContent='Выбрано: '+selected.size+' / '+selectedArchiveMediaLimit;
-    zip.disabled=removing||!selected.size||files.some(a=>selected.has(a.filename)&&!/^[a-fA-F0-9]{64}$/.test(a.sha256||''));remove.disabled=removing||!selected.size;clear.disabled=removing||!selected.size;choose.disabled=removing||selected.size>=selectedArchiveMediaLimit||!filtered.length;
+    zip.disabled=removing||!selected.size||files.some(a=>selected.has(a.filename)&&!/^[a-fA-F0-9]{64}$/.test(a.sha256||''));remove.disabled=removing||!selected.size;exclude.disabled=removing;clear.disabled=removing||!selected.size;choose.disabled=removing||selected.size>=selectedArchiveMediaLimit||!filtered.length;
     prev.disabled=page<=1;next.disabled=page>=pages;position.textContent=page+' / '+pages;pagination.hidden=pages<=1;
     const fragment=document.createDocumentFragment();
     for(const asset of filtered.slice((page-1)*50,page*50)){
@@ -1248,7 +1252,7 @@ function renderArchiveFileManager(target,j,assets,capturedAt){
     list.replaceChildren(fragment);
   }
   search.oninput=()=>{page=1;render()};type.onchange=search.oninput;sort.onchange=search.oninput;
-  toolbar.append(search,type,sort);bulk.append(choose,clear,zip,remove,selection);
+  toolbar.append(search,type,sort);bulk.append(choose,clear,zip,remove,selection,excludeLabel);
   target.replaceChildren(toolbar,summary,bulk,list,pagination);
   if(files.length!==assets.length)target.append(text('p','Некорректные или повторяющиеся имена скрыты.','muted small'));
   target.append(text('p','ZIP: до 32 файлов с SHA-256 за одну выгрузку.','muted small'));

@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 )
@@ -484,6 +485,20 @@ func (s *Storage) publishArchiveUpdate(job Job, stage archiveUpdateStage, localE
 		return false, err
 	}
 	next := archiveUpdateFinalJob(*current, job, man)
+	if len(localEdit) != 0 && localEdit[0] {
+		// Local deletion may add source exclusions. Publish the options in
+		// the same metadata transaction as the replacement directory.
+		// Do not overwrite any existing exclusions or mutate borrowed slices.
+		next.ExcludedMedia = slices.Clone(current.ExcludedMedia)
+		for _, key := range job.ExcludedMedia {
+			if !slices.Contains(next.ExcludedMedia, key) {
+				next.ExcludedMedia = append(next.ExcludedMedia, key)
+			}
+		}
+		if !validExcludedMedia(next.ExcludedMedia) {
+			return false, errors.New("invalid archive media exclusions")
+		}
+	}
 	diskJobs[job.ID] = next
 	after, err := json.MarshalIndent(diskJobs, "", "  ")
 	if err != nil || len(after) > 64<<20 {

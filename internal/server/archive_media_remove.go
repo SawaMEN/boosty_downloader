@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/SawaMEN/boosty_downloader/internal/boosty"
@@ -54,6 +56,7 @@ func (a *App) removeArchiveMedia(w http.ResponseWriter, r *http.Request) {
 	var input struct {
 		Files      []string  `json:"files"`
 		CapturedAt time.Time `json:"capturedAt"`
+		Exclude    bool      `json:"exclude,omitempty"`
 	}
 	if decodeRequest(w, r, &input) != nil {
 		return
@@ -99,11 +102,31 @@ func (a *App) removeArchiveMedia(w http.ResponseWriter, r *http.Request) {
 	raw, err := boundedPostPayload(ctx, base)
 	var post boosty.Post
 	if err != nil || len(raw) > maxExportTextBytes || json.Unmarshal(raw, &post) != nil ||
-		post.ID != job.PostID || !post.HasAccess {
+		post.ID != job.PostID || !post.HasAccess ||
+		(post.User.BlogURL != "" && !strings.EqualFold(post.User.BlogURL, job.Author)) {
 		fail(w, 409, "исходные данные публикации отсутствуют или повреждены")
 		return
 	}
 	post.Raw = raw
+	excludedCount := 0
+	if input.Exclude {
+		keys, err := archiveMediaExclusionKeys(&post, removed)
+		if err != nil {
+			fail(w, 409, err.Error())
+			return
+		}
+		for _, key := range keys {
+			if !slices.Contains(job.ExcludedMedia, key) {
+				job.ExcludedMedia = append(job.ExcludedMedia, key)
+				excludedCount++
+			}
+		}
+		if !validExcludedMedia(job.ExcludedMedia) {
+			fail(w, 409, "превышен лимит исключённых медиа")
+			return
+		}
+		job.TotalFiles = max(0, job.TotalFiles-excludedCount)
+	}
 	var cv []commentView
 	if man.CommentCount > 0 {
 		raw, err := boundedArchiveJSONPayload(ctx, base, "comments.json")
@@ -144,7 +167,7 @@ func (a *App) removeArchiveMedia(w http.ResponseWriter, r *http.Request) {
 			originalCount++
 		}
 	}
-	if originalCount > 0 {
+	if originalCount > 0 && !input.Exclude {
 		man.Failures = append(man.Failures, fmt.Sprintf("Удалено пользователем из текущей копии файлов: %d", originalCount))
 	}
 	blocks := archiveContentBlocks(&post, man.Assets)
@@ -190,5 +213,43 @@ func (a *App) removeArchiveMedia(w http.ResponseWriter, r *http.Request) {
 	}
 	// Keep the newly created recovery revision. Normal history retention
 	// can reclaim it later; physical hardlinked bytes are not freed yet.
-	reply(w, 200, map[string]any{"removed": len(removed), "revision": revision})
+	reply(w, 200, map[string]any{"removed": len(removed), "revision": revision, "excluded": excludedCount})
+}
+
+// Map archived filenames to stable source identities using the saved post,
+// never the name or URL supplied by the browser. Reject collisions, missing
+// IDs, and a derivative selected without its original; these cannot be
+// permanently excluded as an independent source media item.
+func archiveMediaExclusionKeys(post *boosty.Post, removed []ArchiveAsset) ([]string, error) {
+	media := boosty.ExtractMedia(post)
+	keys := mediaSelectionKeys(media)
+	conflicts := archiveMediaConflicts(media)
+	byName := make(map[string]int, len(media))
+	for i, item := range media {
+		name := boosty.MediaName(item, i)
+		if !conflicts[name] && keys[i] != "" {
+			byName[name] = i
+		}
+	}
+	originals := make(map[string]bool, len(removed))
+	for _, asset := range removed {
+		if asset.Type != "transcoded_video" {
+			originals[asset.Filename] = true
+		}
+	}
+	result := make([]string, 0, len(originals))
+	for _, asset := range removed {
+		if asset.Type == "transcoded_video" {
+			if !originals[asset.SourceFile] {
+				return nil, errors.New("для постоянного исключения видео выберите оригинальный файл")
+			}
+			continue
+		}
+		i, ok := byName[asset.Filename]
+		if !ok || media[i].Type != asset.Type {
+			return nil, errors.New("нельзя однозначно определить исходное медиа; доступно обычное удаление")
+		}
+		result = append(result, keys[i])
+	}
+	return result, nil
 }
