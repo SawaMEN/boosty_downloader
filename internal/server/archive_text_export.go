@@ -16,12 +16,19 @@ import (
 const maxExportTextBytes = 16 << 20
 
 func boundedPostPayload(ctx context.Context, base string) ([]byte, error) {
-	file, err := openArchiveRegular(base, "post.json")
+	return boundedArchiveJSONPayload(ctx, base, "post.json")
+}
+
+func boundedArchiveJSONPayload(ctx context.Context, base, name string) ([]byte, error) {
+	if name != "post.json" && name != "comments.json" {
+		return nil, errors.New("unsupported archive payload")
+	}
+	file, err := openArchiveRegular(base, name)
 	if err == nil {
 		defer file.Close()
 		return io.ReadAll(io.LimitReader(file, maxExportTextBytes+1))
 	}
-	file, err = openArchiveRegular(base, "post.json.zst")
+	file, err = openArchiveRegular(base, name+".zst")
 	if err != nil {
 		return nil, err
 	}

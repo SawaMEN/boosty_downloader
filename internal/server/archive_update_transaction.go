@@ -442,7 +442,7 @@ func archiveUpdateFinalJob(current, worker Job, man ArchiveManifest) Job {
 // Serialize brief commit windows across all job writers. Network transfers
 // remain independent, and publishing one archive cannot overwrite another
 // archive's data-root journal.
-func (s *Storage) publishArchiveUpdate(job Job, stage archiveUpdateStage) (bool, error) {
+func (s *Storage) publishArchiveUpdate(job Job, stage archiveUpdateStage, localEdit ...bool) (bool, error) {
 	s.archiveUpdateMu.Lock()
 	defer s.archiveUpdateMu.Unlock()
 	s.mu.Lock()
@@ -474,6 +474,10 @@ func (s *Storage) publishArchiveUpdate(job Job, stage archiveUpdateStage) (bool,
 	if current == nil || current.OwnerID != job.OwnerID || current.Author != job.Author ||
 		current.PostID != job.PostID || current.DeletedAt != nil {
 		return false, errors.New("archive publication job identity changed")
+	}
+	if len(localEdit) != 0 && localEdit[0] && (current.State != job.State ||
+		!current.CreatedAt.Equal(job.CreatedAt) || !current.ArchiveUpdatedAt.Equal(job.ArchiveUpdatedAt)) {
+		return false, errors.New("archive changed during local file edit")
 	}
 	_, man, err := readArchiveManifestNoFollow(stage.Path)
 	if err != nil {
