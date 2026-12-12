@@ -72,3 +72,52 @@ func TestBrandedConflictAndRangeIsolation(t *testing.T) {
 		t.Fatal("Range request must not receive document HTML")
 	}
 }
+
+func TestBrandedServerErrorsKeepStatusAndDoNotLeak(t *testing.T) {
+	for _, tc := range []struct {
+		code  int
+		title string
+	}{
+		{500, "Внутренняя ошибка сервера"},
+		{502, "Нет ответа от сервера"},
+		{503, "Сервис временно недоступен"},
+	} {
+		h := withDocumentErrors(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Length", "6")
+			fail(w, tc.code, "private backend diagnostic")
+		}))
+		for _, path := range []string{"/library/example/index.html", "/api/jobs"} {
+			r := httptest.NewRequest(http.MethodGet, path, nil)
+			r.Header.Set("Accept", "text/html")
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, r)
+			if w.Code != tc.code {
+				t.Fatalf("status changed: %d", w.Code)
+			}
+			if path == "/api/jobs" {
+				if !strings.Contains(w.Header().Get("Content-Type"), "application/json") {
+					t.Fatal("API changed to HTML")
+				}
+				continue
+			}
+			if !strings.Contains(w.Body.String(), tc.title) || strings.Contains(w.Body.String(), "private backend diagnostic") ||
+				w.Header().Get("Content-Length") != "" || !strings.Contains(w.Header().Get("Content-Type"), "text/html") {
+				t.Fatalf("incorrect branded error %d: %s", tc.code, w.Body.String())
+			}
+		}
+	}
+}
+
+func TestBrandedDocumentPanicBeforeCommit(t *testing.T) {
+	h := withDocumentErrors(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		panic("private panic value")
+	}))
+	r := httptest.NewRequest(http.MethodGet, "/", nil)
+	r.Header.Set("Accept", "text/html")
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	if w.Code != 500 || !strings.Contains(w.Body.String(), "Внутренняя ошибка сервера") ||
+		strings.Contains(w.Body.String(), "private panic value") {
+		t.Fatal("panic leaked or was not handled")
+	}
+}

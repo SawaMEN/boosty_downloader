@@ -636,7 +636,7 @@ func (a *App) Handler() http.Handler {
 	private.HandleFunc("GET /library/{id}/revisions/{rev}/{file...}", a.revisionFile)
 	private.HandleFunc("GET /library/{id}/{file...}", a.libraryFile)
 	secured := a.auth(private)
-	return a.stateChangeGuard(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	return withDocumentErrors(a.stateChangeGuard(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/" || r.URL.Path == "/sw.js" || strings.HasPrefix(r.URL.Path, "/ui/") || r.URL.Path == "/healthz" || r.URL.Path == "/api/public-config" || r.URL.Path == "/api/account/login" || r.URL.Path == "/api/account/register" {
 			public.ServeHTTP(w, r)
 			return
@@ -648,7 +648,7 @@ func (a *App) Handler() http.Handler {
 			return
 		}
 		secured.ServeHTTP(w, r)
-	}))
+	})))
 }
 func decodeRequest(w http.ResponseWriter, r *http.Request, v any) error {
 	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))

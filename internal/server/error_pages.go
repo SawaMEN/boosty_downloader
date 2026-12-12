@@ -3,6 +3,7 @@ package server
 import (
 	"bytes"
 	"html/template"
+	"log"
 	"mime"
 	"net/http"
 	"strconv"
@@ -41,6 +42,21 @@ func errorPageFor(code int) errorPageData {
 		page.Title = "Архив временно недоступен"
 		page.Description = "Сейчас архив обновляется или восстанавливается."
 		page.Hint = "Повторите попытку после завершения операции. Другие разделы приложения остаются доступны."
+		page.Retry = true
+	case http.StatusInternalServerError:
+		page.Title = "Внутренняя ошибка сервера"
+		page.Description = "Не удалось обработать запрос."
+		page.Hint = "Попробуйте открыть страницу снова. Если ошибка повторится, сообщите администратору."
+		page.Retry = true
+	case http.StatusBadGateway:
+		page.Title = "Нет ответа от сервера"
+		page.Description = "Не удалось получить ответ от вышестоящего сервиса."
+		page.Hint = "Проверьте соединение и повторите попытку через некоторое время."
+		page.Retry = true
+	case http.StatusServiceUnavailable:
+		page.Title = "Сервис временно недоступен"
+		page.Description = "Сервер пока не готов обрабатывать запросы."
+		page.Hint = "Возможно, выполняется обновление или обслуживание. Попробуйте позже."
 		page.Retry = true
 	default:
 		page.Title = "Не удалось открыть страницу"
@@ -106,4 +122,70 @@ func documentNotFound(w http.ResponseWriter, r *http.Request) {
 	if !writeBrowserError(w, r, http.StatusNotFound) {
 		http.NotFound(w, r)
 	}
+}
+
+// Only document GET/HEAD requests need a branded error response. API and
+// media traffic bypass this writer entirely; successful bodies are streamed
+// unchanged. Once a response is committed, never append a second document.
+type documentErrorWriter struct {
+	http.ResponseWriter
+	request   *http.Request
+	committed bool
+	replaced  bool
+}
+
+func (w *documentErrorWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+
+func (w *documentErrorWriter) WriteHeader(code int) {
+	if w.committed {
+		return
+	}
+	if code >= 100 && code < 200 && code != http.StatusSwitchingProtocols {
+		w.ResponseWriter.WriteHeader(code)
+		return
+	}
+	w.committed = true
+	switch code {
+	case http.StatusInternalServerError, http.StatusBadGateway, http.StatusServiceUnavailable:
+		// Remove headers describing the original error payload.
+		for _, key := range []string{"Content-Length", "Content-Encoding", "Content-Disposition", "Content-Range", "ETag", "Last-Modified"} {
+			w.Header().Del(key)
+		}
+		w.replaced = writeBrowserError(w.ResponseWriter, w.request, code)
+		if w.replaced {
+			return
+		}
+	}
+	w.ResponseWriter.WriteHeader(code)
+}
+
+func (w *documentErrorWriter) Write(p []byte) (int, error) {
+	if !w.committed {
+		w.WriteHeader(http.StatusOK)
+	}
+	if w.replaced {
+		return len(p), nil
+	}
+	return w.ResponseWriter.Write(p)
+}
+
+func withDocumentErrors(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if (r.Method != http.MethodGet && r.Method != http.MethodHead) || !wantsErrorDocument(r) {
+			next.ServeHTTP(w, r)
+			return
+		}
+		dw := &documentErrorWriter{ResponseWriter: w, request: r}
+		defer func() {
+			if cause := recover(); cause != nil {
+				if cause == http.ErrAbortHandler || dw.committed {
+					panic(cause)
+				}
+				// Do not expose panic values or request data to the client.
+				log.Printf("document handler panic: %T", cause)
+				dw.WriteHeader(http.StatusInternalServerError)
+			}
+		}()
+		next.ServeHTTP(dw, r)
+	})
 }

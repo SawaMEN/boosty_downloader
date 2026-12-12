@@ -451,6 +451,13 @@ func (a *App) runClaimedDownload(ctx context.Context, job Job, run *downloadRun)
 		// An explicit user stop must survive concurrent service shutdown.
 		job.State = "failed"
 		job.Error = "загрузка остановлена пользователем"
+		// The gate can be canceled before acquisition. In that case the
+		// archive cleanup defer was never installed. The checkpoint belongs
+		// to this job, and downloadMu prevents a new worker from claiming it
+		// before the stopped state is persisted.
+		if gateErr != nil {
+			logCheckpointError(discardJobDownloadCheckpoint(a.store.root, job))
+		}
 	} else if a.ctx.Err() != nil {
 		keepCheckpoint = true
 	}
