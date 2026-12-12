@@ -434,7 +434,7 @@ func (a *App) runClaimedDownload(ctx context.Context, job Job, run *downloadRun)
 		job.Error = queuedPauseReason
 		keepCheckpoint = true
 		if run.pauseErr != nil {
-			job.Error = "не удалось сохранить паузу: " + redactNetError(run.pauseErr)
+			job.Error = queuedPauseReason + pauseWarningSeparator + redactNetError(run.pauseErr)
 			logCheckpointError(run.pauseErr)
 		}
 	} else if a.ctx.Err() == nil && errors.Is(ctx.Err(), context.Canceled) {
@@ -622,6 +622,8 @@ func (a *App) archive(ctx context.Context, j *Job) error {
 	}()
 	conflicts := archiveMediaConflicts(rawMedia)
 	selectionKeys := mediaSelectionKeys(rawMedia)
+	// Startup can requeue a job with its last persisted counters.
+	j.TotalFiles, j.DoneFiles = 0, 0
 	for i, m := range rawMedia {
 		if !archiveIncludesMedia(*j, m, selectionKeys[i]) {
 			continue

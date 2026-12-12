@@ -10,18 +10,19 @@ import (
 )
 
 type downloadRun struct {
-	cancel    context.CancelFunc
-	owner     string
-	started   time.Time
-	bytes     atomic.Int64
-	accounted int64 // protected by App.downloadMu
-	phase     atomic.Value
-	fileMu    sync.Mutex
-	file      currentDownload
-	limiter   *mediaRateLimiter
-	rate      func() int
-	pause     atomic.Bool
-	pauseErr  error // worker-only, read after archive returns
+	cancel        context.CancelFunc
+	owner         string
+	started       time.Time
+	bytes         atomic.Int64
+	accounted     int64 // protected by App.downloadMu
+	phase         atomic.Value
+	fileMu        sync.Mutex
+	file          currentDownload
+	limiter       *mediaRateLimiter
+	rate          func() int
+	pause         atomic.Bool
+	pauseErr      error // worker-only, read after archive returns
+	stopRequested bool  // protected by App.downloadMu
 }
 
 type downloadRunKey struct{}
@@ -152,7 +153,7 @@ func (a *App) stopDownloads(w http.ResponseWriter, r *http.Request) {
 		if j.OwnerID != owner || j.DeletedAt != nil || (id != "" && j.ID != id) {
 			continue
 		}
-		if j.State == "queued" || (j.State == "failed" && j.Error == queuedPauseReason) {
+		if j.State == "queued" || isPausedDownload(*j) {
 			next := cloneStorageJob(*j)
 			next.State = "failed"
 			next.Error = "загрузка остановлена пользователем"
@@ -185,6 +186,7 @@ func (a *App) stopDownloads(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	for _, jobID := range running {
+		a.downloadCancel[jobID].stopRequested = true
 		a.downloadCancel[jobID].pause.Store(false)
 		a.downloadCancel[jobID].cancel()
 	}

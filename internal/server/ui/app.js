@@ -244,7 +244,7 @@ function showSettings(section) {
   if (section === 'updates' && state.user?.admin) loadAdminUpdates();
   if (section === 'users' && state.user?.admin) loadUserStorageAdmin();
 }
-function jobState(j){if(j.state==='failed'&&j.error==='ожидающее задание приостановлено пользователем')return 'На паузе';const states={done:'Готово',partial:'Частично',queued:'В очереди',running:'Загружается',failed:'Ошибка'};return states[j.state]||j.state}
+function jobState(j){if(j.state==='failed'&&(j.error==='ожидающее задание приостановлено пользователем'||String(j.error||'').startsWith('ожидающее задание приостановлено пользователем; не весь прогресс сохранён: ')))return 'На паузе';const states={done:'Готово',partial:'Частично',queued:'В очереди',running:'Загружается',failed:'Ошибка'};return states[j.state]||j.state}
 function renderInventory(node, jobs, emptyTitle, emptyHint, {shared = false, compact = false} = {}) {
   const openRows = new Set([...node.querySelectorAll('.job-controls[open]')].map(row => row.dataset.jobId));
   node.replaceChildren();
@@ -924,7 +924,7 @@ function applyDownloadView(){
   for(const cell of $('downloadCenterJobs').querySelectorAll('[data-column]'))cell.hidden=!downloadVisibleColumns.has(cell.dataset.column);
 }
 function downloadStatus(j){
-  if(j.state==='failed'&&j.error==='ожидающее задание приостановлено пользователем')return 'paused';
+  if(j.state==='failed'&&(j.error==='ожидающее задание приостановлено пользователем'||String(j.error||'').startsWith('ожидающее задание приостановлено пользователем; не весь прогресс сохранён: ')))return 'paused';
   return j.state==='failed'&&j.error==='загрузка остановлена пользователем'?'stopped':j.state;
 }
 function downloadStatusLabel(j){const status=downloadStatus(j);return status==='paused'?'На паузе':status==='stopped'?'Остановлено':jobState(j)}

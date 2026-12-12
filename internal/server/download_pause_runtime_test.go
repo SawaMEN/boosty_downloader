@@ -150,4 +150,8 @@ func TestActivePauseOwnerAndStop(t *testing.T) {
 	if run.pause.Load() {
 		t.Fatal("stop did not supersede pause")
 	}
+	policyRequest(t, app, member, "POST", "/api/jobs/"+job.ID+"/pause", "", 409)
+	if run.pause.Load() {
+		t.Fatal("pause superseded a pending stop")
+	}
 }

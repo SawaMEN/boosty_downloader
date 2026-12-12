@@ -19,7 +19,7 @@ const completedPausePayloadName = "payload"
 
 type completedPauseAsset struct {
 	key, identity, path, digest string
-	size                       int64
+	size                        int64
 }
 
 type completedPauseRecord struct {
@@ -175,14 +175,20 @@ func saveCompletedPauseAssets(ctx context.Context, root string, job Job, assets 
 	saveCtx, cancel := context.WithTimeout(withoutMediaStageBudget(context.WithoutCancel(ctx)), 10*time.Minute)
 	defer cancel()
 	if err := reconcileArchiveStorageBudget(saveCtx); err != nil {
-		logCheckpointError(err)
+		run.pauseErr = errors.Join(run.pauseErr, err)
 		return
 	}
 	for _, asset := range assets {
-		if !run.pause.Load() || saveCtx.Err() != nil {
+		if !run.pause.Load() {
 			return
 		}
-		logCheckpointError(persistCompletedPauseAsset(saveCtx, root, job, asset))
+		if err := saveCtx.Err(); err != nil {
+			run.pauseErr = errors.Join(run.pauseErr, err)
+			return
+		}
+		if err := persistCompletedPauseAsset(saveCtx, root, job, asset); err != nil {
+			run.pauseErr = errors.Join(run.pauseErr, err)
+		}
 	}
 }
 

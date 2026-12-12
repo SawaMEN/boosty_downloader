@@ -3,10 +3,16 @@ package server
 import (
 	"errors"
 	"net/http"
+	"strings"
 	"time"
 )
 
 const queuedPauseReason = "ожидающее задание приостановлено пользователем"
+const pauseWarningSeparator = "; не весь прогресс сохранён: "
+
+func isPausedDownload(j Job) bool {
+	return j.State == "failed" && (j.Error == queuedPauseReason || strings.HasPrefix(j.Error, queuedPauseReason+pauseWarningSeparator))
+}
 
 func validJobPriority(p int) bool { return p >= -1 && p <= 1 }
 
@@ -35,7 +41,7 @@ func (s *Storage) changeQueuedDownload(owner, id string, pause bool, priority in
 	if !ok || j.OwnerID != owner || j.DeletedAt != nil {
 		return errors.New("задание не найдено")
 	}
-	if j.State != "queued" && (pause || j.State != "failed" || j.Error != queuedPauseReason) {
+	if j.State != "queued" && (pause || !isPausedDownload(*j)) {
 		return errors.New("изменить можно только ожидающее задание")
 	}
 	next := cloneStorageJob(*j)
@@ -55,6 +61,10 @@ func (a *App) pauseQueuedDownload(w http.ResponseWriter, r *http.Request) {
 	defer a.downloadMu.Unlock()
 	if job, ok := a.store.get(id); ok && job.OwnerID == owner && job.DeletedAt == nil && job.State == "running" {
 		if run := a.downloadCancel[id]; run != nil && run.owner == owner {
+			if run.stopRequested {
+				fail(w, 409, "загрузка уже останавливается")
+				return
+			}
 			run.pause.Store(true)
 			run.cancel()
 			reply(w, 200, map[string]bool{"ok": true, "pausing": true})

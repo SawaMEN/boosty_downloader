@@ -117,7 +117,7 @@ func (c *verifiedSegmentCache) savePauseSegments(ctx context.Context) {
 	saveCtx, cancel := context.WithTimeout(withoutMediaStageBudget(context.WithoutCancel(ctx)), 10*time.Minute)
 	defer cancel()
 	if err := c.persistPauseSegments(saveCtx, checkpoint); err != nil {
-		logCheckpointError(err)
+		run.pauseErr = errors.Join(run.pauseErr, err)
 	}
 }
 

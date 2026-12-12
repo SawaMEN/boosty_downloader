@@ -71,10 +71,10 @@ func saveMediaPauseCheckpoint(ctx context.Context, dest string) {
 	saveCtx, cancel := context.WithTimeout(withoutMediaStageBudget(context.WithoutCancel(ctx)), 10*time.Minute)
 	defer cancel()
 	if err := reconcileArchiveStorageBudget(saveCtx); err != nil {
-		run.pauseErr = err
+		run.pauseErr = errors.Join(run.pauseErr, err)
 		return
 	}
-	run.pauseErr = persistDirectDownloadCheckpoint(saveCtx, checkpoint.root, checkpoint.job, downloadQuality(ctx), checkpoint.asset, dest, true)
+	run.pauseErr = errors.Join(run.pauseErr, persistDirectDownloadCheckpoint(saveCtx, checkpoint.root, checkpoint.job, downloadQuality(ctx), checkpoint.asset, dest, true))
 }
 
 func discardJobDownloadCheckpoint(root string, job Job) error {
@@ -95,7 +95,7 @@ func cleanupDownloadCheckpoints(root string, jobs map[string]*Job) error {
 	keep := make(map[string]bool)
 	for _, job := range jobs {
 		if job == nil || job.DeletedAt != nil ||
-			(job.State != "queued" && job.State != "running" && !(job.State == "failed" && job.Error == queuedPauseReason)) {
+			(job.State != "queued" && job.State != "running" && !isPausedDownload(*job)) {
 			continue
 		}
 		path, err := downloadCheckpointDir(root, *job)
