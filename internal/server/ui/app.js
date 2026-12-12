@@ -1155,6 +1155,88 @@ function renderDownloadDetail(){
     if(downloadEligible(j,'delete'))actions.append(libraryAction('В корзину',()=>deleteArchivedPost(j),'delete'));
   }
 }
+const selectedArchiveMediaLimit=32;
+function renderArchiveFileManager(target,j,assets){
+  const selected=new Set();
+  const valid=assets.filter(a=>typeof a.filename==='string'&&/^[a-zA-Z0-9_.-]{1,128}$/.test(a.filename)&&a.filename!=='.'&&a.filename!=='..');
+  const counts=new Map();
+  for(const a of valid)counts.set(a.filename,(counts.get(a.filename)||0)+1);
+  const files=valid.filter(a=>counts.get(a.filename)===1);
+  const search=el('input','',{'type':'search','placeholder':'Имя файла…','aria-label':'Поиск файлов'});
+  const type=el('select','',{'aria-label':'Тип файлов'});
+  for(const [value,label] of [['','Все типы'],['image','Изображения'],['ok_video','Видео'],['audio_file','Аудио'],['file','Вложения']]){
+    const option=text('option',label);option.value=value;type.append(option);
+  }
+  const sort=el('select','',{'aria-label':'Сортировка файлов'});
+  for(const [value,label] of [['name','По имени'],['size','По размеру']]){
+    const option=text('option',label);option.value=value;sort.append(option);
+  }
+  const toolbar=el('div','archive-files-toolbar');
+  const summary=text('p','','muted small');
+  const selection=text('span','','muted small');
+  const list=el('div','download-file-list');
+  const bulk=el('div','archive-files-toolbar');
+  const choose=libraryAction('Выбрать видимые',()=>{
+    for(const a of visible().slice((page-1)*50,page*50)){
+      if(selected.size>=selectedArchiveMediaLimit)break;
+      if(/^[a-fA-F0-9]{64}$/.test(a.sha256||''))selected.add(a.filename);
+    }
+    render();
+  });
+  const clear=libraryAction('Снять выбор',()=>{selected.clear();render()});
+  const zip=libraryAction('Скачать выбранные ZIP',()=>{
+    if(!selected.size)return;
+    const qs=new URLSearchParams();
+    for(const name of selected)qs.append('file',name);
+    const link=safeLink('ZIP','/api/jobs/'+encodeURIComponent(j.id)+'/selected.zip?'+qs.toString(),true);
+    link.hidden=true;target.append(link);link.click();link.remove();
+  });
+  let page=1;
+  const prev=libraryAction('Назад',()=>{page--;render()});
+  const next=libraryAction('Далее',()=>{page++;render()});
+  const position=text('span','','muted small');
+  const pagination=el('div','archive-files-toolbar');pagination.append(prev,position,next);
+  function visible(){
+    const q=search.value.trim().toLocaleLowerCase();
+    return files.filter(a=>(!type.value||a.type===type.value)&&(!q||(a.filename+' '+(a.title||'')).toLocaleLowerCase().includes(q)))
+      .sort((a,b)=>sort.value==='size'?(Number(b.size)||0)-(Number(a.size)||0)||a.filename.localeCompare(b.filename):a.filename.localeCompare(b.filename));
+  }
+  function render(){
+    const filtered=visible(),pages=Math.max(1,Math.ceil(filtered.length/50));
+    page=Math.max(1,Math.min(pages,page));
+    summary.textContent='Файлов: '+filtered.length+' из '+files.length+' · '+formatDownloadBytes(filtered.reduce((n,a)=>n+(Number(a.size)||0),0));
+    selection.textContent='Выбрано: '+selected.size+' / '+selectedArchiveMediaLimit;
+    zip.disabled=!selected.size;clear.disabled=!selected.size;choose.disabled=selected.size>=selectedArchiveMediaLimit||!filtered.length;
+    prev.disabled=page<=1;next.disabled=page>=pages;position.textContent=page+' / '+pages;pagination.hidden=pages<=1;
+    const fragment=document.createDocumentFragment();
+    for(const asset of filtered.slice((page-1)*50,page*50)){
+      const row=el('div','download-file-row archive-select-file');
+      const label=el('label','archive-file-name');
+      const checkbox=el('input','',{'type':'checkbox','aria-label':'Выбрать '+asset.filename});
+      checkbox.checked=selected.has(asset.filename);
+      const verified=/^[a-fA-F0-9]{64}$/.test(asset.sha256||'');
+      checkbox.disabled=!verified||(!checkbox.checked&&selected.size>=selectedArchiveMediaLimit);
+      checkbox.onchange=()=>{if(checkbox.checked)selected.add(asset.filename);else selected.delete(asset.filename);render()};
+      label.append(checkbox,text('span',asset.filename));
+      const href='/library/'+encodeURIComponent(j.id)+'/media/'+encodeURIComponent(asset.filename);
+      const actions=el('div','archive-files-toolbar');
+      if(['image','ok_video','audio_file'].includes(asset.type)){
+        const open=safeLink('Открыть',href);open.target='_blank';open.rel='noopener noreferrer';actions.append(open);
+      }
+      actions.append(safeLink('Скачать',href,true));
+      row.append(label,text('small',asset.sourceQuality||asset.type||'—'),text('span',formatDownloadBytes(asset.size)),actions);
+      fragment.append(row);
+    }
+    if(!filtered.length)fragment.append(text('p','Нет подходящих файлов','muted'));
+    list.replaceChildren(fragment);
+  }
+  search.oninput=()=>{page=1;render()};type.onchange=search.oninput;sort.onchange=search.oninput;
+  toolbar.append(search,type,sort);bulk.append(choose,clear,zip,selection);
+  target.replaceChildren(toolbar,summary,bulk,list,pagination);
+  if(files.length!==assets.length)target.append(text('p','Некорректные или повторяющиеся имена скрыты.','muted small'));
+  target.append(text('p','ZIP: до 32 файлов с SHA-256 за одну выгрузку.','muted small'));
+  render();
+}
 async function loadDownloadFiles(j,key){
   const serial=++downloadDetailSerial, target=$('downloadDetailContent');
   if(!['done','partial'].includes(j.state)){target.replaceChildren(text('p','Список сохранённых файлов появится после завершения архива. Текущий прогресс доступен во вкладке «Общее».','muted'));return}
@@ -1162,15 +1244,7 @@ async function loadDownloadFiles(j,key){
   try{
     const man=await api('/api/jobs/'+encodeURIComponent(j.id)+'/manifest',{signal:AbortSignal.timeout(12000)});
     if(serial!==downloadDetailSerial||downloadDetailKey!==key)return;
-    target.replaceChildren();
-    const assets=Array.isArray(man.assets)?man.assets:[];
-    target.append(text('p','Файлов: '+assets.length+' · размер медиа: '+formatDownloadBytes(assets.reduce((n,a)=>n+(Number(a.size)||0),0)),'muted small'));
-    const list=el('div','download-file-list');
-    for(const asset of assets){
-      const row=el('div','download-file-row');row.append(text('span',asset.filename||asset.title||'Файл'),text('small',asset.sourceQuality||asset.type||'—'),text('span',formatDownloadBytes(asset.size)));if(asset.filename)row.append(safeLink('Скачать','/library/'+encodeURIComponent(j.id)+'/media/'+encodeURIComponent(asset.filename),true));list.append(row);
-    }
-    if(!assets.length)list.append(text('p','Нет сохранённых медиа','muted'));
-    target.append(list);
+    renderArchiveFileManager(target,j,Array.isArray(man.assets)?man.assets:[]);
   }catch(e){if(serial===downloadDetailSerial&&downloadDetailKey===key){target.replaceChildren(text('p',e.message,'error'),libraryAction('Повторить',()=>loadDownloadFiles(j,key)))}}
 }
 function recordDownloadRate(now,rate){

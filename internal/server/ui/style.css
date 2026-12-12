@@ -1156,3 +1156,12 @@ body:has(#loginScreen:not([hidden])) .night-sky > .moon { display: none; }
 #archiveMediaDetails summary { cursor:pointer; padding-block:6px; }
 .download-file-row { grid-template-columns: minmax(0,1fr) auto auto auto; }
 @media(max-width:760px){.download-file-row { grid-template-columns: minmax(0,1fr) auto; }}
+
+/* Compact, responsive file selection; the list renders only one page. */
+.archive-files-toolbar { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin:4px 0; }
+.archive-files-toolbar input[type=search] { flex:1 1 130px; min-width:0; }
+.archive-files-toolbar select { max-width:100%; min-width:0; }
+.archive-file-name { display:flex; align-items:center; gap:8px; min-width:0; overflow-wrap:anywhere; }
+.archive-file-name input { flex:none; }
+.archive-select-file .archive-files-toolbar { margin:0; }
+@media(max-width:760px){.archive-select-file .archive-files-toolbar { grid-column:1/-1; }}

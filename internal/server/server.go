@@ -590,6 +590,7 @@ func (a *App) Handler() http.Handler {
 	private.HandleFunc("GET /api/downloads/progress", a.downloadProgress)
 	private.HandleFunc("GET /api/downloads/traffic", a.ownDownloadTraffic)
 	private.HandleFunc("GET /api/jobs/{id}/zip", a.zipJob)
+	private.HandleFunc("GET /api/jobs/{id}/selected.zip", a.zipSelectedMedia)
 	private.HandleFunc("GET /api/jobs/{id}/text", a.exportArchiveText)
 	private.HandleFunc("GET /api/authors/{author}/media.zip", a.exportAuthorMedia)
 	private.HandleFunc("GET /api/jobs/{id}/manifest", a.jobManifest)
