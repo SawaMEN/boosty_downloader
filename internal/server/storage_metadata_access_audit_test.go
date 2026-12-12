@@ -27,6 +27,8 @@ func TestStorageMetadataDirectAccessInventory(t *testing.T) {
 		// Startup only: guarded immutable copies, no job pointers escape.
 		"download_pause_runtime.go:recoverDownloadCheckpoints",
 		"import_page_batch.go:commitImportPage",
+		// Owner-filtered JSON-only snapshot, deep comparison under the lock.
+		"job_snapshot.go:ownerJobSnapshot",
 		"library_management.go:changeShare",
 		"library_management.go:claimQueued",
 		"library_management.go:createUniqueJob",

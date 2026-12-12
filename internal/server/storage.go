@@ -25,6 +25,8 @@ type Storage struct {
 	root                          string
 	key                           []byte
 	metadataMutationEpoch         uint64
+	jobSnapshots                  map[string]cachedJobSnapshot
+	jobSnapshotSerial             uint64
 	jobs                          map[string]*Job
 	authors                       map[string][]string
 	imports                       map[string]*AuthorImport

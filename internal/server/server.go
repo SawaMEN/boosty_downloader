@@ -556,6 +556,15 @@ func (a *App) Handler() http.Handler {
 	private.HandleFunc("DELETE /api/trash/{id}", a.require("deleteArchives", a.purgeTrash))
 	private.HandleFunc("GET /api/jobs", func(w http.ResponseWriter, r *http.Request) {
 		owner := principal(r).ID
+		if !a.catalogSQLReads {
+			if snapshot, ok, err := a.store.ownerJobSnapshot(owner); err != nil {
+				fail(w, http.StatusInternalServerError, "не удалось подготовить список заданий")
+				return
+			} else if ok {
+				writeJobSnapshot(w, r, snapshot)
+				return
+			}
+		}
 		// Optional SQL owner index is safe only after full JSON parity checks.
 		jobs, _ := a.store.catalogJobs(r.Context(), owner, "mine", a.catalogSQLReads)
 		selected := make([]Job, 0)
