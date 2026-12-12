@@ -3,6 +3,7 @@
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="referrer" content="no-referrer">
   <meta name="theme-color" content="#090e1c"><title>Boosty Downloader</title>
+  <script src="/ui/theme.js"></script>
   <link rel="stylesheet" href="/ui/style.css">
   <link rel="manifest" href="/ui/manifest.webmanifest">
   <link rel="icon" type="image/png" sizes="192x192" href="/ui/icon-192.png">
@@ -190,6 +191,7 @@
               <div class="settings-content">
                 <section class="settings-section" id="settingsProfile" data-settings-panel="profile" aria-labelledby="profileTitle" hidden>
                   <h3 id="profileTitle" tabindex="-1">Мой профиль</h3>
+                  <div class="theme-settings"><label for="appTheme">Тема оформления</label><select id="appTheme"><option value="dark">Тёмная</option><option value="light">Светлая</option><option value="system">Как в системе</option></select><p class="muted small">Применяется сразу и сохраняется в этом браузере.</p></div>
                   <button id="pwaInstallApp" class="btn subtle pwa-install-button" type="button" hidden>Установить приложение</button>
             <p class="muted small">Управление учётной записью Boosty Downloader, не аккаунтом Boosty.</p>
             <div class="panel-head"><div><h2>Личные данные и безопасность</h2><p id="profileRole" class="muted small"></p></div></div>

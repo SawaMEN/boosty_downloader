@@ -876,6 +876,34 @@ class BrowserE2E(unittest.TestCase):
         page.set_viewport_size({"width": 390, "height": 844})
         self.assertTrue(page.evaluate("document.documentElement.scrollWidth === innerWidth"))
 
+    def test_theme_selection_persistence_and_system_mode(self):
+        self.login()
+        page = self.page
+        root = page.locator("html")
+        expect(root).to_have_attribute("data-theme", "dark")
+        page.locator('#navigation [data-page="settings"]').click()
+        page.locator('[data-settings="profile"]').click()
+        picker = page.locator("#appTheme")
+        picker.select_option("light")
+        expect(root).to_have_attribute("data-theme", "light")
+        self.assertEqual(page.evaluate("getComputedStyle(document.documentElement).colorScheme"), "light")
+        self.assertEqual(page.locator('meta[name="theme-color"]').get_attribute("content"), "#f3f5f9")
+        page.reload(wait_until="domcontentloaded")
+        expect(root).to_have_attribute("data-theme", "light")
+        expect(page.locator("#appScreen")).to_be_visible()
+        page.locator('#navigation [data-page="settings"]').click()
+        page.locator('[data-settings="profile"]').click()
+        expect(picker).to_have_value("light")
+        page.emulate_media(color_scheme="dark")
+        picker.select_option("system")
+        expect(root).to_have_attribute("data-theme", "dark")
+        page.emulate_media(color_scheme="light")
+        expect(root).to_have_attribute("data-theme", "light")
+        page.set_viewport_size({"width": 320, "height": 740})
+        self.assertTrue(page.evaluate("document.documentElement.scrollWidth === innerWidth"))
+        picker.select_option("dark")
+        expect(root).to_have_attribute("data-theme", "dark")
+
     def test_job_events_filter_and_export(self):
         self.login()
         page = self.page

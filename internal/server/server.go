@@ -64,6 +64,7 @@ func renderIndexPages() (string, string) {
 		return strings.NewReplacer(
 			"/ui/style.css", "/ui/style.css?v="+uiVersion,
 			"/ui/startup.js", "/ui/startup.js?v="+uiVersion,
+			"/ui/theme.js", "/ui/theme.js?v="+uiVersion,
 			"/ui/app.js", "/ui/app.js?v="+uiVersion,
 			"/ui/library.js", "/ui/library.js?v="+uiVersion,
 			"/ui/subscriptions.js", "/ui/subscriptions.js?v="+uiVersion,
@@ -501,7 +502,7 @@ func (a *App) Handler() http.Handler {
 			return
 		}
 		switch name {
-		case "startup.js", "app.js", "library.js", "subscriptions.js", "admin.js", "pwa.js":
+		case "startup.js", "app.js", "library.js", "subscriptions.js", "admin.js", "pwa.js", "theme.js":
 			w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
 		case "style.css":
 			w.Header().Set("Content-Type", "text/css; charset=utf-8")
