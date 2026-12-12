@@ -1739,9 +1739,17 @@ function selectAllArchiveMedia(value){
 
 let jobEventPage=1,jobEventPages=0,jobEventSerial=0,jobEventTimer=0;
 const jobEventLabels={queued:'В очереди',running:'Начало загрузки',done:'Завершено',partial:'Частично',failed:'Ошибка загрузки',paused:'Пауза',stopped:'Остановлено',trashed:'Перемещено в корзину',restored:'Восстановлено из корзины',labels:'Изменены метки',priority:'Изменён приоритет',updated:'Обновлён архив'};
+const jobEventReasons={quota:'Превышена квота',disk:'Недостаточно места',access:'Нет доступа',timeout:'Истекло время ожидания',cdn:'Ошибка получения медиа',publication:'Ошибка публикации',other:'Причина не классифицирована'};
+function jobEventFilters(){
+  const qs=new URLSearchParams();
+  if($('jobEventKind').value)qs.set('kind',$('jobEventKind').value);
+  if($('jobEventID').value.trim())qs.set('job',$('jobEventID').value.trim());
+  return qs;
+}
 function jobEventControls(){
   $('refreshJobEvents').onclick=()=>refreshJobEvents();
   $('jobEventKind').onchange=()=>refreshJobEvents(true);
+  $('exportJobEvents').onclick=()=>{$('exportJobEvents').href='/api/events/export?'+jobEventFilters().toString()};
   $('jobEventID').oninput=()=>{jobEventSerial++;clearTimeout(jobEventTimer);jobEventTimer=setTimeout(()=>refreshJobEvents(true),300)};
   $('jobEventPrev').onclick=()=>{if(jobEventPage>1){jobEventPage--;refreshJobEvents()}};
   $('jobEventNext').onclick=()=>{if(jobEventPage<jobEventPages){jobEventPage++;refreshJobEvents()}};
@@ -1751,11 +1759,10 @@ async function refreshJobEvents(reset=false){
   clearTimeout(jobEventTimer);
   if(reset)jobEventPage=1;
   const serial=++jobEventSerial,owner=state.user.id;
-  const qs=new URLSearchParams({page:String(jobEventPage),perPage:'50'});
-  if($('jobEventKind').value)qs.set('kind',$('jobEventKind').value);
-  if($('jobEventID').value.trim())qs.set('job',$('jobEventID').value.trim());
+  const qs=jobEventFilters();
+  qs.set('page',String(jobEventPage));qs.set('perPage','50');
   const status=$('jobEventStatus'),list=$('jobEventList');
-  status.textContent='Загрузка журнала…';
+  list.replaceChildren();status.textContent='Загрузка журнала…';
   try{
     const result=await api('/api/events?'+qs.toString(),{signal:AbortSignal.timeout(10000)});
     if(serial!==jobEventSerial||owner!==state.user?.id||state.page!=='events')return;
@@ -1768,6 +1775,7 @@ async function refreshJobEvents(reset=false){
       const body=el('div','job-event-main');
       const job=jobs.get(event.jobId);
       body.append(text('strong',jobEventLabels[event.kind]||'Событие'),text('p',job?.title||event.jobId,'muted small'));
+      if(jobEventReasons[event.reason])body.append(text('p',jobEventReasons[event.reason],'muted small'));
       const stamp=new Date(event.at);
       row.append(body,text('time',Number.isNaN(stamp.getTime())?'—':stamp.toLocaleString('ru-RU'),'small muted'));
       if(job)row.append(libraryAction('Задание',()=>{nav('downloads');$('downloadCenterFilter').value='all';$('downloadSearch').value='';openDownloadDetail(job.id)}));

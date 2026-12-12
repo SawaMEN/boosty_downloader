@@ -1,6 +1,7 @@
 package server
 
 import (
+	"encoding/csv"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -23,10 +24,11 @@ const (
 // particular, no external URLs, post bodies, titles, labels, or errors are
 // persisted here. Deleted archives leave only their local identifiers.
 type jobEvent struct {
-	Owner string    `json:"owner"`
-	JobID string    `json:"jobId"`
-	Kind  string    `json:"kind"`
-	At    time.Time `json:"at"`
+	Owner  string    `json:"owner"`
+	JobID  string    `json:"jobId"`
+	Kind   string    `json:"kind"`
+	At     time.Time `json:"at"`
+	Reason string    `json:"reason,omitempty"`
 }
 
 type jobEventLedger struct {
@@ -61,7 +63,7 @@ func newJobEventLedger(root string) *jobEventLedger {
 	for _, e := range records {
 		counts[e.Owner]++
 		if !safeArchivePart(e.Owner) || !safeArchivePart(e.JobID) || !validJobEventKind(e.Kind) ||
-			e.At.IsZero() || counts[e.Owner] > maxOwnerEvents {
+			!validJobEventReason(e.Reason) || e.At.IsZero() || counts[e.Owner] > maxOwnerEvents {
 			l.blocked, l.warning = true, true
 			return l
 		}
@@ -110,6 +112,40 @@ func jobEventKind(previous *Job, next Job) string {
 	return ""
 }
 
+// Reasons are deliberately coarse. Persist only a fixed vocabulary, not
+// arbitrary strings from the remote server, URLs or local filesystem paths.
+// Classification is best effort; unknown messages remain unclassified.
+func validJobEventReason(reason string) bool {
+	switch reason {
+	case "", "quota", "disk", "access", "timeout", "cdn", "publication", "other":
+		return true
+	}
+	return false
+}
+
+func jobEventReason(kind, message string) string {
+	if kind != "failed" && kind != "partial" {
+		return ""
+	}
+	m := strings.ToLower(message)
+	switch {
+	case strings.Contains(m, "квота"), strings.Contains(m, "квоту"):
+		return "quota"
+	case strings.Contains(m, "недостаточный резерв свободного места"), strings.Contains(m, "no space left on device"):
+		return "disk"
+	case strings.HasPrefix(m, "нет доступа к этому посту"), strings.HasPrefix(m, "загрузка запрещена администратором"):
+		return "access"
+	case strings.Contains(m, "context deadline exceeded"), strings.Contains(m, "i/o timeout"):
+		return "timeout"
+	case strings.Contains(m, "cdn"):
+		return "cdn"
+	case strings.Contains(m, "публикация архива"), strings.Contains(m, "опубликовать архив"), strings.Contains(m, "archive publication"):
+		return "publication"
+	default:
+		return "other"
+	}
+}
+
 func (l *jobEventLedger) record(previous *Job, next Job) {
 	if l == nil || !safeArchivePart(next.OwnerID) || !safeArchivePart(next.ID) {
 		return
@@ -139,7 +175,7 @@ func (l *jobEventLedger) record(previous *Job, next Job) {
 	if len(l.records) >= maxJobEvents {
 		l.records = slices.Delete(l.records, 0, 1)
 	}
-	l.records = append(l.records, jobEvent{Owner: next.OwnerID, JobID: next.ID, Kind: kind, At: time.Now().UTC()})
+	l.records = append(l.records, jobEvent{Owner: next.OwnerID, JobID: next.ID, Kind: kind, At: time.Now().UTC(), Reason: jobEventReason(kind, next.Error)})
 	l.dirty = true
 }
 
@@ -206,4 +242,37 @@ func (a *App) ownJobEvents(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	reply(w, 200, a.store.jobEvents.page(principal(r).ID, kind, id, page, perPage))
+}
+
+// Export takes one owner-filtered snapshot rather than following changing
+// pages. The upper bound is the same 500 records used for retention.
+func (a *App) exportJobEvents(w http.ResponseWriter, r *http.Request) {
+	query := r.URL.Query()
+	kind, id := query.Get("kind"), query.Get("job")
+	if (kind != "" && !validJobEventKind(kind)) || (id != "" && !safeArchivePart(id)) {
+		fail(w, 400, "неверный фильтр журнала")
+		return
+	}
+	result := a.store.jobEvents.page(principal(r).ID, kind, id, 1, maxOwnerEvents)
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+	w.Header().Set("Content-Disposition", `attachment; filename="job-events.csv"`)
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	_, _ = w.Write([]byte{0xef, 0xbb, 0xbf})
+	writer := csv.NewWriter(w)
+	writer.Comma = ';'
+	writer.UseCRLF = true
+	_ = writer.Write([]string{"timestamp_utc", "job_id", "event", "reason"})
+	for _, event := range result.Items {
+		// All columns are fixed codes, timestamps or safe archive parts.
+		// A leading '-' in a legacy ID must not become an Excel formula.
+		id := event.JobID
+		if strings.HasPrefix(id, "-") {
+			id = "'" + id
+		}
+		if err := writer.Write([]string{event.At.UTC().Format(time.RFC3339), id, event.Kind, event.Reason}); err != nil {
+			return
+		}
+	}
+	writer.Flush()
 }

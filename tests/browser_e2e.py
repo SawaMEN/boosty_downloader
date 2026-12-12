@@ -876,6 +876,34 @@ class BrowserE2E(unittest.TestCase):
         page.set_viewport_size({"width": 390, "height": 844})
         self.assertTrue(page.evaluate("document.documentElement.scrollWidth === innerWidth"))
 
+    def test_job_events_filter_and_export(self):
+        self.login()
+        page = self.page
+        headers = {"X-BD-Request": "1"}
+        jobs = self.context.request.get(self.url + "/api/jobs").json()
+        job = next(j for j in jobs if j["id"] == ARCHIVE_JOB_ID)
+        previous = {"category": job.get("category", ""), "tags": job.get("tags", [])}
+        endpoint = self.url + "/api/jobs/" + ARCHIVE_JOB_ID + "/labels"
+        try:
+            response = self.context.request.put(endpoint, headers=headers,
+                                                data={"category": "Event browser fixture", "tags": []})
+            self.assertEqual(response.status, 200)
+            page.locator('#navigation [data-page="events"]').click()
+            page.locator("#jobEventKind").select_option("labels")
+            page.locator("#jobEventID").fill(ARCHIVE_JOB_ID)
+            expect(page.locator("#jobEventList .job-event-row").first).to_contain_text("Изменены метки")
+            with page.expect_download() as download:
+                page.locator("#exportJobEvents").click()
+            with open(download.value.path(), encoding="utf-8-sig") as file:
+                rows = file.read()
+            self.assertIn(ARCHIVE_JOB_ID + ";labels;", rows)
+            self.assertNotIn("Event browser fixture", rows)
+            self.assertNotIn(SECURITY_JOB_ID, rows)
+            page.set_viewport_size({"width": 320, "height": 740})
+            self.assertTrue(page.evaluate("document.documentElement.scrollWidth === innerWidth"))
+        finally:
+            self.context.request.put(endpoint, headers=headers, data=previous)
+
     def test_archive_labels_edit_filter_and_bulk(self):
         self.login()
         page = self.page

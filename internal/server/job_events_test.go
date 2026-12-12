@@ -86,3 +86,45 @@ func TestJobEventLedgerStorageCommitAndOwnerAPI(t *testing.T) {
 	}
 	policyRequest(t, app, owner, "GET", "/api/events?kind=invalid", "", 400)
 }
+
+func TestJobEventReasonIsFixedVocabulary(t *testing.T) {
+	for _, tc := range []struct {
+		message string
+		want    string
+	}{
+		{"превышена квота архива пользователя", "quota"},
+		{"no space left on device", "disk"},
+		{"нет доступа к этому посту", "access"},
+		{"context deadline exceeded", "timeout"},
+		{"CDN: https://example.invalid/?token=PRIVATE", "cdn"},
+		{"не удалось атомарно опубликовать архив", "publication"},
+		{"arbitrary remote secret", "other"},
+	} {
+		if got := jobEventReason("failed", tc.message); got != tc.want {
+			t.Fatalf("unexpected classification: %s", got)
+		}
+	}
+	if jobEventReason("stopped", "private token") != "" || validJobEventReason("private token") {
+		t.Fatal("invalid diagnostic reason")
+	}
+}
+
+func TestJobEventCSVIsOwnerFiltered(t *testing.T) {
+	app, err := New(Config{AdminUser: "admin", AdminPassword: "strong-password-123", SecretKey: testKey(t), DataDir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(app.Close)
+	owner := testLogin(t, app, "admin", "strong-password-123")
+	member := testMember(t, app, "exportmember")
+	app.store.jobEvents.record(nil, Job{ID: "-legacy", OwnerID: "admin", State: "failed", Error: "CDN private secret"})
+	app.store.jobEvents.record(nil, Job{ID: "completed", OwnerID: "admin", State: "done"})
+	body := string(policyRequest(t, app, owner, "GET", "/api/events/export?kind=failed", "", 200))
+	if !strings.Contains(body, "'-legacy;failed;cdn") || strings.Contains(body, "completed") || strings.Contains(body, "private secret") {
+		t.Fatalf("unexpected CSV: %s", body)
+	}
+	body = string(policyRequest(t, app, member, "GET", "/api/events/export", "", 200))
+	if strings.Contains(body, "legacy") || strings.Contains(body, "completed") {
+		t.Fatal("foreign event leaked")
+	}
+}
