@@ -99,7 +99,7 @@ function updateSubscriptionSelection(visible = visibleSubscriptions()) {
   $('subscriptionSelectAll').disabled = disabled || limitReached || visible.every(author => author.selected);
   $('subscriptionSelectNone').disabled = disabled || selected === 0;
   $('subscriptionSubmit').disabled = disabled || selected === 0;
-  $('subscriptionSubmit').textContent = subscriptionPending ? 'Запускаем импорт…' : 'Создать выбранные архивы';
+  $('subscriptionSubmit').textContent = subscriptionPending ? 'Запускаем импорт…' : 'Создать / повторно загрузить архивы';
   $('subscriptionSelected').textContent = subscriptionItems.length
     ? `Выбрано: ${selected} из ${subscriptionLimit} за один запуск` : '';
   for (const [index, checkbox] of [...$('subscriptionList').querySelectorAll('input')].entries()) {

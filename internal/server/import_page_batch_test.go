@@ -67,7 +67,7 @@ func TestImportPageAtomicCheckpointAndRestart(t *testing.T) {
 }
 
 func TestImportPageRejectsCancellationAndRollsBack(t *testing.T) {
-	for _, mode := range []string{"cancel", "disk", "cursor", "trash"} {
+	for _, mode := range []string{"cancel", "disk", "cursor"} {
 		t.Run(mode, func(t *testing.T) {
 			s, _, v := importBatchFixture(t, false)
 			feed := boosty.FeedResult{Posts: []boosty.FeedPost{{ID: "new", HasAccess: true}, {ID: "old", HasAccess: true}}, HasMore: true, NextOffset: "next"}
@@ -82,11 +82,6 @@ func TestImportPageRejectsCancellationAndRollsBack(t *testing.T) {
 					t.Fatal(err)
 				}
 				if err := os.Mkdir(path, 0700); err != nil {
-					t.Fatal(err)
-				}
-			case "trash":
-				now := time.Now().UTC()
-				if err := s.upsert(Job{ID: "trash", OwnerID: v.OwnerID, Author: v.Author, PostID: "old", DeletedAt: &now, State: "done"}); err != nil {
 					t.Fatal(err)
 				}
 			}

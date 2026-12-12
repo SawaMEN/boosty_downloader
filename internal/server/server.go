@@ -335,12 +335,16 @@ func (a *App) Close() {
 	})
 }
 func (a *App) queueJob(id string) bool {
-	select {
-	case <-a.ctx.Done():
+	if a.ctx.Err() != nil {
 		return false
-	case a.queue <- id:
-		return true
 	}
+	// The channel is only a wake signal. The durable queue is authoritative.
+	// A full channel must not block HTTP or discovery after a metadata commit.
+	select {
+	case a.queue <- id:
+	default:
+	}
+	return true
 }
 func (a *App) worker() {
 	var running sync.WaitGroup
@@ -364,12 +368,15 @@ func (a *App) worker() {
 		case <-finished:
 			active--
 		case <-ticker.C:
+			// Recover a lost wake or a transient claim failure without a restart.
 		case <-queue:
+		}
+		for active < limit && a.ctx.Err() == nil {
 			// Claim synchronously so concurrent workers cannot choose the
 			// same job. A canceled or stale wake may have no queued job.
 			job, ctx, run, ok := a.startDownload("")
 			if !ok {
-				continue
+				break
 			}
 			active++
 			running.Add(1)
@@ -977,9 +984,9 @@ func (a *App) newJob(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	j := Job{ID: hex.EncodeToString(buf), OwnerID: principal(r).ID, Author: author, PostID: id, URL: "https://boosty.to/" + url.PathEscape(author) + "/posts/" + url.PathEscape(id), State: "queued", CreatedAt: time.Now().UTC(), IncludeComments: body.IncludeComments, IncludeFiles: body.IncludeFiles, IncludeVideos: body.IncludeVideos, IncludeAudio: body.IncludeAudio, ExcludedMedia: body.ExcludedMedia, AutoSync: body.AutoSync}
-	createdJob, created, err := a.store.createUniqueJob(j)
+	createdJob, created, err := a.store.createOrRetryJob(j, true)
 	if err != nil {
-		fail(w, 500, "не удалось создать задачу")
+		fail(w, 409, "не удалось поставить публикацию в очередь: "+err.Error())
 		return
 	}
 	if !created {

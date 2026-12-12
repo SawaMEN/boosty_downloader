@@ -36,6 +36,21 @@ func (s *Storage) commitImportPage(current AuthorImport, feed boosty.FeedResult,
 	// Only index accessible IDs on this page. Keep the scan under the
 	// storage lock so trash, concurrent imports and new jobs are consistent.
 	known := importPageKnownPosts(s.jobs, current, feed.Posts, limit-current.Scanned)
+	// Manual imports may retry a single unambiguous failed/trashed archive.
+	// Scheduled imports never resurrect deleted posts or repeatedly retry failures.
+	retry := make(map[string]*Job)
+	if !current.Incremental {
+		for _, job := range s.jobs {
+			if job.OwnerID != current.OwnerID || job.Author != current.Author || known[job.PostID] == importPostUnknown {
+				continue
+			}
+			if _, seen := retry[job.PostID]; seen {
+				retry[job.PostID] = nil // ambiguous legacy duplicate
+			} else {
+				retry[job.PostID] = job
+			}
+		}
+	}
 	next := cloneStorageImport(current)
 	created := make([]Job, 0, min(len(feed.Posts), limit))
 	ids := make([]string, 0, cap(created))
@@ -57,11 +72,18 @@ func (s *Storage) commitImportPage(current AuthorImport, feed boosty.FeedResult,
 			return current, nil, errors.New("недопустимый идентификатор поста")
 		}
 		if state := known[post.ID]; state != importPostUnknown {
-			if state == importPostTrashed && !next.Incremental {
-				return current, nil, errors.New("архив находится в корзине — сначала восстановите его")
+			if old := retry[post.ID]; old != nil && (old.DeletedAt != nil || old.State == "failed") {
+				requested := Job{IncludeComments: next.IncludeComments, IncludeFiles: next.IncludeFiles,
+					IncludeVideos: next.IncludeVideos, IncludeAudio: next.IncludeAudio, AutoSync: next.AutoSync}
+				created = append(created, manualArchiveRetry(*old, requested, now))
+				ids = append(ids, old.ID)
+				next.Queued++
+				delete(retry, post.ID)
+				known[post.ID] = importPostKnown
+				continue
 			}
-			// A pinned or reordered known post is not a reliable boundary
-			// for discovery. Scan the bounded page range, never resurrect trash.
+			// Known posts are not a discovery boundary, including trash on
+			// scheduled scans and ambiguous legacy duplicates.
 			next.Skipped++
 			continue
 		}

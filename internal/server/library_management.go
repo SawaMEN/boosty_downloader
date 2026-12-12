@@ -299,19 +299,64 @@ func (s *Storage) claimQueued(id string) (Job, bool) {
 	return cloneStorageJob(next), true
 }
 
+// manualArchiveRetry keeps the existing archive identity and revision history.
+// Deleted archives never regain old sharing grants or automatic sync settings.
+func manualArchiveRetry(old, requested Job, now time.Time) Job {
+	next := cloneStorageJob(old)
+	next.State = "queued"
+	next.Error = ""
+	next.DoneFiles = 0
+	next.TotalFiles = 0
+	next.CommentsPartial = false
+	next.UpdatedAt = now
+	if old.DeletedAt != nil {
+		next.DeletedAt = nil
+		next.SharedForAll = false
+		next.SharedWith = nil
+		next.AutoSync = requested.AutoSync
+		next.IncludeComments = requested.IncludeComments
+		next.IncludeFiles = requested.IncludeFiles
+		next.IncludeVideos = requested.IncludeVideos
+		next.IncludeAudio = requested.IncludeAudio
+		next.ExcludedMedia = append([]string(nil), requested.ExcludedMedia...)
+		next.ReloadMedia = nil
+	}
+	return next
+}
+
 func (s *Storage) createUniqueJob(j Job) (Job, bool, error) {
+	return s.createOrRetryJob(j, false)
+}
+
+// Only an explicit user download may reactivate a trashed or failed archive.
+// The old ID is retained, preventing duplicate physical archive directories.
+func (s *Storage) createOrRetryJob(j Job, manual bool) (Job, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := s.sqlitePrimaryGuardMutationLocked(); err != nil {
 		return Job{}, false, err
 	}
+	var existing *Job
 	for _, old := range s.jobs {
 		if old.OwnerID == j.OwnerID && old.Author == j.Author && old.PostID == j.PostID {
-			if old.DeletedAt != nil {
-				return Job{}, false, errors.New("архив находится в корзине — сначала восстановите его")
+			if existing != nil {
+				return Job{}, false, errors.New("найдены дубликаты архива — требуется проверка хранилища")
 			}
-			return cloneStorageJob(*old), false, nil
+			existing = old
 		}
+	}
+	if existing != nil {
+		if manual && (existing.DeletedAt != nil || existing.State == "failed") {
+			next := manualArchiveRetry(*existing, j, time.Now().UTC())
+			if err := s.replaceStorageJobLocked(next); err != nil {
+				return Job{}, false, err
+			}
+			return cloneStorageJob(next), true, nil
+		}
+		if existing.DeletedAt != nil {
+			return Job{}, false, errors.New("архив находится в корзине — сначала восстановите его")
+		}
+		return cloneStorageJob(*existing), false, nil
 	}
 	if _, exists := s.jobs[j.ID]; exists {
 		return Job{}, false, errors.New("идентификатор архива уже существует")

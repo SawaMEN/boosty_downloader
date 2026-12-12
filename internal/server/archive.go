@@ -393,14 +393,18 @@ func (a *App) runClaimedDownload(ctx context.Context, job Job, run *downloadRun)
 	// Hold the write gate through durable completion metadata. A ZIP, HTML
 	// or Range reader must never observe a partially refreshed live archive.
 	run.phase.Store("Ожидание доступа к архиву")
-	unlock := a.archiveGates.write(job)
-	defer unlock()
-	keepCheckpoint := false
-	defer func() {
-		if !keepCheckpoint {
-			logCheckpointError(discardJobDownloadCheckpoint(a.store.root, job))
-		}
-	}()
+	gateCtx, cancelGate := context.WithTimeout(ctx, 2*time.Minute)
+	unlock, gateErr := a.archiveGates.writeContext(gateCtx, job)
+	cancelGate()
+	keepCheckpoint := gateErr != nil
+	if gateErr == nil {
+		defer unlock()
+		defer func() {
+			if !keepCheckpoint {
+				logCheckpointError(discardJobDownloadCheckpoint(a.store.root, job))
+			}
+		}()
+	}
 	// A permission can be revoked while a job is waiting in the queue.
 	for _, feature := range []struct {
 		requested bool
@@ -420,7 +424,12 @@ func (a *App) runClaimedDownload(ctx context.Context, job Job, run *downloadRun)
 	}
 	job.Error = ""
 	previousCapture := job.ArchiveUpdatedAt
-	err := a.archive(ctx, &job)
+	err := gateErr
+	if err == nil {
+		err = a.archive(ctx, &job)
+	} else {
+		err = fmt.Errorf("ожидание доступа к архиву: %w", err)
+	}
 	// The directory transaction has already persisted the final job and
 	// notified the shadow. Do not reapply stale grants or reset a committed
 	// archive to queued just because shutdown arrived after its commit.

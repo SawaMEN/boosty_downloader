@@ -1,8 +1,10 @@
 package server
 
 import (
+	"context"
 	"hash/fnv"
 	"sync"
+	"time"
 )
 
 // archiveLockShards bounds synchronization memory regardless of the number of
@@ -42,6 +44,30 @@ func (g *archiveGates) write(job Job) func() {
 	lock := g.gate(job)
 	lock.Lock()
 	return lock.Unlock
+}
+
+// writeContext bounds waiting for a ZIP/Range reader or a shard collision.
+// Unlike RWMutex.Lock, this wait can be stopped by the download context.
+func (g *archiveGates) writeContext(ctx context.Context, job Job) (func(), error) {
+	ticker := time.NewTicker(50 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if unlock, ok := g.tryWrite(job); ok {
+			if err := ctx.Err(); err != nil {
+				unlock()
+				return nil, err
+			}
+			return unlock, nil
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-ticker.C:
+		}
+	}
 }
 
 func (g *archiveGates) tryWrite(job Job) (func(), bool) {
