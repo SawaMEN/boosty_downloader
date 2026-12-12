@@ -1067,6 +1067,7 @@ function updateDownloadSelection(){
   const outside=selected.length-count;
   setDownloadText($('downloadSelectedCount'),'Выбрано: '+selected.length+(outside?' · вне страницы: '+outside:''));
   $('downloadClearSelection').disabled=downloadBulkBusy||selected.length===0;
+  $('downloadBulkLabels').disabled=downloadBulkBusy||!selected.length||selected.length>100||selected.some(j=>['queued','running'].includes(j.state));
   for(const [id,action] of [['downloadBulkRetry','retry'],['downloadBulkPause','pause'],['downloadBulkStop','stop'],['downloadBulkDelete','delete']]){
     const button=$(id);button.hidden=action==='retry'?!permissionValue('createArchives'):action==='delete'?!permissionValue('deleteArchives'):false;
     button.disabled=downloadBulkBusy||!selected.some(j=>downloadEligible(j,action));
@@ -1448,6 +1449,7 @@ function downloadCenterEvents(){
  $('downloadBulkPause').onclick=()=>runDownloadBulk('pause');
  $('downloadBulkPriority').onchange=()=>{const value=$('downloadBulkPriority').value;$('downloadBulkPriority').value='';if(value!=='')runDownloadBulk('priority',Number(value))};
   $('downloadBulkDelete').onclick=()=>runDownloadBulk('delete');
+  $('downloadBulkLabels').onclick=()=>openArchiveLabelsBatch(selectedDownloadJobs());
   $('downloadCloseDetail').onclick=closeDownloadDetail;
   for(const button of $('downloadDetailTabs').querySelectorAll('[data-download-tab]'))button.onclick=()=>{downloadDetailTab=button.dataset.downloadTab;downloadDetailKey='';downloadDetailSerial++;renderDownloadDetail()};
 }

@@ -55,6 +55,11 @@ func TestArchiveLabelsOwnershipFilteringAndPersistence(t *testing.T) {
 	if w.Code != 200 || strings.Contains(w.Body.String(), "Избранное") || strings.Contains(w.Body.String(), "Видео") {
 		t.Fatalf("private labels leaked: %s", w.Body.String())
 	}
+	w = httptest.NewRecorder()
+	app.Handler().ServeHTTP(w, reqAs("GET", "/api/shared", "", member))
+	if w.Code != 200 || strings.Contains(w.Body.String(), "Избранное") || strings.Contains(w.Body.String(), "Видео") {
+		t.Fatalf("private labels leaked from legacy shared list: %s", w.Body.String())
+	}
 	policyRequest(t, app, member, "GET", "/api/catalog?scope=shared&tag=test", "", 400)
 	current.State = "running"
 	if err := app.store.upsert(current); err != nil {
@@ -71,5 +76,54 @@ func TestArchiveLabelValidation(t *testing.T) {
 	}
 	if _, _, err := normalizeArchiveLabels("", make([]string, 13)); err == nil {
 		t.Fatal("too many tags accepted")
+	}
+}
+
+func TestArchiveLabelsBatchAtomicAndPreservingTags(t *testing.T) {
+	s, err := newStorage(t.TempDir(), testKey(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, job := range []Job{
+		{ID: "one", OwnerID: "alice", State: "done", Category: "Old", Tags: []string{"Keep", "Drop"}},
+		{ID: "two", OwnerID: "alice", State: "partial", Tags: []string{"Other"}},
+		{ID: "foreign", OwnerID: "bob", State: "done"},
+		{ID: "active", OwnerID: "alice", State: "running"},
+	} {
+		if err := s.upsert(job); err != nil {
+			t.Fatal(err)
+		}
+	}
+	category := "New"
+	input := archiveLabelBatch{IDs: []string{"one", "foreign"}, Category: &category, AddTags: []string{"Added"}, DropTags: []string{"drop"}}
+	if status, err := s.changeArchiveLabelsBatch("alice", input); status != 404 || err == nil {
+		t.Fatalf("foreign selection: %d %v", status, err)
+	}
+	input.IDs = []string{"one", "active"}
+	if status, err := s.changeArchiveLabelsBatch("alice", input); status != 409 || err == nil {
+		t.Fatalf("active selection: %d %v", status, err)
+	}
+	one, _ := s.get("one")
+	if one.Category != "Old" || len(one.Tags) != 2 || one.Tags[1] != "Drop" {
+		t.Fatal("invalid batch modified an earlier item")
+	}
+	input.IDs = []string{"one", "two"}
+	if status, err := s.changeArchiveLabelsBatch("alice", input); status != 200 || err != nil {
+		t.Fatalf("valid batch: %d %v", status, err)
+	}
+	one, _ = s.get("one")
+	two, _ := s.get("two")
+	if one.Category != "New" || two.Category != "New" || strings.Join(one.Tags, ",") != "Keep,Added" || strings.Join(two.Tags, ",") != "Other,Added" {
+		t.Fatalf("wrong labels: %+v %+v", one, two)
+	}
+	input.Category = nil
+	input.AddTags = nil
+	input.DropTags = []string{"added"}
+	if _, err := s.changeArchiveLabelsBatch("alice", input); err != nil {
+		t.Fatal(err)
+	}
+	one, _ = s.get("one")
+	if one.Category != "New" || strings.Join(one.Tags, ",") != "Keep" {
+		t.Fatal("tag-only edit changed category")
 	}
 }

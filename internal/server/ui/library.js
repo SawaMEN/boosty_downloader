@@ -39,6 +39,7 @@ function catalogPageControls(prefix,page,pages) {
 }
 async function refreshLibraryCatalog(reset=false) {
   if(!state.user)return;
+  refreshArchiveLabelSuggestions();
   clearTimeout(catalogTimer);
   if(reset)libraryCatalogPage=1;
   const serial=++libraryQuerySerial;
@@ -348,8 +349,50 @@ async function refreshRevisions(){
     }
   }catch(e){if(owner===activeRevisionJobID&&$('revisionsDialog').open){node.replaceChildren(text('p','Не удалось прочитать версии','error'));toast(e.message,true)}}
 }
-let labelJobID='';
+let labelJobID='',labelBatchIDs=[];
+function refreshArchiveLabelSuggestions(){
+  const categories=new Map(),tags=new Map();
+  for(const job of state.jobs||[]){
+    if(job.deletedAt||job.ownerId!==state.user?.id)continue;
+    if(job.category)categories.set(job.category.toLocaleLowerCase(),job.category);
+    for(const tag of job.tags||[])tags.set(tag.toLocaleLowerCase(),tag);
+  }
+  for(const [id,items] of [['archiveCategoryOptions',categories],['archiveTagOptions',tags]]){
+    const values=[...items.values()].sort((a,b)=>a.localeCompare(b,'ru')).slice(0,500);
+    $(id).replaceChildren(...values.map(v=>new Option(v,v)));
+  }
+  refreshArchiveTagChoices();
+}
+function refreshArchiveTagChoices(){
+  const input=$('archiveTagSuggestion');
+  const q=input.value.trim().toLocaleLowerCase();
+  const options=[...$('archiveTagOptions').options].map(o=>o.value);
+  const target=$('archiveTagChoices');target.replaceChildren();
+  for(const tag of options.filter(v=>!q||v.toLocaleLowerCase().includes(q)).slice(0,12)){
+    target.append(libraryAction(tag,()=>{
+      const field=$('archiveTagsEdit'),existing=field.value.split(',').map(v=>v.trim()).filter(Boolean);
+      if(existing.some(v=>v.toLocaleLowerCase()===tag.toLocaleLowerCase()))return;
+      if(existing.length>=12){$('archiveLabelsError').textContent='До 12 тегов';return}
+      field.value=[...existing,tag].join(', ');
+      input.value='';refreshArchiveTagChoices();
+    }));
+  }
+}
+function openArchiveLabelsBatch(jobs){
+  if(!jobs.length||jobs.length>100||jobs.some(j=>['queued','running'].includes(j.state)))return;
+  labelJobID='';labelBatchIDs=jobs.map(j=>j.id);
+  $('archiveLabelsTitle').textContent='Выбрано архивов: '+jobs.length;
+  $('archiveCategoryEdit').value='';$('archiveTagsEdit').value='';$('archiveDropTags').value='';
+  $('archiveBatchOptions').hidden=false;$('archiveBatchSetCategory').checked=false;
+  $('archiveCategoryEdit').disabled=true;
+  $('archiveTagsLabel').textContent='Добавить теги через запятую';
+  $('archiveLabelsError').textContent='';$('archiveTagSuggestion').value='';
+  refreshArchiveLabelSuggestions();openDialog('archiveLabelsDialog');
+}
 function openArchiveLabels(job){
+  labelBatchIDs=[];$('archiveBatchOptions').hidden=true;$('archiveCategoryEdit').disabled=false;
+  $('archiveTagsLabel').textContent='Теги через запятую';
+  $('archiveTagSuggestion').value='';refreshArchiveLabelSuggestions();
   labelJobID=job.id;
   $('archiveLabelsTitle').textContent=job.title||job.author;
   $('archiveCategoryEdit').value=job.category||'';
@@ -359,15 +402,18 @@ function openArchiveLabels(job){
 }
 async function saveArchiveLabels(event){
   event.preventDefault();
-  const id=labelJobID,button=$('archiveLabelsSubmit');
-  if(!id||button.disabled)return;
+  const id=labelJobID,ids=[...labelBatchIDs],button=$('archiveLabelsSubmit');
+  if((!id&&!ids.length)||button.disabled)return;
   button.disabled=true;
   const error=$('archiveLabelsError');error.textContent='';
   try{
-    await api('/api/jobs/'+encodeURIComponent(id)+'/labels',{method:'PUT',body:{
-      category:$('archiveCategoryEdit').value.trim(),
-      tags:$('archiveTagsEdit').value.split(',').map(t=>t.trim()).filter(Boolean)
-    }});
+    const category=$('archiveCategoryEdit').value.trim();
+    const tags=$('archiveTagsEdit').value.split(',').map(t=>t.trim()).filter(Boolean);
+    if(ids.length){
+      const body={ids,addTags:tags,dropTags:$('archiveDropTags').value.split(',').map(t=>t.trim()).filter(Boolean)};
+      if($('archiveBatchSetCategory').checked)body.category=category;
+      await api('/api/jobs/labels',{method:'PUT',body});
+    }else await api('/api/jobs/'+encodeURIComponent(id)+'/labels',{method:'PUT',body:{category,tags}});
     if(labelJobID===id&&$('archiveLabelsDialog').open)$('archiveLabelsDialog').close();
     toast('Категория и теги сохранены');
     if(jobsRequest)await jobsRequest;
@@ -378,6 +424,8 @@ async function saveArchiveLabels(event){
 }
 function libraryEvents() {
   $('archiveLabelsForm').onsubmit=saveArchiveLabels;
+  $('archiveBatchSetCategory').onchange=()=>{$('archiveCategoryEdit').disabled=!$('archiveBatchSetCategory').checked};
+  $('archiveTagSuggestion').oninput=refreshArchiveTagChoices;
   $('archiveLabelsClose').onclick=()=>$('archiveLabelsDialog').close();
   $('archiveAuthorFilter').addEventListener('change',ev=>{
     archiveFilter=ev.target.value;

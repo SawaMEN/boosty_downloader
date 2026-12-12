@@ -568,6 +568,7 @@ func (a *App) Handler() http.Handler {
 	private.HandleFunc("GET /api/shared", a.require("browseShared", a.sharedJobs))
 	private.HandleFunc("GET /api/catalog", a.catalog)
 	private.HandleFunc("PUT /api/jobs/{id}/labels", a.changeJobLabels)
+	private.HandleFunc("PUT /api/jobs/labels", a.changeJobLabelsBatch)
 	private.HandleFunc("GET /api/authors", a.authors)
 	private.HandleFunc("POST /api/authors", a.authors)
 	private.HandleFunc("DELETE /api/authors/{author}", a.unpinAuthor)
