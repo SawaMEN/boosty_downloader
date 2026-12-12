@@ -893,12 +893,13 @@ func (a *App) stream(w http.ResponseWriter, r *http.Request) {
 }
 func (a *App) newJob(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		URL             string `json:"url"`
-		IncludeComments bool   `json:"includeComments"`
-		IncludeFiles    bool   `json:"includeFiles"`
-		IncludeVideos   bool   `json:"includeVideos"`
-		IncludeAudio    bool   `json:"includeAudio"`
-		AutoSync        bool   `json:"autoSync"`
+		URL             string   `json:"url"`
+		IncludeComments bool     `json:"includeComments"`
+		IncludeFiles    bool     `json:"includeFiles"`
+		IncludeVideos   bool     `json:"includeVideos"`
+		IncludeAudio    bool     `json:"includeAudio"`
+		ExcludedMedia   []string `json:"excludedMedia"`
+		AutoSync        bool     `json:"autoSync"`
 	}
 	if decodeRequest(w, r, &body) != nil {
 		return
@@ -920,6 +921,10 @@ func (a *App) newJob(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if !validExcludedMedia(body.ExcludedMedia) {
+		fail(w, 400, "некорректный выбор файлов")
+		return
+	}
 	if body.AutoSync && !a.accounts.allowed(principal(r).ID, "autoArchive") {
 		fail(w, 403, "автоматическая архивация отключена администратором")
 		return
@@ -933,7 +938,7 @@ func (a *App) newJob(w http.ResponseWriter, r *http.Request) {
 		fail(w, 500, "невозможно создать задачу")
 		return
 	}
-	j := Job{ID: hex.EncodeToString(buf), OwnerID: principal(r).ID, Author: author, PostID: id, URL: "https://boosty.to/" + url.PathEscape(author) + "/posts/" + url.PathEscape(id), State: "queued", CreatedAt: time.Now().UTC(), IncludeComments: body.IncludeComments, IncludeFiles: body.IncludeFiles, IncludeVideos: body.IncludeVideos, IncludeAudio: body.IncludeAudio, AutoSync: body.AutoSync}
+	j := Job{ID: hex.EncodeToString(buf), OwnerID: principal(r).ID, Author: author, PostID: id, URL: "https://boosty.to/" + url.PathEscape(author) + "/posts/" + url.PathEscape(id), State: "queued", CreatedAt: time.Now().UTC(), IncludeComments: body.IncludeComments, IncludeFiles: body.IncludeFiles, IncludeVideos: body.IncludeVideos, IncludeAudio: body.IncludeAudio, ExcludedMedia: body.ExcludedMedia, AutoSync: body.AutoSync}
 	createdJob, created, err := a.store.createUniqueJob(j)
 	if err != nil {
 		fail(w, 500, "не удалось создать задачу")

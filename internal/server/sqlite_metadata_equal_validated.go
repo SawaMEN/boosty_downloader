@@ -54,6 +54,7 @@ func sqliteMetadataEqualJob(a, b *Job) bool {
 		a.ArchiveUpdatedAt == b.ArchiveUpdatedAt &&
 		a.IncludeComments == b.IncludeComments && a.IncludeFiles == b.IncludeFiles &&
 		a.IncludeVideos == b.IncludeVideos && a.IncludeAudio == b.IncludeAudio &&
+		(a.ExcludedMedia == nil) == (b.ExcludedMedia == nil) && slices.Equal(a.ExcludedMedia, b.ExcludedMedia) &&
 		a.AutoSync == b.AutoSync && a.DoneFiles == b.DoneFiles && a.TotalFiles == b.TotalFiles &&
 		a.CommentsPartial == b.CommentsPartial && a.OwnerID == b.OwnerID &&
 		a.SharedForAll == b.SharedForAll &&

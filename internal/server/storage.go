@@ -76,6 +76,7 @@ type Job struct {
 	IncludeFiles     bool                    `json:"includeFiles"`
 	IncludeVideos    bool                    `json:"includeVideos"`
 	IncludeAudio     bool                    `json:"includeAudio"`
+	ExcludedMedia    []string                `json:"excludedMedia,omitempty"`
 	AutoSync         bool                    `json:"autoSync"`
 	DoneFiles        int                     `json:"doneFiles"`
 	TotalFiles       int                     `json:"totalFiles"`

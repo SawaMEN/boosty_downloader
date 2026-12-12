@@ -7,6 +7,7 @@ import "slices"
 // originating from those maps. Callers must not mutate an input concurrently.
 func cloneStorageJob(job Job) Job {
 	job.SharedWith = slices.Clone(job.SharedWith)
+	job.ExcludedMedia = slices.Clone(job.ExcludedMedia)
 	if job.DeletedAt != nil {
 		value := *job.DeletedAt
 		job.DeletedAt = &value

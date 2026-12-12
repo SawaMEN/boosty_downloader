@@ -1149,3 +1149,10 @@ body:has(#loginScreen:not([hidden])) .night-sky > .moon { display: none; }
   .download-table td[data-column="speed"], .download-table td[data-column="author"] { grid-column:2 !important; }
   .download-table td[data-column="eta"], .download-table td[data-column="date"] { grid-column:3 !important; }
 }
+
+#archiveMediaSelection { max-height: 220px; overflow-y: auto; margin-block: 8px; }
+.archive-media-option { padding-block: 6px; border-bottom: 1px solid var(--stroke); overflow-wrap: anywhere; }
+.archive-media-option small { display:block; }
+#archiveMediaDetails summary { cursor:pointer; padding-block:6px; }
+.download-file-row { grid-template-columns: minmax(0,1fr) auto auto auto; }
+@media(max-width:760px){.download-file-row { grid-template-columns: minmax(0,1fr) auto; }}

@@ -529,8 +529,8 @@ async function loadFeed(reset = false, batchScan = false) {
     if (request === feedRequest) more.disabled = false;
   }
 }
-function showArchiveDialog() {if(!permissionValue('createArchives')){toast('Архивация отключена администратором',true);return}if(!state.post||!state.post.hasAccess){toast('Сначала откройте доступную публикацию',true);return}for(const key of optionNames){const source=$('option'+key),target=$('archive'+key);target.checked=source.checked}$('archiveDialogTitle').textContent='Сохранить «'+(state.post.title||'публикацию')+'»';openDialog('archiveDialog')}
-async function submitArchive(){const url=state.post?.source;if(!url)return;const button=$('confirmArchive');button.disabled=true;try{const body={url,includeComments:$('archiveComments').checked,includeFiles:$('archiveFiles').checked,includeVideos:$('archiveVideo').checked,includeAudio:$('archiveAudio').checked,autoSync:$('archiveSync').checked};await api('/api/jobs',{method:'POST',body});$('archiveDialog').close();toast('Публикация добавлена в очередь');openLibrary('');refreshJobs()}catch(e){toast(e.message,true)}finally{button.disabled=false}}
+function showArchiveDialog() {if(!permissionValue('createArchives')){toast('Архивация отключена администратором',true);return}if(!state.post||!state.post.hasAccess){toast('Сначала откройте доступную публикацию',true);return}for(const key of optionNames){const source=$('option'+key),target=$('archive'+key);target.checked=source.checked}$('archiveDialogTitle').textContent='Сохранить «'+(state.post.title||'публикацию')+'»';renderArchiveMediaSelection();openDialog('archiveDialog')}
+async function submitArchive(){const url=state.post?.source;if(!url)return;const button=$('confirmArchive');button.disabled=true;try{const body={url,includeComments:$('archiveComments').checked,includeFiles:$('archiveFiles').checked,includeVideos:$('archiveVideo').checked,includeAudio:$('archiveAudio').checked,autoSync:$('archiveSync').checked,excludedMedia:[...$('archiveMediaSelection').querySelectorAll('input[data-media-key]')].filter(n=>!n.checked).map(n=>n.dataset.mediaKey)};await api('/api/jobs',{method:'POST',body});$('archiveDialog').close();toast('Публикация добавлена в очередь');openLibrary('');refreshJobs()}catch(e){toast(e.message,true)}finally{button.disabled=false}}
 function resetBoostyEntry() {
   $('boostyLoginValue').value = '';
   $('boostyLoginValue').type = 'password';
@@ -800,6 +800,9 @@ function events(){
  $('startArchive').onclick=showArchiveDialog;
  $('closeArchive').onclick=()=>$('archiveDialog').close();
  $('confirmArchive').onclick=submitArchive;
+ $('archiveMediaAll').onclick=()=>selectAllArchiveMedia(true);
+ $('archiveMediaNone').onclick=()=>selectAllArchiveMedia(false);
+ for(const id of ['archiveFiles','archiveVideo','archiveAudio'])$(id).addEventListener('change',updateArchiveMediaSelection);
  $('refreshJobs').onclick=()=>refreshJobs();
  $('openBoostyEntry').onclick=()=>{
    resetBoostyEntry();
@@ -1138,7 +1141,7 @@ async function loadDownloadFiles(j,key){
     target.append(text('p','Файлов: '+assets.length+' · размер медиа: '+formatDownloadBytes(assets.reduce((n,a)=>n+(Number(a.size)||0),0)),'muted small'));
     const list=el('div','download-file-list');
     for(const asset of assets){
-      const row=el('div','download-file-row');row.append(text('span',asset.filename||asset.title||'Файл'),text('small',asset.sourceQuality||asset.type||'—'),text('span',formatDownloadBytes(asset.size)));list.append(row);
+      const row=el('div','download-file-row');row.append(text('span',asset.filename||asset.title||'Файл'),text('small',asset.sourceQuality||asset.type||'—'),text('span',formatDownloadBytes(asset.size)));if(asset.filename)row.append(safeLink('Скачать','/library/'+encodeURIComponent(j.id)+'/media/'+encodeURIComponent(asset.filename),true));list.append(row);
     }
     if(!assets.length)list.append(text('p','Нет сохранённых медиа','muted'));
     target.append(list);
@@ -1369,4 +1372,38 @@ async function refreshDownloadTraffic(){
     setDownloadText($('downloadTodayTraffic'),'Сегодня (UTC): —');
     setDownloadText($('downloadLifetimeTraffic'),'Всего учтено: —');
   }
+}
+
+function archiveMediaTypeEnabled(type){
+  const controls={file:'archiveFiles',ok_video:'archiveVideo',audio_file:'archiveAudio'};
+  return !controls[type]||$(controls[type]).checked;
+}
+function renderArchiveMediaSelection(){
+  const target=$('archiveMediaSelection');target.replaceChildren();
+  $('archiveMediaDetails').open=false;
+  for(const item of state.post?.media||[]){
+    const row=el('label','check archive-media-option');
+    const check=el('input');check.type='checkbox';check.checked=true;
+    check.dataset.mediaType=item.type;
+    if(item.selectionKey)check.dataset.mediaKey=item.selectionKey;
+    check.onchange=updateArchiveMediaSelection;
+    const label=el('span');label.append(text('strong',item.title||({image:'Изображение',ok_video:'Видео',audio_file:'Аудио',file:'Вложение'}[item.type]||'Медиа')+' '+(item.index+1)));
+    label.append(text('small',(item.size>0?formatDownloadBytes(item.size):'Размер неизвестен')+(!item.selectionKey?' · общий выбор':' ')));
+    row.append(check,label);target.append(row);
+  }
+  $('archiveMediaDetails').hidden=!target.children.length;updateArchiveMediaSelection();
+}
+function updateArchiveMediaSelection(){
+  let selected=0,total=0;
+  for(const n of $('archiveMediaSelection').querySelectorAll('input')){
+    const enabled=archiveMediaTypeEnabled(n.dataset.mediaType);
+    n.disabled=!enabled||!n.dataset.mediaKey;
+    total++;
+    if(enabled&&n.checked)selected++;
+  }
+  $('archiveMediaCount').textContent='Будет сохранено медиа: '+selected+' из '+total;
+}
+function selectAllArchiveMedia(value){
+  for(const n of $('archiveMediaSelection').querySelectorAll('input[data-media-key]'))if(!n.disabled)n.checked=value;
+  updateArchiveMediaSelection();
 }

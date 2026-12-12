@@ -39,17 +39,19 @@ func (a *App) postDetails(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	type mediaItem struct {
-		Index    int    `json:"index"`
-		Type     string `json:"type"`
-		Title    string `json:"title"`
-		Size     int64  `json:"size"`
-		Playable bool   `json:"playable"`
+		Index        int    `json:"index"`
+		Type         string `json:"type"`
+		Title        string `json:"title"`
+		Size         int64  `json:"size"`
+		Playable     bool   `json:"playable"`
+		SelectionKey string `json:"selectionKey,omitempty"`
 	}
 	media := boosty.ExtractMedia(post)
+	keys := mediaSelectionKeys(media)
 	items := make([]mediaItem, 0, len(media))
 	for i, m := range media {
 		mime := m.Type == "ok_video" || m.Type == "audio_file"
-		items = append(items, mediaItem{Index: i, Type: m.Type, Title: m.Title, Size: m.Size, Playable: mime})
+		items = append(items, mediaItem{Index: i, Type: m.Type, Title: m.Title, Size: m.Size, Playable: mime, SelectionKey: keys[i]})
 	}
 	blocks := postContentBlocks(post)
 	reply(w, 200, map[string]any{

@@ -597,8 +597,9 @@ func (a *App) archive(ctx context.Context, j *Job) error {
 	}
 	rawMedia := boosty.ExtractMedia(p)
 	conflicts := archiveMediaConflicts(rawMedia)
-	for _, m := range rawMedia {
-		if m.Type == "file" && !j.IncludeFiles || m.Type == "ok_video" && !j.IncludeVideos || m.Type == "audio_file" && !j.IncludeAudio {
+	selectionKeys := mediaSelectionKeys(rawMedia)
+	for i, m := range rawMedia {
+		if !archiveIncludesMedia(*j, m, selectionKeys[i]) {
 			continue
 		}
 		j.TotalFiles++
@@ -607,7 +608,7 @@ func (a *App) archive(ctx context.Context, j *Job) error {
 		return fmt.Errorf("cannot persist archive media inventory: %w", err)
 	}
 	for i, m := range rawMedia {
-		if m.Type == "file" && !j.IncludeFiles || m.Type == "ok_video" && !j.IncludeVideos || m.Type == "audio_file" && !j.IncludeAudio {
+		if !archiveIncludesMedia(*j, m, selectionKeys[i]) {
 			continue
 		}
 		select {
