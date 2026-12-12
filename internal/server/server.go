@@ -258,7 +258,7 @@ func newAppMode(cfg Config, sqlPrimary bool) (*App, error) {
 			return nil, err
 		}
 	}
-	if err := cleanupDownloadCheckpoints(s.root, s.jobs); err != nil {
+	if err := s.recoverDownloadCheckpoints(); err != nil {
 		return nil, fmt.Errorf("download checkpoint recovery: %w", err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())

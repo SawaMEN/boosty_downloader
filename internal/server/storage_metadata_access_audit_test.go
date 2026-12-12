@@ -24,6 +24,8 @@ func TestStorageMetadataDirectAccessInventory(t *testing.T) {
 		// cancellation commits through replaceStorageBatchLocked.
 		"download_control.go:stopDownloads",
 		"download_queue_policy.go:changeQueuedDownload",
+		// Startup only: guarded immutable copies, no job pointers escape.
+		"download_pause_runtime.go:recoverDownloadCheckpoints",
 		"import_page_batch.go:commitImportPage",
 		"library_management.go:changeShare",
 		"library_management.go:claimQueued",

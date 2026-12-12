@@ -138,3 +138,22 @@ func cleanupDownloadCheckpoints(root string, jobs map[string]*Job) error {
 		return nil
 	})
 }
+
+// Startup runs before HTTP admission and workers. Snapshot only immutable
+// identities while holding the same generation guard used by other readers.
+func (s *Storage) recoverDownloadCheckpoints() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.sqlitePrimaryGuardMutationLocked(); err != nil {
+		return err
+	}
+	jobs := make(map[string]*Job, len(s.jobs))
+	for id, job := range s.jobs {
+		if job == nil {
+			return errors.New("nil job in checkpoint recovery")
+		}
+		copy := cloneStorageJob(*job)
+		jobs[id] = &copy
+	}
+	return cleanupDownloadCheckpoints(s.root, jobs)
+}
