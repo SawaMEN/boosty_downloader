@@ -513,6 +513,11 @@ func (a *App) archive(ctx context.Context, j *Job) error {
 	if !p.HasAccess {
 		return errors.New("нет доступа к этому посту: необходима действующая подписка")
 	}
+	if len(j.ReloadMedia) != 0 {
+		return a.reloadArchiveMedia(ctx, j, p, trackDownloadBytes(ctx, c.MediaGet), func(ctx context.Context) (*boosty.Post, error) {
+			return c.Post(ctx, j.Author, j.PostID)
+		})
+	}
 	// Only Boosty's own subscription listing can supply the owner's tier.
 	// An accessible post may also be free or purchased independently, so we
 	// deliberately do not infer its required tier from this snapshot.

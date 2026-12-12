@@ -32,7 +32,7 @@ func downloadCheckpointDir(root string, j Job) (string, error) {
 func downloadCheckpointFingerprint(j Job, quality string) (string, error) {
 	if !safeArchivePart(j.OwnerID) || !safeArchivePart(j.Author) ||
 		!safeArchivePart(j.PostID) || !safeArchivePart(j.ID) ||
-		j.CreatedAt.IsZero() || j.DeletedAt != nil || !validExcludedMedia(j.ExcludedMedia) {
+		j.CreatedAt.IsZero() || j.DeletedAt != nil || !validExcludedMedia(j.ExcludedMedia) || !validReloadMedia(j.ReloadMedia) {
 		return "", errors.New("invalid download checkpoint job")
 	}
 	if quality == "" {
@@ -54,12 +54,13 @@ func downloadCheckpointFingerprint(j Job, quality string) (string, error) {
 		Owner, Author, Post, JobID, Created, Capture, Quality string
 		Comments, Files, Videos, Audio                        bool
 		Excluded                                              []string
+		Reload                                                []string `json:",omitempty"`
 	}{
 		Version: 1, Owner: j.OwnerID, Author: j.Author, Post: j.PostID,
 		JobID: j.ID, Created: j.CreatedAt.UTC().Format("2006-01-02T15:04:05.999999999Z07:00"),
 		Capture: j.ArchiveUpdatedAt.UTC().Format("2006-01-02T15:04:05.999999999Z07:00"),
 		Quality: quality, Comments: j.IncludeComments, Files: j.IncludeFiles,
-		Videos: j.IncludeVideos, Audio: j.IncludeAudio, Excluded: excluded,
+		Videos: j.IncludeVideos, Audio: j.IncludeAudio, Excluded: excluded, Reload: j.ReloadMedia,
 	}
 	raw, err := json.Marshal(identity)
 	if err != nil {

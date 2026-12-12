@@ -592,6 +592,8 @@ func (a *App) Handler() http.Handler {
 	private.HandleFunc("GET /api/jobs/{id}/zip", a.zipJob)
 	private.HandleFunc("GET /api/jobs/{id}/selected.zip", a.zipSelectedMedia)
 	private.HandleFunc("POST /api/jobs/{id}/files/remove", a.require("deleteArchives", a.removeArchiveMedia))
+	private.HandleFunc("GET /api/jobs/{id}/files/sources", a.archiveMediaSources)
+	private.HandleFunc("POST /api/jobs/{id}/files/reload", a.require("createArchives", a.queueArchiveMediaReload))
 	private.HandleFunc("GET /api/jobs/{id}/text", a.exportArchiveText)
 	private.HandleFunc("GET /api/authors/{author}/media.zip", a.exportAuthorMedia)
 	private.HandleFunc("GET /api/jobs/{id}/manifest", a.jobManifest)

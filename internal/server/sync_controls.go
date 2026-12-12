@@ -33,7 +33,7 @@ func (s *Storage) prepareManualSync(owner, author string, postLimit, importLimit
 	}
 	var candidates []Job
 	for _, j := range s.jobs {
-		if matches(j.OwnerID, j.Author) && j.DeletedAt == nil && (j.State == "done" || j.State == "partial" || (j.State == "failed" && !isPausedDownload(*j))) {
+		if matches(j.OwnerID, j.Author) && j.DeletedAt == nil && len(j.ReloadMedia) == 0 && (j.State == "done" || j.State == "partial" || (j.State == "failed" && !isPausedDownload(*j))) {
 			candidates = append(candidates, cloneStorageJob(*j))
 		}
 	}

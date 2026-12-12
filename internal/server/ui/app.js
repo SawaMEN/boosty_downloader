@@ -1162,6 +1162,17 @@ function renderArchiveFileManager(target,j,assets,capturedAt){
   const counts=new Map();
   for(const a of valid)counts.set(a.filename,(counts.get(a.filename)||0)+1);
   const files=valid.filter(a=>counts.get(a.filename)===1);
+  const reloadPanel=el('div','archive-files-toolbar');
+  const reloadSourceButton=libraryAction('Повторно загрузить / вернуть файлы',async()=>{
+    reloadSourceButton.disabled=true;
+    try{
+      const data=await api('/api/jobs/'+encodeURIComponent(j.id)+'/files/sources',{signal:AbortSignal.timeout(15000)});
+      if(!target.contains(reloadPanel))return;
+      renderReloadSourcePicker(reloadPanel,j,data);
+    }catch(e){toast(e.message,true);reloadSourceButton.disabled=false}
+  });
+  reloadSourceButton.hidden=!permissionValue('createArchives');
+  reloadPanel.append(reloadSourceButton);
   const search=el('input','',{'type':'search','placeholder':'Имя файла…','aria-label':'Поиск файлов'});
   const type=el('select','',{'aria-label':'Тип файлов'});
   for(const [value,label] of [['','Все типы'],['image','Изображения'],['ok_video','Видео'],['audio_file','Аудио'],['file','Вложения']]){
@@ -1253,10 +1264,45 @@ function renderArchiveFileManager(target,j,assets,capturedAt){
   }
   search.oninput=()=>{page=1;render()};type.onchange=search.oninput;sort.onchange=search.oninput;
   toolbar.append(search,type,sort);bulk.append(choose,clear,zip,remove,selection,excludeLabel);
-  target.replaceChildren(toolbar,summary,bulk,list,pagination);
+  target.replaceChildren(toolbar,summary,bulk,list,pagination,reloadPanel);
   if(files.length!==assets.length)target.append(text('p','Некорректные или повторяющиеся имена скрыты.','muted small'));
   target.append(text('p','ZIP: до 32 файлов с SHA-256 за одну выгрузку.','muted small'));
   render();
+}
+function renderReloadSourcePicker(panel,j,data){
+  const sources=Array.isArray(data.sources)?data.sources:[];
+  const selected=new Set();
+  const search=el('input','',{'type':'search','placeholder':'Найти исходный файл…','aria-label':'Поиск исходных файлов'});
+  const list=el('div','download-file-list');
+  const count=text('span','','muted small');
+  const submit=libraryAction('Добавить выбранные в очередь',async()=>{
+    if(!selected.size)return;
+    submit.disabled=true;
+    try{
+      const result=await api('/api/jobs/'+encodeURIComponent(j.id)+'/files/reload',{method:'POST',body:{keys:[...selected],capturedAt:data.capturedAt}});
+      toast('В очередь добавлено файлов: '+result.queued);
+      if(jobsRequest)await jobsRequest;await refreshJobs();
+    }catch(e){toast(e.message,true);submit.disabled=false}
+  });
+  function render(){
+    count.textContent='Выбрано: '+selected.size+' / '+selectedArchiveMediaLimit;
+    submit.disabled=!selected.size;
+    const q=search.value.trim().toLocaleLowerCase();
+    const filtered=sources.filter(x=>(x.filename+' '+(x.title||'')).toLocaleLowerCase().includes(q));
+    list.replaceChildren();
+    for(const source of filtered.slice(0,100)){
+      const row=el('label','archive-file-name');
+      const box=el('input','',{'type':'checkbox'});
+      box.checked=selected.has(source.key);
+      box.disabled=!box.checked&&selected.size>=selectedArchiveMediaLimit;
+      box.onchange=()=>{if(box.checked)selected.add(source.key);else selected.delete(source.key);render()};
+      row.append(box,text('span',source.filename+' · '+(source.excluded?'Исключён':source.present?'Сохранён':'Не сохранён')));
+      list.append(row);
+    }
+    if(filtered.length>100)list.append(text('p','Уточните поиск: показаны первые 100 файлов.','muted small'));
+    if(!filtered.length)list.append(text('p','Нет подходящих исходных файлов','muted'));
+  }
+  search.oninput=render;panel.replaceChildren(search,count,submit,list);render();
 }
 async function loadDownloadFiles(j,key){
   const serial=++downloadDetailSerial, target=$('downloadDetailContent');

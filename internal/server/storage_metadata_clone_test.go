@@ -116,7 +116,7 @@ func TestStorageCloneReferenceFieldInventory(t *testing.T) {
 		typ  reflect.Type
 		want []string
 	}{
-		{reflect.TypeOf(Job{}), []string{"ExcludedMedia", "SharedWith", "DeletedAt", "Subscription", "RequiredTier"}},
+		{reflect.TypeOf(Job{}), []string{"ExcludedMedia", "ReloadMedia", "SharedWith", "DeletedAt", "Subscription", "RequiredTier"}},
 		{reflect.TypeOf(AuthorImport{}), []string{"Subscription"}},
 		{reflect.TypeOf(CapturedSubscription{}), nil},
 		{reflect.TypeOf(boosty.PostRequirement{}), nil},

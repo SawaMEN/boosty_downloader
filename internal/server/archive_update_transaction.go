@@ -485,6 +485,14 @@ func (s *Storage) publishArchiveUpdate(job Job, stage archiveUpdateStage, localE
 		return false, err
 	}
 	next := archiveUpdateFinalJob(*current, job, man)
+	if len(job.ReloadMedia) != 0 {
+		if current.State != "running" || !current.CreatedAt.Equal(job.CreatedAt) || !current.ArchiveUpdatedAt.Equal(job.ArchiveUpdatedAt) ||
+			!validReloadMedia(job.ReloadMedia) || !slices.Equal(current.ReloadMedia, job.ReloadMedia) {
+			return false, errors.New("selected media reload generation changed")
+		}
+		next.ReloadMedia = nil
+		next.ExcludedMedia = slices.DeleteFunc(slices.Clone(current.ExcludedMedia), func(key string) bool { return slices.Contains(job.ReloadMedia, key) })
+	}
 	if len(localEdit) != 0 && localEdit[0] {
 		// Local deletion may add source exclusions. Publish the options in
 		// the same metadata transaction as the replacement directory.

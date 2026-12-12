@@ -8,6 +8,7 @@ import "slices"
 func cloneStorageJob(job Job) Job {
 	job.SharedWith = slices.Clone(job.SharedWith)
 	job.ExcludedMedia = slices.Clone(job.ExcludedMedia)
+	job.ReloadMedia = slices.Clone(job.ReloadMedia)
 	if job.DeletedAt != nil {
 		value := *job.DeletedAt
 		job.DeletedAt = &value

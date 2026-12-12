@@ -18,6 +18,8 @@ func TestStorageMetadataDirectAccessInventory(t *testing.T) {
 	expected := []string{
 		"archive_transfer.go:archiveTransferJob",
 		"archive_update_transaction.go:archiveUpdatePrepare",
+		// Validate owner and capture under Storage.mu before durable enqueue.
+		"archive_media_reload.go:enqueueMediaReload",
 		"archive_update_transaction.go:publishArchiveUpdate",
 		"catalog_json_page.go:catalogJSONPage",
 		// Owner-filtered copies under Storage.mu after the SQL mutation guard;
