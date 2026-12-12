@@ -437,7 +437,9 @@ func (a *App) runClaimedDownload(ctx context.Context, job Job, run *downloadRun)
 			job.Error = queuedPauseReason + pauseWarningSeparator + redactNetError(run.pauseErr)
 			logCheckpointError(run.pauseErr)
 		}
-	} else if a.ctx.Err() == nil && errors.Is(ctx.Err(), context.Canceled) {
+	} else if run.stopRequested || (a.ctx.Err() == nil && errors.Is(ctx.Err(), context.Canceled)) {
+		// An explicit user stop must survive concurrent service shutdown.
+		job.State = "failed"
 		job.Error = "загрузка остановлена пользователем"
 	} else if a.ctx.Err() != nil {
 		keepCheckpoint = true
