@@ -1214,5 +1214,4 @@ body { padding-left:env(safe-area-inset-left); padding-right:env(safe-area-inset
 .topbar { padding-top:env(safe-area-inset-top); }
 .pwa-offline-notice { position:fixed; z-index:100; inset-inline: max(8px,env(safe-area-inset-left)) max(8px,env(safe-area-inset-right)); bottom:max(8px,env(safe-area-inset-bottom)); border:1px solid var(--stroke); background:#151e30; color:#f5e5bb; padding:10px 14px; border-radius:8px; text-align:center; font-size:.85rem; }
 .pwa-install-button { flex-shrink:0; }
-@media(max-width:760px){.header-actions .pwa-install-button{padding:8px;min-width:36px;min-height:36px;} .pwa-install-button .header-action-label{display:none;}}
 @media(display-mode:standalone){.pwa-install-button{display:none!important;}}

@@ -648,6 +648,11 @@ class BrowserE2E(unittest.TestCase):
         page.wait_for_function("navigator.serviceWorker && navigator.serviceWorker.controller")
         self.assertEqual(page.evaluate("async () => await caches.keys()"), [])
         self.assertEqual(page.evaluate("async () => (await fetch('/api/account')).status"), 200)
+        page.locator('#navigation [data-page="settings"]').click()
+        page.locator('[data-settings="profile"]').click()
+        expect(page.locator("#pwaInstallApp")).to_be_visible()
+        page.set_viewport_size({"width": 320, "height": 740})
+        self.assertTrue(page.evaluate("document.documentElement.scrollWidth === innerWidth"))
         self.context.set_offline(True)
         try:
             self.assertEqual(page.evaluate("async () => {try{await fetch('/api/account',{cache:'no-store'});return false}catch{return true}}"), True)
