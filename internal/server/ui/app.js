@@ -955,7 +955,7 @@ function loadDownloadView() {
   if(downloadOwner===state.user?.id)return;
   downloadOwner=state.user?.id||'';
   downloadSelected.clear();downloadRows.clear();$('downloadTableBody').replaceChildren();
-  downloadRateHistory=[];drawDownloadGraph();downloadTrafficHistory=null;drawDownloadTrafficHistory();
+  downloadRateHistory=[];downloadSamples={};downloadMetrics={};trafficUpdatedAt=0;drawDownloadGraph();downloadTrafficHistory=null;drawDownloadTrafficHistory();
   downloadDetailID='';downloadDetailKey='';downloadDetailSerial++;
   $('downloadDetail').hidden=true;downloadCenterPage=0;
   let pref={};try{pref=JSON.parse(preferenceGet(downloadPrefKey())||'{}')||{}}catch{}
@@ -1356,30 +1356,74 @@ async function loadDownloadFiles(j,key){
     renderArchiveFileManager(target,j,Array.isArray(man.assets)?man.assets:[],man.capturedAt);
   }catch(e){if(serial===downloadDetailSerial&&downloadDetailKey===key){target.replaceChildren(text('p',e.message,'error'),libraryAction('Повторить',()=>loadDownloadFiles(j,key)))}}
 }
+const downloadRateRetentionMs=1800000;
+const downloadRateSampleLimit=1201;
 function recordDownloadRate(now,rate){
-  downloadRateHistory.push({time:now,rate});
-  downloadRateHistory=downloadRateHistory.filter(p=>p.time>=now-180000).slice(-61);
-  drawDownloadGraph();
+  if(!Number.isFinite(now))return;
+  if(downloadRateHistory.length&&now<downloadRateHistory.at(-1).time)downloadRateHistory=[];
+  const point={time:now,rate:Number.isFinite(rate)&&rate>=0?rate:null};
+  if(downloadRateHistory.at(-1)?.time===now)downloadRateHistory[downloadRateHistory.length-1]=point;
+  else downloadRateHistory.push(point);
+  downloadRateHistory=downloadRateHistory.filter(p=>p.time>=now-downloadRateRetentionMs).slice(-downloadRateSampleLimit);
+  if($('downloadSpeedHistory').open)drawDownloadGraph();
+}
+function downloadRateWindow(now=Date.now()){
+  const minutes=[3,10,30].includes(Number($('downloadSpeedPeriod').value))?Number($('downloadSpeedPeriod').value):3;
+  const start=now-minutes*60000;
+  return {start,end:now,minutes,points:downloadRateHistory.filter(p=>p.time>=start&&p.time<=now)};
+}
+function downloadRateStats(points){
+  const valid=points.filter(p=>Number.isFinite(p.rate)&&p.rate>=0);
+  if(!valid.length)return null;
+  let min=Infinity,max=0,sum=0;
+  for(const p of valid){min=Math.min(min,p.rate);max=Math.max(max,p.rate);sum+=p.rate}
+  return {min,max,mean:sum/valid.length,count:valid.length};
 }
 function drawDownloadGraph(){
   const line=$('downloadGraphLine'),summary=$('downloadGraphSummary');
-  const valid=downloadRateHistory.filter(p=>p.rate!==null);
-  if(valid.length<2){line.removeAttribute('d');summary.textContent='Недостаточно измерений.';return}
-  const end=downloadRateHistory.at(-1).time, start=end-180000;
-  const peak=Math.max(0,...valid.map(p=>p.rate));
+  const {start,end,points}=downloadRateWindow(),stats=downloadRateStats(points);
+  $('downloadSpeedExport').disabled=!points.length;
+  $('downloadGraphPeak').textContent=stats?formatDownloadBytes(stats.max)+'/с':'—';
+  $('downloadGraphStart').textContent=new Date(start).toLocaleTimeString();
+  $('downloadGraphEnd').textContent=new Date(end).toLocaleTimeString();
+  if(!stats){line.removeAttribute('d');summary.textContent='Недостаточно измерений.';return}
   let path='',pen=false,previous=0;
-  for(const point of downloadRateHistory){
+  for(const point of points){
     if(point.rate===null){pen=false;continue}
-    const x=Math.max(0,Math.min(600,(point.time-start)/180000*600));
-    const y=118-point.rate/Math.max(1,peak)*112;
-    path+=(pen&&point.time-previous<10000?' L':' M')+x.toFixed(1)+' '+y.toFixed(1);
+    const x=Math.max(0,Math.min(600,(point.time-start)/(end-start)*600));
+    const y=118-point.rate/Math.max(1,stats.max)*112;
+    const join=pen&&point.time-previous<=20000;
+    path+=(join?' L':' M')+x.toFixed(1)+' '+y.toFixed(1);
+    if(!join)path+=' l0.1 0';
     pen=true;previous=point.time;
   }
   line.setAttribute('d',path);
-  summary.textContent='Пик: '+formatDownloadBytes(peak)+'/с · среднее по измерениям: '+formatDownloadBytes(valid.reduce((n,p)=>n+p.rate,0)/valid.length)+'/с';
+  summary.textContent='Мин.: '+formatDownloadBytes(stats.min)+'/с · средняя по измерениям: '+formatDownloadBytes(stats.mean)+'/с · макс.: '+formatDownloadBytes(stats.max)+'/с · измерений: '+stats.count;
+}
+function downloadStatsCSV(rows){
+  // All columns are application-generated UTC dates, numeric values or
+  // fixed labels; no post titles or external strings enter CSV cells.
+  return '\uFEFF'+rows.map(row=>row.map(value=>value==null?'':String(value)).join(';')).join('\r\n')+'\r\n';
+}
+function saveDownloadStatsCSV(filename,rows){
+  const url=URL.createObjectURL(new Blob([downloadStatsCSV(rows)],{type:'text/csv;charset=utf-8'}));
+  const link=el('a');link.href=url;link.download=filename;document.body.append(link);link.click();link.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+function exportDownloadSpeed(){
+  const {minutes,points}=downloadRateWindow();
+  if(!points.length)return;
+  saveDownloadStatsCSV('download-speed-'+minutes+'min.csv',[
+    ['timestamp_utc','bytes_per_second','status'],
+    ...points.map(p=>[new Date(p.time).toISOString(),p.rate===null?null:Math.round(p.rate),p.rate===null?'unknown':'measured'])
+  ]);
 }
 function downloadCenterEvents(){
   $('downloadTrafficPeriod').onchange=drawDownloadTrafficHistory;
+  $('downloadSpeedPeriod').onchange=drawDownloadGraph;
+  $('downloadSpeedHistory').ontoggle=()=>{if($('downloadSpeedHistory').open)drawDownloadGraph()};
+  $('downloadSpeedExport').onclick=exportDownloadSpeed;
+  $('downloadTrafficExport').onclick=exportDownloadTraffic;
   $('downloadAddPost').onclick=()=>openDialog('postEntryDialog');
   for(const id of ['downloadCenterFilter','downloadAuthorFilter','downloadSort'])$(id).onchange=()=>{downloadCenterPage=0;renderDownloadCenter()};
   $('downloadSearch').oninput=()=>{downloadCenterPage=0;renderDownloadCenter()};
@@ -1492,18 +1536,20 @@ async function refreshDownloadMetrics(jobs,{force=false,owner=state.user?.id}={}
       importsUpdatedAt=Date.now();
     }
     const now=Date.now(), metrics={}, samples={};
+    const previousIDs=Object.keys(downloadSamples);
     for(const [id,m] of Object.entries(report)){
       const prev=downloadSamples[id];
       const same=prev?.started===m.started;
       const rate=same?Math.max(0,(m.bytes-prev.bytes)/Math.max(0.001,(now-prev.time)/1000)):0;
       const fileSame=same&&m.file&&prev.file&&m.file.sequence===prev.file.sequence;
       const fileRate=fileSame?Math.max(0,(m.file.received-prev.file.received)/Math.max(0.001,(now-prev.time)/1000)):0;
-      metrics[id]={...m,rate,fileRate,rateMeasured:same};
+      metrics[id]={...m,rate,fileRate,rateMeasured:same&&now>prev.time&&now-prev.time<=20000&&m.bytes>=prev.bytes};
       samples[id]={started:m.started,bytes:m.bytes,time:now,file:m.file};
     }
     downloadMetrics=metrics;downloadSamples=samples;downloadMetricsOK=true;
     const values=Object.values(metrics);
-    if(!values.length||values.every(m=>m.rateMeasured))recordDownloadRate(now,values.reduce((n,m)=>n+m.rate,0));
+    const comparable=previousIDs.length===values.length&&previousIDs.every(id=>Object.hasOwn(metrics,id));
+    if(comparable&&values.every(m=>m.rateMeasured))recordDownloadRate(now,values.reduce((n,m)=>n+m.rate,0));
     else recordDownloadRate(now,null);
   }catch{if(state.user?.id===owner){downloadMetrics={};downloadSamples={};downloadMetricsOK=false;recordDownloadRate(Date.now(),null)}}
 }
@@ -1602,20 +1648,33 @@ async function refreshDownloadTraffic(){
   })();
   downloadTrafficRequest=request;return request.promise;
 }
-function drawDownloadTrafficHistory(){
-  const root=$('downloadTrafficBars'),summary=$('downloadTrafficSummary'),t=downloadTrafficHistory;
-  root.replaceChildren();
-  if(!t||!/^\d{4}-\d{2}-\d{2}$/.test(t.today||'')||!Array.isArray(t.daily)){
-    summary.textContent='История трафика недоступна.';return;
-  }
-  const period=Number($('downloadTrafficPeriod').value)||30;
+function downloadTrafficPoints(t,period){
+  if(!t||!/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(t.today||'')||!Array.isArray(t.daily))return [];
   const end=Date.parse(t.today+'T00:00:00Z');
-  if(!Number.isFinite(end))return;
+  if(!Number.isFinite(end)||![7,30,90].includes(period))return [];
   const data=new Map(t.daily.map(day=>[day.day,Math.max(0,Number(day.bytes)||0)]));
-  const points=Array.from({length:period},(_,i)=>{
+  return Array.from({length:period},(_,i)=>{
     const day=new Date(end-(period-1-i)*86400000).toISOString().slice(0,10);
     return {day,value:t.historyStart&&day>=t.historyStart?(data.get(day)||0):null};
   });
+}
+function exportDownloadTraffic(){
+  const period=Number($('downloadTrafficPeriod').value)||30,points=downloadTrafficPoints(downloadTrafficHistory,period);
+  if(!points.length)return;
+  saveDownloadStatsCSV('download-traffic-'+period+'days.csv',[
+    ['date_utc','bytes','status','ledger_warning'],
+    ...points.map(p=>[p.day,p.value,p.value===null?'unknown':'recorded',downloadTrafficHistory.warning?'yes':'no'])
+  ]);
+}
+function drawDownloadTrafficHistory(){
+  const root=$('downloadTrafficBars'),summary=$('downloadTrafficSummary'),t=downloadTrafficHistory;
+  root.replaceChildren();
+  const period=Number($('downloadTrafficPeriod').value)||30,points=downloadTrafficPoints(t,period);
+  $('downloadTrafficExport').disabled=!points.length;
+  if(!points.length){
+    summary.textContent='История трафика недоступна.';
+    $('downloadTrafficFirstDay').textContent='';$('downloadTrafficLastDay').textContent='';return;
+  }
   const known=points.filter(p=>p.value!==null),total=known.reduce((sum,p)=>sum+p.value,0);
   const peak=Math.max(1,...known.map(p=>p.value));
   for(const p of points){

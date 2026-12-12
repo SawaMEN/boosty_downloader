@@ -861,6 +861,47 @@ class BrowserE2E(unittest.TestCase):
         self.assertEqual(len(progress), count)
         expect(page.locator("#downloadTableBody")).to_contain_text("Idle archive")
 
+    def test_download_statistics_periods_and_csv(self):
+        self.login()
+        page = self.page
+        page.locator('#navigation [data-page="downloads"]').click()
+        page.locator("#downloadSpeedHistory summary").click()
+        page.locator("#downloadSpeedPeriod").select_option("10")
+        page.evaluate("""() => {
+            const now=Date.now();
+            downloadRateHistory=[{time:now-600000+1000,rate:1024},
+                {time:now-9000,rate:3072},{time:now-6000,rate:null},
+                {time:now-3000,rate:0}];
+            drawDownloadGraph();
+        }""")
+        expect(page.locator("#downloadGraphSummary")).to_contain_text("Мин.: 0 Б/с")
+        expect(page.locator("#downloadGraphSummary")).to_contain_text("макс.: 3.0 КиБ/с")
+        stats = page.evaluate("downloadRateStats([{rate:1024},{rate:null},{rate:3072}])")
+        self.assertEqual(stats, {"min": 1024, "max": 3072, "mean": 2048, "count": 2})
+        page.locator("#downloadSpeedPeriod").select_option("3")
+        self.assertEqual(page.evaluate("downloadRateWindow().points.some(p=>p.rate===1024)"), False)
+        page.locator("#downloadTrafficHistory summary").click()
+        page.locator("#downloadTrafficPeriod").select_option("7")
+        page.evaluate("""() => {
+            downloadTrafficHistory={today:'2026-12-12',historyStart:'2026-12-10',
+                daily:[{day:'2026-12-10',bytes:1024},{day:'2026-12-12',bytes:2048}]};
+            drawDownloadTrafficHistory();
+        }""")
+        expect(page.locator("#downloadTrafficBars .download-traffic-column")).to_have_count(7)
+        expect(page.locator("#downloadTrafficBars .unknown")).to_have_count(4)
+        expect(page.locator("#downloadTrafficSummary")).to_contain_text("3/7")
+        self.assertEqual(page.evaluate("downloadTrafficPoints(downloadTrafficHistory,7).map(p=>p.value)"),
+                         [None, None, None, None, 1024, 0, 2048])
+        with page.expect_download() as download:
+            page.locator("#downloadTrafficExport").click()
+        self.assertEqual(download.value.suggested_filename, "download-traffic-7days.csv")
+        with open(download.value.path(), encoding="utf-8-sig") as file:
+            csv = file.read()
+        self.assertIn("2026-12-06;;unknown;no", csv)
+        self.assertIn("2026-12-11;0;recorded;no", csv)
+        page.set_viewport_size({"width": 390, "height": 844})
+        self.assertTrue(page.evaluate("document.documentElement.scrollWidth === innerWidth"))
+
     def test_personal_storage_meter_and_admin_quota(self):
         self.login()
         page = self.page
