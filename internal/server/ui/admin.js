@@ -663,6 +663,7 @@ async function loadUserStorageAdmin() {
       const bar=el('progress','quota-meter');bar.setAttribute('aria-label','Квота '+user.username);
       setQuotaBar(bar,user.bytes,user.limitGiB);if(!user.error)info.append(bar);
       info.append(text('small','История версий: '+(user.revisionError||formatDownloadBytes(user.revisionBytes)),'muted'));
+      if(user.traffic)info.append(text('small','Трафик сегодня (UTC): '+formatDownloadBytes(user.traffic.todayBytes)+' · всего: '+formatDownloadBytes(user.traffic.totalBytes)+(user.traffic.warning?' · статистика не сохранена':''),'muted'));
       row.append(info);
       const controls=el('div','user-quota-controls');
       const label=el('label');label.append(text('span','Лимит, ГиБ'));

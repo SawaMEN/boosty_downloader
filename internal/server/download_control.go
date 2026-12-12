@@ -10,15 +10,16 @@ import (
 )
 
 type downloadRun struct {
-	cancel  context.CancelFunc
-	owner   string
-	started time.Time
-	bytes   atomic.Int64
-	phase   atomic.Value
-	fileMu  sync.Mutex
-	file    currentDownload
-	limiter *mediaRateLimiter
-	rate    func() int
+	cancel    context.CancelFunc
+	owner     string
+	started   time.Time
+	bytes     atomic.Int64
+	accounted int64 // protected by App.downloadMu
+	phase     atomic.Value
+	fileMu    sync.Mutex
+	file      currentDownload
+	limiter   *mediaRateLimiter
+	rate      func() int
 }
 
 type downloadRunKey struct{}

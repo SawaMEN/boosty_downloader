@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"sync"
 	"syscall"
+	"time"
 )
 
 const gibibyte int64 = 1 << 30
@@ -224,14 +225,15 @@ func guardedCopy(ctx context.Context, dst io.Writer, src io.Reader) (int64, erro
 }
 
 type storageOwnerUsage struct {
-	ID            string `json:"id"`
-	LimitGiB      int    `json:"limitGiB"`
-	OverrideGiB   *int   `json:"overrideGiB"`
-	Username      string `json:"username"`
-	Bytes         int64  `json:"bytes"`
-	Error         string `json:"error,omitempty"`
-	RevisionBytes int64  `json:"revisionBytes"`
-	RevisionError string `json:"revisionError,omitempty"`
+	ID            string              `json:"id"`
+	LimitGiB      int                 `json:"limitGiB"`
+	OverrideGiB   *int                `json:"overrideGiB"`
+	Username      string              `json:"username"`
+	Bytes         int64               `json:"bytes"`
+	Error         string              `json:"error,omitempty"`
+	RevisionBytes int64               `json:"revisionBytes"`
+	RevisionError string              `json:"revisionError,omitempty"`
+	Traffic       downloadTrafficView `json:"traffic"`
 }
 
 // Admin-only inventory. Logical owner sizes include hardlink-shared files;
@@ -250,7 +252,7 @@ func (a *App) adminStorage(w http.ResponseWriter, r *http.Request) {
 	for _, account := range a.accounts.listUsers() {
 		used, err := ownerStorageTreeBytes(r.Context(), a.store.root, "library", account.ID)
 		limit, override := a.accounts.ownerQuota(account.ID)
-		entry := storageOwnerUsage{ID: account.ID, Username: account.Username, Bytes: used, LimitGiB: limit, OverrideGiB: override}
+		entry := storageOwnerUsage{ID: account.ID, Username: account.Username, Bytes: used, LimitGiB: limit, OverrideGiB: override, Traffic: a.downloadTraffic.view(account.ID, time.Now().UTC())}
 		if err != nil {
 			entry.Error = "ошибка чтения каталога"
 		}

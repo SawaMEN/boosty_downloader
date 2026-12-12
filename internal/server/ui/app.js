@@ -8,6 +8,7 @@ let sessionCheckPending = false;
 let activeSettings = 'automation';
 let downloadCenterPage = 0;
 let downloadMetricsOK = false;
+let trafficUpdatedAt=0;
 let downloadJobsOK = false;
 let downloadSamples = {};
 let downloadMetrics = {};
@@ -1261,6 +1262,10 @@ function formatDownloadBytes(n) {
   return (n/1073741824).toFixed(2)+' ГиБ';
 }
 async function refreshDownloadMetrics() {
+  if(Date.now()-trafficUpdatedAt>=30000){
+    trafficUpdatedAt=Date.now();
+    refreshDownloadTraffic();
+  }
   try {
     const [report,imports]=await Promise.all([
       api('/api/downloads/progress',{signal:AbortSignal.timeout(5000)}),
@@ -1353,4 +1358,15 @@ async function refreshOwnStorage(force=false) {
     ownStorageLast=Date.now();
   }catch(e){if(state.user?.id===owner){$('sidebarStorageValue').textContent='Размер недоступен';$('sidebarStorageNote').textContent='Повторим проверку';$('sidebarStorageBar').value=0}}
   finally{ownStoragePending=false}
+}
+
+async function refreshDownloadTraffic(){
+  try{
+    const t=await api('/api/downloads/traffic',{signal:AbortSignal.timeout(5000)});
+    setDownloadText($('downloadTodayTraffic'),'Сегодня (UTC): '+formatDownloadBytes(t.todayBytes));
+    setDownloadText($('downloadLifetimeTraffic'),'Всего учтено: '+formatDownloadBytes(t.totalBytes)+(t.warning?' · запись статистики недоступна':''));
+  }catch{
+    setDownloadText($('downloadTodayTraffic'),'Сегодня (UTC): —');
+    setDownloadText($('downloadLifetimeTraffic'),'Всего учтено: —');
+  }
 }

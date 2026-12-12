@@ -92,6 +92,7 @@ type App struct {
 	accounts           *Accounts
 	clients            map[string]*boosty.Client
 	clientsMu          sync.Mutex
+	downloadTraffic    downloadTrafficLedger
 	downloadLimiter    mediaRateLimiter
 	downloadMu         sync.Mutex
 	downloadCancel     map[string]*downloadRun
@@ -265,11 +266,13 @@ func newAppMode(cfg Config, sqlPrimary bool) (*App, error) {
 		}
 	}
 	a := &App{cfg: cfg, dataDirLock: dataDirLock, store: s, archiveGates: s.gates, catalogSQLReads: os.Getenv("BD_SQLITE_CATALOG_READS") == "1", accounts: accounts, clients: make(map[string]*boosty.Client), queue: make(chan string, 128), importQueue: make(chan string, 64), videoQueue: make(chan VideoTask, 64), trashQueue: make(chan struct{}, 1), ctx: ctx, cancel: cancel}
+	a.downloadTraffic.load(cfg.DataDir)
 	// Snapshot both persistent queues before any worker/scheduler can
 	// change their state. Deliver them after startup without blocking HTTP
 	// admission on the capacity of either bounded channel.
 	recoveredJobs, recoveredImports := s.queued(), s.queuedImports()
-	a.wg.Add(6)
+	a.wg.Add(7)
+	go func() { defer a.wg.Done(); a.downloadTrafficLoop() }()
 	if s.shadow != nil {
 		a.wg.Add(1)
 		go func() { defer a.wg.Done(); s.sqliteShadowLoop(ctx) }()
@@ -306,6 +309,7 @@ func (a *App) Close() {
 	a.closeOnce.Do(func() {
 		a.cancel()
 		a.wg.Wait()
+		a.downloadTraffic.flush()
 		a.clientsMu.Lock()
 		for _, client := range a.clients {
 			client.CloseIdleConnections()
@@ -567,6 +571,7 @@ func (a *App) Handler() http.Handler {
 	private.HandleFunc("PUT /api/jobs/{id}/priority", a.require("createArchives", a.setDownloadPriority))
 	private.HandleFunc("POST /api/downloads/stop", a.stopDownloads)
 	private.HandleFunc("GET /api/downloads/progress", a.downloadProgress)
+	private.HandleFunc("GET /api/downloads/traffic", a.ownDownloadTraffic)
 	private.HandleFunc("GET /api/jobs/{id}/zip", a.zipJob)
 	private.HandleFunc("GET /api/jobs/{id}/text", a.exportArchiveText)
 	private.HandleFunc("GET /api/authors/{author}/media.zip", a.exportAuthorMedia)

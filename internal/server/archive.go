@@ -383,6 +383,7 @@ func (a *App) runClaimedDownload(ctx context.Context, job Job, run *downloadRun)
 	defer func() {
 		run.cancel()
 		a.downloadMu.Lock()
+		a.accountDownloadRunLocked(run, time.Now().UTC())
 		if a.downloadCancel[job.ID] == run {
 			delete(a.downloadCancel, job.ID)
 		}
