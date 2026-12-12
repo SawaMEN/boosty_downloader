@@ -351,7 +351,7 @@ func (a *App) worker() {
 	defer running.Wait()
 	finished := make(chan struct{}, 4)
 	active := 0
-	ticker := time.NewTicker(250 * time.Millisecond)
+	ticker := time.NewTicker(2 * time.Second)
 	defer ticker.Stop()
 	for {
 		limit := 1
@@ -369,6 +369,7 @@ func (a *App) worker() {
 			active--
 		case <-ticker.C:
 			// Recover a lost wake or a transient claim failure without a restart.
+			a.recoverOrphanedDownloads(time.Now().UTC())
 		case <-queue:
 		}
 		for active < limit && a.ctx.Err() == nil {
