@@ -359,22 +359,28 @@ function refreshArchiveLabelSuggestions(){
   }
   for(const [id,items] of [['archiveCategoryOptions',categories],['archiveTagOptions',tags]]){
     const values=[...items.values()].sort((a,b)=>a.localeCompare(b,'ru')).slice(0,500);
-    $(id).replaceChildren(...values.map(v=>new Option(v,v)));
+    const list=$(id);
+    if(JSON.stringify([...list.options].map(o=>o.value))!==JSON.stringify(values)){
+      list.replaceChildren(...values.map(v=>new Option(v,v)));
+    }
   }
+  if(!$('archiveLabelsDialog').open)return;
   refreshArchiveTagChoices();
 }
 function refreshArchiveTagChoices(){
   const input=$('archiveTagSuggestion');
   const q=input.value.trim().toLocaleLowerCase();
   const options=[...$('archiveTagOptions').options].map(o=>o.value);
-  const target=$('archiveTagChoices');target.replaceChildren();
-  for(const tag of options.filter(v=>!q||v.toLocaleLowerCase().includes(q)).slice(0,12)){
+  const target=$('archiveTagChoices'),matches=options.filter(v=>!q||v.toLocaleLowerCase().includes(q)).slice(0,12);
+  if(JSON.stringify([...target.children].map(n=>n.textContent))===JSON.stringify(matches))return;
+  target.replaceChildren();
+  for(const tag of matches){
     target.append(libraryAction(tag,()=>{
       const field=$('archiveTagsEdit'),existing=field.value.split(',').map(v=>v.trim()).filter(Boolean);
       if(existing.some(v=>v.toLocaleLowerCase()===tag.toLocaleLowerCase()))return;
       if(existing.length>=12){$('archiveLabelsError').textContent='До 12 тегов';return}
       field.value=[...existing,tag].join(', ');
-      input.value='';refreshArchiveTagChoices();
+      input.value='';refreshArchiveTagChoices();field.focus();
     }));
   }
 }
@@ -387,12 +393,12 @@ function openArchiveLabelsBatch(jobs){
   $('archiveCategoryEdit').disabled=true;
   $('archiveTagsLabel').textContent='Добавить теги через запятую';
   $('archiveLabelsError').textContent='';$('archiveTagSuggestion').value='';
-  refreshArchiveLabelSuggestions();openDialog('archiveLabelsDialog');
+  refreshArchiveLabelSuggestions();refreshArchiveTagChoices();openDialog('archiveLabelsDialog');
 }
 function openArchiveLabels(job){
   labelBatchIDs=[];$('archiveBatchOptions').hidden=true;$('archiveCategoryEdit').disabled=false;
   $('archiveTagsLabel').textContent='Теги через запятую';
-  $('archiveTagSuggestion').value='';refreshArchiveLabelSuggestions();
+  $('archiveTagSuggestion').value='';refreshArchiveLabelSuggestions();refreshArchiveTagChoices();
   labelJobID=job.id;
   $('archiveLabelsTitle').textContent=job.title||job.author;
   $('archiveCategoryEdit').value=job.category||'';
@@ -414,12 +420,12 @@ async function saveArchiveLabels(event){
       if($('archiveBatchSetCategory').checked)body.category=category;
       await api('/api/jobs/labels',{method:'PUT',body});
     }else await api('/api/jobs/'+encodeURIComponent(id)+'/labels',{method:'PUT',body:{category,tags}});
-    if(labelJobID===id&&$('archiveLabelsDialog').open)$('archiveLabelsDialog').close();
+    if(labelJobID===id&&JSON.stringify(labelBatchIDs)===JSON.stringify(ids)&&$('archiveLabelsDialog').open)$('archiveLabelsDialog').close();
     toast('Категория и теги сохранены');
     if(jobsRequest)await jobsRequest;
     await refreshJobs();
     if(state.page==='library')await refreshLibraryCatalog();
-  }catch(e){if(labelJobID===id)error.textContent=e.message}
+  }catch(e){if(labelJobID===id&&JSON.stringify(labelBatchIDs)===JSON.stringify(ids))error.textContent=e.message}
   finally{button.disabled=false}
 }
 function libraryEvents() {

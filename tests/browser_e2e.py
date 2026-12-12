@@ -876,6 +876,61 @@ class BrowserE2E(unittest.TestCase):
         page.set_viewport_size({"width": 390, "height": 844})
         self.assertTrue(page.evaluate("document.documentElement.scrollWidth === innerWidth"))
 
+    def test_archive_labels_edit_filter_and_bulk(self):
+        self.login()
+        page = self.page
+        headers = {"X-BD-Request": "1"}
+        ids = [ARCHIVE_JOB_ID, SECURITY_JOB_ID]
+        # Restore the shared fixture after the test so ordering does not
+        # affect other browser scenarios.
+        original = self.context.request.get(self.url + "/api/jobs").json()
+        previous = {j["id"]: {"category": j.get("category", ""), "tags": j.get("tags", [])}
+                    for j in original if j["id"] in ids}
+        def restore():
+            for job_id, labels in previous.items():
+                response = self.context.request.put(self.url + "/api/jobs/" + job_id + "/labels",
+                                                    headers=headers, data=labels)
+                self.assertEqual(response.status, 200)
+        try:
+            page.locator('#navigation [data-page="library"]').click()
+            row = page.locator("#libraryJobs .inventory-row").filter(has_text="Latest browser fixture")
+            expect(row).to_be_visible()
+            row.locator("summary").click()
+            row.get_by_role("button", name="Категория и теги", exact=True).click()
+            page.locator("#archiveCategoryEdit").fill("E2E Video")
+            page.locator("#archiveTagsEdit").fill("E2E Keep, E2E Drop")
+            page.locator("#archiveLabelsSubmit").click()
+            expect(page.locator("#archiveLabelsDialog")).not_to_be_visible()
+            expect(row).to_contain_text("#E2E Keep")
+            page.locator("#archiveCategoryFilter").fill("e2e video")
+            expect(page.locator("#archiveSearchStatus")).to_have_text("Найдено: 1")
+            expect(page.locator("#archiveCategoryOptions option[value='E2E Video']")).to_have_count(1)
+            page.locator("#archiveTagFilter").fill("missing-e2e")
+            expect(page.locator("#archiveSearchStatus")).to_have_text("Найдено: 0")
+            page.locator('#navigation [data-page="downloads"]').click()
+            page.locator("#downloadCenterFilter").select_option("done")
+            for title in ("Latest browser fixture", "Security fixture"):
+                page.locator("#downloadTableBody tr").filter(has_text=title).locator("input[type=checkbox]").check()
+            page.locator("#downloadBulkLabels").click()
+            expect(page.locator("#archiveLabelsTitle")).to_have_text("Выбрано архивов: 2")
+            page.locator("#archiveBatchSetCategory").check()
+            page.locator("#archiveCategoryEdit").fill("E2E Batch")
+            page.locator("#archiveTagsEdit").fill("E2E Added")
+            page.locator("#archiveDropTags").fill("e2e drop")
+            page.locator("#archiveLabelsSubmit").click()
+            expect(page.locator("#archiveLabelsDialog")).not_to_be_visible()
+            page.reload(wait_until="domcontentloaded")
+            expect(page.locator("#appScreen")).to_be_visible()
+            jobs = self.context.request.get(self.url + "/api/jobs").json()
+            records = {j["id"]: j for j in jobs}
+            for job_id in ids:
+                self.assertEqual(records[job_id]["category"], "E2E Batch")
+                self.assertIn("E2E Added", records[job_id]["tags"])
+            self.assertIn("E2E Keep", records[ARCHIVE_JOB_ID]["tags"])
+            self.assertNotIn("E2E Drop", records[ARCHIVE_JOB_ID]["tags"])
+        finally:
+            restore()
+
     def test_adaptive_download_poll_and_conditional_snapshot(self):
         self.login()
         page = self.page
