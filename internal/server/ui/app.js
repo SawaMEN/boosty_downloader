@@ -948,13 +948,14 @@ const downloadDefaultColumns = ['name','status','progress','speed','eta','bytes'
 let downloadOwner='', downloadVisibleColumns=new Set(downloadDefaultColumns);
 let downloadRows=new Map(), downloadSelected=new Set(), downloadPageIDs=[];
 let downloadRateHistory=[];
+let downloadTrafficHistory=null,downloadTrafficRequest=null;
 let downloadBulkBusy=false, downloadDetailID='', downloadDetailTab='general', downloadDetailKey='', downloadDetailSerial=0;
 function downloadPrefKey(){return 'download-view:'+state.user?.id}
 function loadDownloadView() {
   if(downloadOwner===state.user?.id)return;
   downloadOwner=state.user?.id||'';
   downloadSelected.clear();downloadRows.clear();$('downloadTableBody').replaceChildren();
-  downloadRateHistory=[];drawDownloadGraph();
+  downloadRateHistory=[];drawDownloadGraph();downloadTrafficHistory=null;drawDownloadTrafficHistory();
   downloadDetailID='';downloadDetailKey='';downloadDetailSerial++;
   $('downloadDetail').hidden=true;downloadCenterPage=0;
   let pref={};try{pref=JSON.parse(preferenceGet(downloadPrefKey())||'{}')||{}}catch{}
@@ -1378,6 +1379,7 @@ function drawDownloadGraph(){
   summary.textContent='Пик: '+formatDownloadBytes(peak)+'/с · среднее по измерениям: '+formatDownloadBytes(valid.reduce((n,p)=>n+p.rate,0)/valid.length)+'/с';
 }
 function downloadCenterEvents(){
+  $('downloadTrafficPeriod').onchange=drawDownloadTrafficHistory;
   $('downloadAddPost').onclick=()=>openDialog('postEntryDialog');
   for(const id of ['downloadCenterFilter','downloadAuthorFilter','downloadSort'])$(id).onchange=()=>{downloadCenterPage=0;renderDownloadCenter()};
   $('downloadSearch').oninput=()=>{downloadCenterPage=0;renderDownloadCenter()};
@@ -1579,14 +1581,54 @@ async function refreshOwnStorage(force=false) {
 }
 
 async function refreshDownloadTraffic(){
-  try{
-    const t=await api('/api/downloads/traffic',{signal:AbortSignal.timeout(5000)});
-    setDownloadText($('downloadTodayTraffic'),'Сегодня (UTC): '+formatDownloadBytes(t.todayBytes));
-    setDownloadText($('downloadLifetimeTraffic'),'Всего учтено: '+formatDownloadBytes(t.totalBytes)+(t.warning?' · запись статистики недоступна':''));
-  }catch{
-    setDownloadText($('downloadTodayTraffic'),'Сегодня (UTC): —');
-    setDownloadText($('downloadLifetimeTraffic'),'Всего учтено: —');
+  const owner=state.user?.id;
+  if(!owner)return;
+  if(downloadTrafficRequest?.owner===owner)return downloadTrafficRequest.promise;
+  const request={owner,promise:null};
+  request.promise=(async()=>{
+    try{
+      const t=await api('/api/downloads/traffic',{signal:AbortSignal.timeout(5000)});
+      if(state.user?.id!==owner)return;
+      downloadTrafficHistory=t;
+      setDownloadText($('downloadTodayTraffic'),'Сегодня (UTC): '+formatDownloadBytes(t.todayBytes));
+      setDownloadText($('downloadLifetimeTraffic'),'Всего учтено: '+formatDownloadBytes(t.totalBytes)+(t.warning?' · запись статистики недоступна':''));
+      drawDownloadTrafficHistory();
+    }catch{
+      if(state.user?.id!==owner)return;
+      downloadTrafficHistory=null;drawDownloadTrafficHistory();
+      setDownloadText($('downloadTodayTraffic'),'Сегодня (UTC): —');
+      setDownloadText($('downloadLifetimeTraffic'),'Всего учтено: —');
+    }finally{if(downloadTrafficRequest===request)downloadTrafficRequest=null}
+  })();
+  downloadTrafficRequest=request;return request.promise;
+}
+function drawDownloadTrafficHistory(){
+  const root=$('downloadTrafficBars'),summary=$('downloadTrafficSummary'),t=downloadTrafficHistory;
+  root.replaceChildren();
+  if(!t||!/^\d{4}-\d{2}-\d{2}$/.test(t.today||'')||!Array.isArray(t.daily)){
+    summary.textContent='История трафика недоступна.';return;
   }
+  const period=Number($('downloadTrafficPeriod').value)||30;
+  const end=Date.parse(t.today+'T00:00:00Z');
+  if(!Number.isFinite(end))return;
+  const data=new Map(t.daily.map(day=>[day.day,Math.max(0,Number(day.bytes)||0)]));
+  const points=Array.from({length:period},(_,i)=>{
+    const day=new Date(end-(period-1-i)*86400000).toISOString().slice(0,10);
+    return {day,value:t.historyStart&&day>=t.historyStart?(data.get(day)||0):null};
+  });
+  const known=points.filter(p=>p.value!==null),total=known.reduce((sum,p)=>sum+p.value,0);
+  const peak=Math.max(1,...known.map(p=>p.value));
+  for(const p of points){
+    const column=el('div','download-traffic-column'+(p.value===null?' unknown':''));
+    const label=p.day+' (UTC): '+(p.value===null?'нет данных':formatDownloadBytes(p.value));
+    column.title=label;column.setAttribute('aria-label',label);
+    const bar=el('span','download-traffic-bar');
+    bar.style.height=p.value===null?'100%':Math.max(p.value>0?2:0,p.value/peak*100)+'%';
+    column.append(bar);root.append(column);
+  }
+  summary.textContent='Учтено за '+period+' дн.: '+formatDownloadBytes(total)+' · дней с данными: '+known.length+'/'+period+(known.length?' · среднее: '+formatDownloadBytes(total/known.length)+'/день':'')+(t.warning?' · статистика может быть неполной':'');
+  $('downloadTrafficFirstDay').textContent=points[0].day;
+  $('downloadTrafficLastDay').textContent=points.at(-1).day;
 }
 
 function archiveMediaTypeEnabled(type){

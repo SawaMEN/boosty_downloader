@@ -1200,3 +1200,9 @@ body:has(#loginScreen:not([hidden])) .night-sky > .moon { display: none; }
   #postViewer .comment-nested { grid-column: 1 / -1; padding-inline-start: 8px; }
   #postViewer .post-actions .btn { flex: 1 1 auto; }
 }
+
+.download-traffic-bars { display:flex; align-items:stretch; gap:2px; height:120px; padding:2px 0; border-bottom:1px solid var(--stroke); }
+.download-traffic-column { flex:1 1 0; min-width:0; display:flex; align-items:flex-end; background:transparent; }
+.download-traffic-bar { display:block; width:100%; background:var(--accent); border-radius:2px 2px 0 0; }
+.download-traffic-column.unknown .download-traffic-bar { background:var(--stroke); opacity:.5; }
+.download-traffic-axis { display:flex; justify-content:space-between; font-size:.75rem; color:var(--muted); }
