@@ -68,6 +68,7 @@ func renderIndexPages() (string, string) {
 			"/ui/library.js", "/ui/library.js?v="+uiVersion,
 			"/ui/subscriptions.js", "/ui/subscriptions.js?v="+uiVersion,
 			"/ui/admin.js", "/ui/admin.js?v="+uiVersion,
+			"/ui/pwa.js", "/ui/pwa.js?v="+uiVersion,
 		).Replace(page.String())
 	}
 	return render(false), render(true)
@@ -464,6 +465,18 @@ func (a *App) Handler() http.Handler {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		_, _ = io.WriteString(w, page)
 	})
+	public.HandleFunc("GET /sw.js", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; connect-src 'self'")
+		b, err := ui.ReadFile("ui/sw.js")
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = w.Write(b)
+	})
 	public.HandleFunc("GET /ui/{asset}", func(w http.ResponseWriter, r *http.Request) {
 		name := r.PathValue("asset")
 		w.Header().Set("Cache-Control", "no-store")
@@ -472,10 +485,14 @@ func (a *App) Handler() http.Handler {
 			return
 		}
 		switch name {
-		case "startup.js", "app.js", "library.js", "subscriptions.js", "admin.js":
+		case "startup.js", "app.js", "library.js", "subscriptions.js", "admin.js", "pwa.js":
 			w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
 		case "style.css":
 			w.Header().Set("Content-Type", "text/css; charset=utf-8")
+		case "manifest.webmanifest":
+			w.Header().Set("Content-Type", "application/manifest+json; charset=utf-8")
+		case "icon-192.png", "icon-512.png":
+			w.Header().Set("Content-Type", "image/png")
 		default:
 			http.NotFound(w, r)
 			return
@@ -604,7 +621,7 @@ func (a *App) Handler() http.Handler {
 	private.HandleFunc("GET /library/{id}/{file...}", a.libraryFile)
 	secured := a.auth(private)
 	return a.stateChangeGuard(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/" || strings.HasPrefix(r.URL.Path, "/ui/") || r.URL.Path == "/healthz" || r.URL.Path == "/api/public-config" || r.URL.Path == "/api/account/login" || r.URL.Path == "/api/account/register" {
+		if r.URL.Path == "/" || r.URL.Path == "/sw.js" || strings.HasPrefix(r.URL.Path, "/ui/") || r.URL.Path == "/healthz" || r.URL.Path == "/api/public-config" || r.URL.Path == "/api/account/login" || r.URL.Path == "/api/account/register" {
 			public.ServeHTTP(w, r)
 			return
 		}

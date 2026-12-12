@@ -614,6 +614,36 @@ class BrowserE2E(unittest.TestCase):
         expect(page.locator("#page-home h1")).to_have_css("outline-style", "none")
         expect(page.locator("#homeStats")).to_be_visible()
 
+    def test_pwa_manifest_and_private_cache_isolation(self):
+        page = self.page
+        self.login()
+        manifest = page.request.get(self.base_url + "/ui/manifest.webmanifest")
+        self.assertEqual(manifest.status, 200)
+        data = manifest.json()
+        self.assertEqual(data["display"], "standalone")
+        self.assertEqual(data["scope"], "/")
+        for icon in data["icons"]:
+            response = page.request.get(self.base_url + icon["src"])
+            self.assertEqual(response.status, 200)
+            raw = response.body()
+            self.assertEqual(raw[:8], b"\x89PNG\r\n\x1a\n")
+            size = int(icon["sizes"].split("x")[0])
+            self.assertEqual(int.from_bytes(raw[16:20], "big"), size)
+            self.assertEqual(int.from_bytes(raw[20:24], "big"), size)
+        page.wait_for_function("navigator.serviceWorker && navigator.serviceWorker.controller")
+        self.assertEqual(page.evaluate("async () => await caches.keys()"), [])
+        self.assertEqual(page.evaluate("async () => (await fetch('/api/account')).status"), 200)
+        self.context.set_offline(True)
+        try:
+            self.assertEqual(page.evaluate("async () => {try{await fetch('/api/account',{cache:'no-store'});return false}catch{return true}}"), True)
+            page.goto(self.base_url + "/", wait_until="domcontentloaded")
+            expect(page.locator("h1")).to_have_text("Нет связи с сервером")
+            self.assertEqual(page.evaluate("async () => await caches.keys()"), [])
+        finally:
+            self.context.set_offline(False)
+        page.goto(self.base_url + "/", wait_until="domcontentloaded")
+        expect(page.locator("#appScreen")).to_be_visible()
+
     def test_mobile_navigation_on_real_ui(self):
         self.context.close()
         self.context = self.browser.new_context(
