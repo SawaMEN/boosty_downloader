@@ -3,9 +3,12 @@ package server
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"github.com/SawaMEN/boosty_downloader/internal/boosty"
 )
 
 func TestJobSnapshotConditionalOwnerIsolation(t *testing.T) {
@@ -87,5 +90,27 @@ func TestOwnerJobSnapshotDoesNotBypassSQLPrimary(t *testing.T) {
 	s, _, _ := sqlFirstStorageFixture(t)
 	if _, ok, err := s.ownerJobSnapshot("alice"); ok || err != nil {
 		t.Fatal("SQL-primary used JSON snapshot fast path")
+	}
+}
+
+func TestJobSnapshotSignedZeroInvalidatesCachedJSON(t *testing.T) {
+	s := &Storage{jobs: map[string]*Job{
+		"one": {ID: "one", OwnerID: "alice", RequiredTier: &boosty.PostRequirement{}},
+	}}
+	first, ok, err := s.ownerJobSnapshot("alice")
+	if !ok || err != nil {
+		t.Fatal(err)
+	}
+	s.mu.Lock()
+	s.jobs["one"].RequiredTier.TierPrice = math.Copysign(0, -1)
+	s.mu.Unlock()
+	second, ok, err := s.ownerJobSnapshot("alice")
+	if !ok || err != nil {
+		t.Fatal(err)
+	}
+	// The field might be omitted for zero in the JSON schema. The cache
+	// still takes the conservative miss path for different float bits.
+	if &first.body[0] == &second.body[0] {
+		t.Fatal("signed zero reused the previous encoded snapshot")
 	}
 }

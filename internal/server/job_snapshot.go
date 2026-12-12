@@ -5,7 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"net/http"
-	"reflect"
+	"math"
 	"sort"
 	"strings"
 )
@@ -88,7 +88,7 @@ func (s *Storage) ownerJobSnapshot(owner string) (encodedJobSnapshot, bool, erro
 		count++
 		if match {
 			previous, ok := cached.records[job.ID]
-			if !ok || !reflect.DeepEqual(*job, previous) {
+			if !ok || !sameJobSnapshotRecord(job, &previous) {
 				match = false
 			}
 		}
@@ -139,4 +139,19 @@ func (s *Storage) ownerJobSnapshot(owner string) (encodedJobSnapshot, bool, erro
 	}
 	s.jobSnapshots[owner] = cachedJobSnapshot{snapshot: snapshot, records: records, used: s.jobSnapshotSerial}
 	return snapshot, true, nil
+}
+
+// The typed comparator is covered by the metadata schema inventory and
+// per-field mutation tests. Its positive result is stricter than necessary
+// for JSON equality, except signed floating-point zero, which JSON encodes
+// differently. On any uncertain value, rebuild rather than reuse bytes.
+func sameJobSnapshotRecord(a, b *Job) bool {
+	if !sqliteMetadataEqualJob(a, b) {
+		return false
+	}
+	if a.RequiredTier == nil {
+		return true
+	}
+	return math.Float64bits(a.RequiredTier.TierPrice) == math.Float64bits(b.RequiredTier.TierPrice) &&
+		math.Float64bits(a.RequiredTier.SinglePurchase) == math.Float64bits(b.RequiredTier.SinglePurchase)
 }
