@@ -57,6 +57,7 @@ type accountFile struct {
 	UserQuotaGiB       map[string]int             `json:"userQuotaGiB,omitempty"`
 	MaxUserGiB         *int                       `json:"maxUserGiB,omitempty"`
 	DownloadQuality    *string                    `json:"downloadQuality,omitempty"`
+	DownloadRateKiB    *int                       `json:"downloadRateKiB,omitempty"`
 	ArchiveWorkers     *int                       `json:"archiveWorkers,omitempty"`
 	SegmentWorkers     *int                       `json:"segmentWorkers,omitempty"`
 	RevisionLimit      *int                       `json:"revisionLimit,omitempty"`

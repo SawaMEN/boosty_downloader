@@ -155,6 +155,7 @@ type AdminPolicy struct {
 	MinFreeGiB        int             `json:"minFreeGiB"`
 	MaxUserGiB        int             `json:"maxUserGiB"`
 	DownloadQuality   *string         `json:"downloadQuality"`
+	DownloadRateKiB   *int            `json:"downloadRateKiB"`
 	ArchiveWorkers    *int            `json:"archiveWorkers"`
 	SegmentWorkers    *int            `json:"segmentWorkers"`
 	RevisionLimit     int             `json:"revisionLimit"`
@@ -205,6 +206,7 @@ func (a *Accounts) policyForOwner(owner string) AdminPolicy {
 	if a.data.DownloadQuality != nil && validDownloadQuality(*a.data.DownloadQuality) {
 		downloadQuality = *a.data.DownloadQuality
 	}
+	downloadRate := a.downloadRateLocked()
 	archiveWorkers := 1
 	if a.data.ArchiveWorkers != nil && *a.data.ArchiveWorkers >= 1 && *a.data.ArchiveWorkers <= 4 {
 		archiveWorkers = *a.data.ArchiveWorkers
@@ -229,7 +231,7 @@ func (a *Accounts) policyForOwner(owner string) AdminPolicy {
 	if a.data.TrashPolicy != nil {
 		trash = *a.data.TrashPolicy
 	}
-	return AdminPolicy{DownloadQuality: &downloadQuality, ArchiveWorkers: &archiveWorkers, SegmentWorkers: &workers, Trash: trash, Updates: updates, MinFreeGiB: minFree, MaxUserGiB: maxUser, RevisionLimit: revisionLimit, RevisionMaxGiB: &revisionMaxGiB, Defaults: defaults, SyncIntervalHours: hours, MaxScanPosts: a.data.MaxScanPosts, MaxImportPosts: a.data.MaxImportPosts, RegistrationOpen: a.data.RegistrationOpen, CompressionLevel: level, DeduplicateMedia: dedup, Video: video}
+	return AdminPolicy{DownloadRateKiB: &downloadRate, DownloadQuality: &downloadQuality, ArchiveWorkers: &archiveWorkers, SegmentWorkers: &workers, Trash: trash, Updates: updates, MinFreeGiB: minFree, MaxUserGiB: maxUser, RevisionLimit: revisionLimit, RevisionMaxGiB: &revisionMaxGiB, Defaults: defaults, SyncIntervalHours: hours, MaxScanPosts: a.data.MaxScanPosts, MaxImportPosts: a.data.MaxImportPosts, RegistrationOpen: a.data.RegistrationOpen, CompressionLevel: level, DeduplicateMedia: dedup, Video: video}
 }
 
 func validatePolicy(p AdminPolicy) error {
@@ -241,6 +243,9 @@ func validatePolicy(p AdminPolicy) error {
 	}
 	if err := validateVideoPolicy(p.Video); err != nil {
 		return err
+	}
+	if p.DownloadRateKiB != nil && !validDownloadRate(*p.DownloadRateKiB) {
+		return errors.New("скорость загрузки: 0 или от 64 до 1048576 КиБ/с")
 	}
 	if p.DownloadQuality != nil && !validDownloadQuality(*p.DownloadQuality) {
 		return errors.New("недопустимое качество скачиваемого видео")
@@ -303,6 +308,10 @@ func (a *Accounts) changePolicy(p AdminPolicy) error {
 	a.data.DeduplicateMedia = &p.DeduplicateMedia
 	a.data.MinFreeGiB = &p.MinFreeGiB
 	a.data.MaxUserGiB = &p.MaxUserGiB
+	if p.DownloadRateKiB != nil {
+		value := *p.DownloadRateKiB
+		a.data.DownloadRateKiB = &value
+	}
 	if p.DownloadQuality != nil {
 		value := *p.DownloadQuality
 		a.data.DownloadQuality = &value

@@ -91,6 +91,7 @@ async function loadAdminPanel(){
     $('adminMaxUserGiB').value=String(p.maxUserGiB??0);
     $('adminDownloadQuality').value=p.downloadQuality||'best';
     $('adminArchiveWorkers').value=String(p.archiveWorkers??1);
+    $('adminDownloadRate').value=String(p.downloadRateKiB??0);
     $('adminSegmentWorkers').value=String(p.segmentWorkers??0);
     $('adminRevisionLimit').value=String(p.revisionLimit??8);
     $('adminRevisionMaxGiB').value=String(p.revisionMaxGiB??0);
@@ -172,7 +173,7 @@ async function savePolicy(){
     syncIntervalHours:Number($('adminSyncHours').value),maxScanPosts:Number($('adminMaxScan').value),maxImportPosts:Number($('adminMaxImport').value),
     compressionLevel:Number($('adminCompressionLevel').value),deduplicateMedia:$('adminDeduplicateMedia').checked,
     minFreeGiB:Number($('adminMinFreeGiB').value),maxUserGiB:Number($('adminMaxUserGiB').value),revisionLimit:Number($('adminRevisionLimit').value),revisionMaxGiB:Number($('adminRevisionMaxGiB').value),
-    downloadQuality:$('adminDownloadQuality').value,archiveWorkers:Number($('adminArchiveWorkers').value),segmentWorkers:Number($('adminSegmentWorkers').value),
+    downloadRateKiB:Number($('adminDownloadRate').value),downloadQuality:$('adminDownloadQuality').value,archiveWorkers:Number($('adminArchiveWorkers').value),segmentWorkers:Number($('adminSegmentWorkers').value),
     video:{enabled:$('adminVideoEnabled').checked,automatic:$('adminVideoAutomatic').checked,backend:$('adminVideoBackend').value,
       codec:$('adminVideoCodec').value,quality:Number($('adminVideoQuality').value),maxHeight:Number($('adminVideoHeight').value),
       fallbackCpu:$('adminVideoFallback').checked,onlySmaller:$('adminVideoOnlySmaller').checked},

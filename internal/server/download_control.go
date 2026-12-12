@@ -17,6 +17,8 @@ type downloadRun struct {
 	phase   atomic.Value
 	fileMu  sync.Mutex
 	file    currentDownload
+	limiter *mediaRateLimiter
+	rate    func() int
 }
 
 type downloadRunKey struct{}
@@ -71,11 +73,22 @@ func setDownloadPhase(ctx context.Context, phase string) {
 type countedDownloadBody struct {
 	io.ReadCloser
 	counter *atomic.Int64
+	ctx     context.Context
+	limiter *mediaRateLimiter
+	rate    func() int
 }
 
 func (b countedDownloadBody) Read(p []byte) (int, error) {
+	if b.limiter != nil && len(p) > mediaRateChunk {
+		p = p[:mediaRateChunk]
+	}
 	n, err := b.ReadCloser.Read(p)
 	b.counter.Add(int64(n))
+	if n > 0 && b.limiter != nil && b.rate != nil {
+		if waitErr := b.limiter.wait(b.ctx, n, b.rate); waitErr != nil {
+			return 0, waitErr
+		}
+	}
 	return n, err
 }
 
@@ -87,7 +100,7 @@ func trackDownloadBytes(ctx context.Context, fetch mediaFetcher) mediaFetcher {
 	return func(ctx context.Context, raw, byteRange, etag string) (*http.Response, error) {
 		res, err := fetch(ctx, raw, byteRange, etag)
 		if err == nil && res != nil && res.Body != nil {
-			res.Body = countedDownloadBody{ReadCloser: res.Body, counter: &run.bytes}
+			res.Body = countedDownloadBody{ReadCloser: res.Body, counter: &run.bytes, ctx: ctx, limiter: run.limiter, rate: run.rate}
 		}
 		return res, err
 	}

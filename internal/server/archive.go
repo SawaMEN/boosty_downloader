@@ -366,7 +366,7 @@ func (a *App) runJob(id string) {
 	if a.downloadCancel == nil {
 		a.downloadCancel = make(map[string]*downloadRun)
 	}
-	run := &downloadRun{cancel: cancel, owner: job.OwnerID, started: time.Now().UTC()}
+	run := &downloadRun{cancel: cancel, owner: job.OwnerID, started: time.Now().UTC(), limiter: &a.downloadLimiter, rate: a.accounts.downloadRate}
 	ctx = context.WithValue(ctx, downloadRunKey{}, run)
 	a.downloadCancel[id] = run
 	a.downloadMu.Unlock()

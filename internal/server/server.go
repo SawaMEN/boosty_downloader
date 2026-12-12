@@ -92,6 +92,7 @@ type App struct {
 	accounts           *Accounts
 	clients            map[string]*boosty.Client
 	clientsMu          sync.Mutex
+	downloadLimiter    mediaRateLimiter
 	downloadMu         sync.Mutex
 	downloadCancel     map[string]*downloadRun
 	queue              chan string
