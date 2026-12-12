@@ -196,7 +196,9 @@ class BrowserE2E(unittest.TestCase):
             cls.tmp.cleanup()
 
     def setUp(self):
-        self.context = self.browser.new_context(ignore_https_errors=True)
+        # Request-mocking tests need direct page routes; PWA has a dedicated
+        # browser context with service workers enabled.
+        self.context = self.browser.new_context(ignore_https_errors=True, service_workers="block")
         self.page = self.context.new_page()
         self.page.set_default_timeout(12000)
         self.context.on("page", lambda new_page: new_page.close())
@@ -615,15 +617,28 @@ class BrowserE2E(unittest.TestCase):
         expect(page.locator("#homeStats")).to_be_visible()
 
     def test_pwa_manifest_and_private_cache_isolation(self):
+        # The isolated fixture uses a self-signed certificate. Chromium's
+        # service-worker registration requires explicit certificate handling.
+        # Do not change production TLS or the other browser test contexts.
+        self.context.close()
+        kwargs = {"headless": True, "args": ["--no-sandbox", "--ignore-certificate-errors"]}
+        local_binary = os.environ.get("BOOSTY_E2E_CHROMIUM")
+        if local_binary:
+            kwargs["executable_path"] = local_binary
+        browser = self.playwright.chromium.launch(**kwargs)
+        self.addCleanup(browser.close)
+        self.context = browser.new_context(ignore_https_errors=True, service_workers="allow")
+        self.page = self.context.new_page()
+        self.page.set_default_timeout(12000)
         page = self.page
         self.login()
-        manifest = page.request.get(self.base_url + "/ui/manifest.webmanifest")
+        manifest = page.request.get(self.url + "/ui/manifest.webmanifest")
         self.assertEqual(manifest.status, 200)
         data = manifest.json()
         self.assertEqual(data["display"], "standalone")
         self.assertEqual(data["scope"], "/")
         for icon in data["icons"]:
-            response = page.request.get(self.base_url + icon["src"])
+            response = page.request.get(self.url + icon["src"])
             self.assertEqual(response.status, 200)
             raw = response.body()
             self.assertEqual(raw[:8], b"\x89PNG\r\n\x1a\n")
@@ -636,12 +651,12 @@ class BrowserE2E(unittest.TestCase):
         self.context.set_offline(True)
         try:
             self.assertEqual(page.evaluate("async () => {try{await fetch('/api/account',{cache:'no-store'});return false}catch{return true}}"), True)
-            page.goto(self.base_url + "/", wait_until="domcontentloaded")
+            page.goto(self.url + "/", wait_until="domcontentloaded")
             expect(page.locator("h1")).to_have_text("Нет связи с сервером")
             self.assertEqual(page.evaluate("async () => await caches.keys()"), [])
         finally:
             self.context.set_offline(False)
-        page.goto(self.base_url + "/", wait_until="domcontentloaded")
+        page.goto(self.url + "/", wait_until="domcontentloaded")
         expect(page.locator("#appScreen")).to_be_visible()
 
     def test_mobile_navigation_on_real_ui(self):
