@@ -248,6 +248,7 @@ func (a *App) adminStorage(w http.ResponseWriter, r *http.Request) {
 		fail(w, 500, "не удалось прочитать сведения о диске")
 		return
 	}
+	a.sampleDownloadTraffic()
 	owners := make([]storageOwnerUsage, 0)
 	for _, account := range a.accounts.listUsers() {
 		used, err := ownerStorageTreeBytes(r.Context(), a.store.root, "library", account.ID)

@@ -15,19 +15,20 @@ func TestStorageJobOwnershipBoundaries(t *testing.T) {
 	}
 	job := Job{
 		ID: "job", OwnerID: "owner", Author: "author", PostID: "post",
-		State: "queued", CreatedAt: time.Now().UTC(), SharedWith: []string{"member"},
+		State: "queued", CreatedAt: time.Now().UTC(), SharedWith: []string{"member"}, ExcludedMedia: []string{"original-key"},
 		Subscription: &CapturedSubscription{Level: "original"},
 		RequiredTier: &boosty.PostRequirement{TierName: "original"},
 	}
 	mutate := func(j Job) {
 		j.SharedWith[0] = "forged"
+		j.ExcludedMedia[0] = "forged"
 		j.Subscription.Level = "forged"
 		j.RequiredTier.TierName = "forged"
 	}
 	check := func() {
 		t.Helper()
 		j, ok := s.get(job.ID)
-		if !ok || j.SharedWith[0] != "member" || j.Subscription.Level != "original" || j.RequiredTier.TierName != "original" {
+		if !ok || j.SharedWith[0] != "member" || j.ExcludedMedia[0] != "original-key" || j.Subscription.Level != "original" || j.RequiredTier.TierName != "original" {
 			t.Fatalf("storage-owned metadata changed: %+v", j)
 		}
 	}
@@ -115,7 +116,7 @@ func TestStorageCloneReferenceFieldInventory(t *testing.T) {
 		typ  reflect.Type
 		want []string
 	}{
-		{reflect.TypeOf(Job{}), []string{"SharedWith", "DeletedAt", "Subscription", "RequiredTier"}},
+		{reflect.TypeOf(Job{}), []string{"ExcludedMedia", "SharedWith", "DeletedAt", "Subscription", "RequiredTier"}},
 		{reflect.TypeOf(AuthorImport{}), []string{"Subscription"}},
 		{reflect.TypeOf(CapturedSubscription{}), nil},
 		{reflect.TypeOf(boosty.PostRequirement{}), nil},
