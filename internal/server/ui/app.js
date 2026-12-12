@@ -277,6 +277,12 @@ function buildJob(job, shared, compact) {
   name.append(text('div', shared ? `${job.author} · от ${job.ownerName}` : job.author, 'job-sub'));
   if (job.sharedForAll) name.append(text('div', 'Открыт всем участникам', 'job-sub public-archive'));
   if (job.error) name.append(text('div', job.error, 'job-sub error'));
+  if (!shared && (job.category || job.tags?.length)) {
+    const labels=el('div','archive-labels');
+    if(job.category)labels.append(text('span',job.category,'archive-category'));
+    for(const tag of job.tags||[])labels.append(text('span','#'+tag,'archive-tag'));
+    name.append(labels);
+  }
   if (!shared && state.page==='downloads' && downloadMetrics[job.id]) {
     const m=downloadMetrics[job.id];
     name.append(text('div', (m.phase||'Загрузка')+' · '+formatDownloadBytes(m.bytes)+' передано · '+formatDownloadBytes(m.rate)+'/с','job-sub'));
@@ -337,6 +343,9 @@ function buildJob(job, shared, compact) {
           refreshJobs();
         } catch (error) { toast(error.message, true); }
       }));
+    }
+    if (!shared && !['queued','running'].includes(job.state)) {
+      controls.append(libraryAction('Категория и теги',()=>openArchiveLabels(job)));
     }
     if (!shared && archived) {
       controls.append(libraryAction('Проверить файлы', () => verifyArchiveUI(job)));

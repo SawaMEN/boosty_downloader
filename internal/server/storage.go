@@ -80,6 +80,8 @@ type Job struct {
 	IncludeAudio     bool                    `json:"includeAudio"`
 	ExcludedMedia    []string                `json:"excludedMedia,omitempty"`
 	ReloadMedia      []string                `json:"reloadMedia,omitempty"`
+	Category         string                  `json:"category,omitempty"`
+	Tags             []string                `json:"tags,omitempty"`
 	AutoSync         bool                    `json:"autoSync"`
 	DoneFiles        int                     `json:"doneFiles"`
 	TotalFiles       int                     `json:"totalFiles"`

@@ -91,7 +91,12 @@ func (a *App) catalog(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	filter := catalogFilter{viewer: viewer.ID, scope: scope, query: query, author: author, status: status}
+	category, tag := strings.TrimSpace(args.Get("category")), strings.TrimSpace(args.Get("tag"))
+	if (scope != "mine" && (category != "" || tag != "")) || !validArchiveLabel(category) || !validArchiveLabel(tag) {
+		fail(w, 400, "неверный фильтр категории или тега")
+		return
+	}
+	filter := catalogFilter{viewer: viewer.ID, scope: scope, query: query, author: author, status: status, category: category, tag: tag}
 	if scope == "shared" {
 		filter.ownerNames = a.accounts.catalogOwnerNames()
 	}

@@ -8,6 +8,7 @@ import (
 
 type catalogFilter struct {
 	viewer, scope, query, author, status string
+	category, tag                        string
 	ownerNames                           map[string]string
 	textCache                            map[string]string
 }
@@ -64,6 +65,10 @@ func (f catalogFilter) itemWithSort(job Job, order string) (catalogItem, string,
 	} else if f.status != "" && job.State != f.status {
 		return catalogItem{}, "", false
 	}
+	if f.scope == "mine" && ((f.category != "" && !strings.EqualFold(job.Category, f.category)) ||
+		(f.tag != "" && !slices.ContainsFunc(job.Tags, func(tag string) bool { return strings.EqualFold(tag, f.tag) }))) {
+		return catalogItem{}, "", false
+	}
 	var author, title string
 	if f.author != "" || f.query != "" || order == "author" {
 		author = f.lowerName(job.Author)
@@ -95,6 +100,8 @@ func (f catalogFilter) itemWithSort(job Job, order string) (catalogItem, string,
 		key = author
 	}
 	if f.scope == "shared" {
+		job.Category = ""
+		job.Tags = nil
 		job.SharedWith = nil
 		job.Subscription = nil
 		job.OwnerID = ""

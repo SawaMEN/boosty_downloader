@@ -21,6 +21,8 @@ function openLibrary(status) {
   $('archiveStateFilter').value = status;
   $('archiveTextSearch').value = '';
   $('archiveAuthorFilter').value = '';
+  $('archiveCategoryFilter').value='';
+  $('archiveTagFilter').value='';
   archiveFilter = '';
   libraryCatalogPage = 1;
   nav('library');
@@ -47,6 +49,9 @@ async function refreshLibraryCatalog(reset=false) {
   if(author)qs.set('author',author);
   if(q)qs.set('q',q);
   if(status)qs.set('status',status);
+  const category=$('archiveCategoryFilter').value.trim(),tag=$('archiveTagFilter').value.trim();
+  if(category)qs.set('category',category);
+  if(tag)qs.set('tag',tag);
   $('archiveSearchStatus').textContent='Поиск архивов…';
   try {
     const page=await api('/api/catalog?'+qs.toString());
@@ -343,13 +348,43 @@ async function refreshRevisions(){
     }
   }catch(e){if(owner===activeRevisionJobID&&$('revisionsDialog').open){node.replaceChildren(text('p','Не удалось прочитать версии','error'));toast(e.message,true)}}
 }
+let labelJobID='';
+function openArchiveLabels(job){
+  labelJobID=job.id;
+  $('archiveLabelsTitle').textContent=job.title||job.author;
+  $('archiveCategoryEdit').value=job.category||'';
+  $('archiveTagsEdit').value=(job.tags||[]).join(', ');
+  $('archiveLabelsError').textContent='';
+  openDialog('archiveLabelsDialog');
+}
+async function saveArchiveLabels(event){
+  event.preventDefault();
+  const id=labelJobID,button=$('archiveLabelsSubmit');
+  if(!id||button.disabled)return;
+  button.disabled=true;
+  const error=$('archiveLabelsError');error.textContent='';
+  try{
+    await api('/api/jobs/'+encodeURIComponent(id)+'/labels',{method:'PUT',body:{
+      category:$('archiveCategoryEdit').value.trim(),
+      tags:$('archiveTagsEdit').value.split(',').map(t=>t.trim()).filter(Boolean)
+    }});
+    if(labelJobID===id&&$('archiveLabelsDialog').open)$('archiveLabelsDialog').close();
+    toast('Категория и теги сохранены');
+    if(jobsRequest)await jobsRequest;
+    await refreshJobs();
+    if(state.page==='library')await refreshLibraryCatalog();
+  }catch(e){if(labelJobID===id)error.textContent=e.message}
+  finally{button.disabled=false}
+}
 function libraryEvents() {
+  $('archiveLabelsForm').onsubmit=saveArchiveLabels;
+  $('archiveLabelsClose').onclick=()=>$('archiveLabelsDialog').close();
   $('archiveAuthorFilter').addEventListener('change',ev=>{
     archiveFilter=ev.target.value;
     $('deleteAuthorArchives').disabled=true;
     refreshLibraryCatalog(true);
   });
-  $('archiveTextSearch').addEventListener('input', () => {
+  for(const id of ['archiveTextSearch','archiveCategoryFilter','archiveTagFilter'])$(id).addEventListener('input', () => {
     libraryQuerySerial++;
     clearTimeout(catalogTimer);
     catalogTimer = setTimeout(() => refreshLibraryCatalog(true), 300);

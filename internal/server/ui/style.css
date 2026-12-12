@@ -1215,3 +1215,7 @@ body { padding-left:env(safe-area-inset-left); padding-right:env(safe-area-inset
 .pwa-offline-notice { position:fixed; z-index:100; inset-inline: max(8px,env(safe-area-inset-left)) max(8px,env(safe-area-inset-right)); bottom:max(8px,env(safe-area-inset-bottom)); border:1px solid var(--stroke); background:#151e30; color:#f5e5bb; padding:10px 14px; border-radius:8px; text-align:center; font-size:.85rem; }
 .pwa-install-button { flex-shrink:0; }
 @media(display-mode:standalone){.pwa-install-button{display:none!important;}}
+
+.archive-labels { display:flex; flex-wrap:wrap; gap:4px; margin-top:4px; min-width:0; }
+.archive-category,.archive-tag { max-width:100%; overflow-wrap:anywhere; border:1px solid var(--stroke); border-radius:5px; padding:2px 6px; font-size:.72rem; color:var(--muted); }
+.archive-category { color:var(--accent); }
