@@ -57,6 +57,23 @@ func ownerStorageTreeBytes(ctx context.Context, root, tree, owner string) (int64
 	if !safeArchivePart(owner) || (tree != "library" && tree != "revisions") {
 		return 0, errors.New("неверный путь хранилища пользователя")
 	}
+	total, err := ownerStorageTreeBytesOne(ctx, root, tree, owner)
+	if err != nil || tree != "library" {
+		return total, err
+	}
+	// The separate private checkpoint tree is not published archive data,
+	// but all of its logical bytes must count against the same owner quota.
+	pending, err := ownerStorageTreeBytesOne(ctx, root, downloadCheckpointTree, owner)
+	if err != nil {
+		return 0, err
+	}
+	if total > int64(^uint64(0)>>1)-pending {
+		return 0, errors.New("переполнение размера библиотеки")
+	}
+	return total + pending, nil
+}
+
+func ownerStorageTreeBytesOne(ctx context.Context, root, tree, owner string) (int64, error) {
 	if err := ctx.Err(); err != nil {
 		return 0, err
 	}
