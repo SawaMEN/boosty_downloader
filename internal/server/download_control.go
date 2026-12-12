@@ -18,6 +18,7 @@ type downloadRun struct {
 	phase         atomic.Value
 	fileMu        sync.Mutex
 	file          currentDownload
+	files         atomic.Pointer[archiveFileProgress]
 	limiter       *mediaRateLimiter
 	rate          func() int
 	pause         atomic.Bool
@@ -113,10 +114,11 @@ func trackDownloadBytes(ctx context.Context, fetch mediaFetcher) mediaFetcher {
 func (a *App) downloadProgress(w http.ResponseWriter, r *http.Request) {
 	owner := principal(r).ID
 	type progress struct {
-		Started time.Time       `json:"started"`
-		Bytes   int64           `json:"bytes"`
-		Phase   string          `json:"phase"`
-		File    currentDownload `json:"file"`
+		Started time.Time            `json:"started"`
+		Bytes   int64                `json:"bytes"`
+		Phase   string               `json:"phase"`
+		File    currentDownload      `json:"file"`
+		Files   *archiveFileProgress `json:"files,omitempty"`
 	}
 	result := make(map[string]progress)
 	a.downloadMu.Lock()
@@ -128,7 +130,7 @@ func (a *App) downloadProgress(w http.ResponseWriter, r *http.Request) {
 		run.fileMu.Lock()
 		file := run.file
 		run.fileMu.Unlock()
-		result[id] = progress{Started: run.started, Bytes: run.bytes.Load(), Phase: phase, File: file}
+		result[id] = progress{Started: run.started, Bytes: run.bytes.Load(), Phase: phase, File: file, Files: run.files.Load()}
 	}
 	a.downloadMu.Unlock()
 	reply(w, 200, result)

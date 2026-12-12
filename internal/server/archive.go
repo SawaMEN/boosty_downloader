@@ -635,6 +635,8 @@ func (a *App) archive(ctx context.Context, j *Job) error {
 	if err := a.store.upsert(*j); err != nil {
 		return fmt.Errorf("cannot persist archive media inventory: %w", err)
 	}
+	progress := archiveProgressBatch{lastWrite: time.Now(), lastDone: j.DoneFiles}
+	setArchiveFileProgress(ctx, *j)
 	for i, m := range rawMedia {
 		if !archiveIncludesMedia(*j, m, selectionKeys[i]) {
 			continue
@@ -679,7 +681,7 @@ func (a *App) archive(ctx context.Context, j *Job) error {
 					_ = a.store.deduplicateAsset(dest, previous.SHA256, previous.Size)
 				}
 				j.DoneFiles++
-				if err := a.store.upsert(*j); err != nil {
+				if err := progress.record(ctx, *j, time.Now(), a.store.upsert); err != nil {
 					return fmt.Errorf("cannot persist reused media progress: %w", err)
 				}
 				continue
@@ -727,7 +729,7 @@ func (a *App) archive(ctx context.Context, j *Job) error {
 		}
 		// Old blobs remain untouched until the new directory commits.
 		j.DoneFiles++
-		if err := a.store.upsert(*j); err != nil {
+		if err := progress.record(ctx, *j, time.Now(), a.store.upsert); err != nil {
 			return fmt.Errorf("cannot persist downloaded media progress: %w", err)
 		}
 	}
