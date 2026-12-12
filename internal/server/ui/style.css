@@ -1335,6 +1335,10 @@ body { padding-left:env(safe-area-inset-left); padding-right:env(safe-area-inset
 [data-theme="light"] .toast.fail { background:#fce6eb; border-color:#cf8b99; }
 [data-theme="light"] .pwa-offline-notice { color:#65450d; background:#fff3d6; }
 [data-theme="light"] #postViewer .comment-item { border-top-color:var(--stroke); }
+[data-theme="light"] .update-card { background:radial-gradient(ellipse at 100% 0%,#dce8f8 0%,transparent 72%),var(--input); }
+[data-theme="light"] :is(.update-symbol,.connection-mark) { background:#f7ecd5; border-color:#cfb47d; }
+[data-theme="light"] .topbar .update-notice:hover:enabled { background:#e5f4ec; border-color:#82b49c; }
+[data-theme="light"] .topbar .header-logout:hover:enabled { background:var(--panel-2); }
 [data-theme="light"] .error-code { text-shadow:none; }
 @media (forced-colors:active) {
   [data-theme="light"] .page-heading h1 { color:CanvasText; }
