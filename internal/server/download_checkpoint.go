@@ -50,10 +50,10 @@ func downloadCheckpointFingerprint(j Job, quality string) (string, error) {
 	// Encode an explicit versioned schema rather than hashing the entire
 	// mutable Job. UTC removes differences in timestamp representation.
 	identity := struct {
-		Version int
+		Version                                               int
 		Owner, Author, Post, JobID, Created, Capture, Quality string
-		Comments, Files, Videos, Audio bool
-		Excluded []string
+		Comments, Files, Videos, Audio                        bool
+		Excluded                                              []string
 	}{
 		Version: 1, Owner: j.OwnerID, Author: j.Author, Post: j.PostID,
 		JobID: j.ID, Created: j.CreatedAt.UTC().Format("2006-01-02T15:04:05.999999999Z07:00"),

@@ -25,16 +25,16 @@ func TestDownloadCheckpointIdentity(t *testing.T) {
 		t.Fatalf("mutable queue fields changed identity: %q %v", got, err)
 	}
 	for name, change := range map[string]func(*Job){
-		"owner": func(v *Job) { v.OwnerID = "bob" },
-		"author": func(v *Job) { v.Author = "other" },
-		"post": func(v *Job) { v.PostID = "other" },
-		"job": func(v *Job) { v.ID = "other" },
-		"created": func(v *Job) { v.CreatedAt = v.CreatedAt.Add(time.Nanosecond) },
-		"capture": func(v *Job) { v.ArchiveUpdatedAt = time.Now().UTC() },
-		"comments": func(v *Job) { v.IncludeComments = true },
-		"files": func(v *Job) { v.IncludeFiles = true },
-		"videos": func(v *Job) { v.IncludeVideos = false },
-		"audio": func(v *Job) { v.IncludeAudio = true },
+		"owner":      func(v *Job) { v.OwnerID = "bob" },
+		"author":     func(v *Job) { v.Author = "other" },
+		"post":       func(v *Job) { v.PostID = "other" },
+		"job":        func(v *Job) { v.ID = "other" },
+		"created":    func(v *Job) { v.CreatedAt = v.CreatedAt.Add(time.Nanosecond) },
+		"capture":    func(v *Job) { v.ArchiveUpdatedAt = time.Now().UTC() },
+		"comments":   func(v *Job) { v.IncludeComments = true },
+		"files":      func(v *Job) { v.IncludeFiles = true },
+		"videos":     func(v *Job) { v.IncludeVideos = false },
+		"audio":      func(v *Job) { v.IncludeAudio = true },
 		"exclusions": func(v *Job) { v.ExcludedMedia = nil },
 	} {
 		t.Run(name, func(t *testing.T) {

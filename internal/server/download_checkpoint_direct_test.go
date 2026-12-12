@@ -28,17 +28,17 @@ func TestDirectCheckpointSaveRestoreAndResume(t *testing.T) {
 	if err := saveDirectDownloadCheckpoint(ctx, root, j, "best", "sample", source); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Remove(source+".part"); err != nil {
+	if err := os.Remove(source + ".part"); err != nil {
 		t.Fatal(err)
 	}
 	dest := filepath.Join(t.TempDir(), "sample")
 	if err := restoreDirectDownloadCheckpoint(ctx, root, j, "best", "sample", dest); err != nil {
 		t.Fatal(err)
 	}
-	if b, err := os.ReadFile(dest+".part"); err != nil || string(b) != "hello" {
+	if b, err := os.ReadFile(dest + ".part"); err != nil || string(b) != "hello" {
 		t.Fatalf("restored payload %q: %v", b, err)
 	}
-	if p, err := readPartialMedia(dest+".part.meta"); err != nil || p.Total != 10 || p.Validator != "\"v1\"" {
+	if p, err := readPartialMedia(dest + ".part.meta"); err != nil || p.Total != 10 || p.Validator != "\"v1\"" {
 		t.Fatalf("restored validator %+v: %v", p, err)
 	}
 	if _, err := os.Stat(dest); !os.IsNotExist(err) {
@@ -78,7 +78,7 @@ func TestDirectCheckpointRejectsStaleAndCorrupt(t *testing.T) {
 		t.Fatal("corrupt payload accepted")
 	}
 	for _, suffix := range []string{"", ".part", ".part.meta"} {
-		if _, err := os.Lstat(dest+suffix); !os.IsNotExist(err) {
+		if _, err := os.Lstat(dest + suffix); !os.IsNotExist(err) {
 			t.Fatalf("failed restore left target %s: %v", suffix, err)
 		}
 	}
