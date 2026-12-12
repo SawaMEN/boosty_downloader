@@ -61,6 +61,8 @@ func TestCommentsCursorPagination(t *testing.T) {
 			wantRequests := 2
 			if mode == "unsafe-cursor" {
 				wantRequests = 1
+			} else if mode == "missing-replies" {
+				wantRequests = 3
 			}
 			if int(requests.Load()) != wantRequests {
 				t.Fatalf("requests=%d want=%d", requests.Load(), wantRequests)
@@ -69,7 +71,7 @@ func TestCommentsCursorPagination(t *testing.T) {
 				var envelope struct {
 					Pages []json.RawMessage `json:"pages"`
 				}
-				if err := json.Unmarshal(got.Raw, &envelope); err != nil || len(envelope.Pages) != 2 {
+				if err := json.Unmarshal(got.Raw, &envelope); err != nil || len(envelope.Pages) != wantRequests {
 					t.Fatal("raw responses were not preserved")
 				}
 			}

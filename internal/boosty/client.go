@@ -432,13 +432,7 @@ func countComments(arr []Comment) (n int, truncated bool) {
 		if !x.IsDeleted && !duplicate {
 			n++ // Boosty does not include deleted stubs in published counts.
 		}
-		directLive := 0
-		for _, reply := range x.Replies.Data {
-			if !reply.IsDeleted {
-				directLive++
-			}
-		}
-		if x.ReplyCount > directLive || commentPageHasMore(x.Replies.Extra) {
+		if commentReplyIncomplete(x) {
 			truncated = true
 		}
 	})

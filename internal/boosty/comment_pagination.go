@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/url"
 	"strconv"
 	"strings"
@@ -186,7 +187,20 @@ func (c *Client) Comments(ctx context.Context, author, id string, expected int) 
 	case reason != "":
 		result.Partial, result.Reason = true, reason
 	case result.Partial:
-		result.Reason = "Boosty вернул не все ответы на комментарии"
+		threads := 0
+		WalkCommentTree(result.Comments, func(node *Comment, _ int) {
+			if commentReplyIncomplete(node) {
+				threads++
+			}
+		})
+		if threads > 0 {
+			result.Reason = fmt.Sprintf("Boosty не подтвердил полноту ответов: веток с неполными ответами — %d", threads)
+			if expected > 0 && result.Received == expected {
+				result.Reason += "; общий счётчик поста совпадает"
+			}
+		} else {
+			result.Reason = "Не удалось подтвердить полноту дерева комментариев"
+		}
 	case expected > 0 && result.Received < expected:
 		result.Partial = true
 		result.Reason = "Boosty вернул меньше комментариев, чем указано в посте"

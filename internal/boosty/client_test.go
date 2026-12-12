@@ -48,7 +48,7 @@ func TestMediaSelector(t *testing.T) {
 }
 func TestCommentsDetectTruncation(t *testing.T) {
 	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Query().Get("reply_limit") != "100" {
+		if limit := r.URL.Query().Get("reply_limit"); limit != "100" && limit != "300" {
 			t.Error("reply_limit not set")
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"data": []map[string]any{{"id": "1", "replyCount": 5, "replies": map[string]any{"data": []any{}}}}})

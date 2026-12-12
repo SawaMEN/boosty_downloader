@@ -159,3 +159,56 @@ func TestCommentsRejectAccountChangeDuringPagination(t *testing.T) {
 		})
 	}
 }
+
+func TestSmallReplyThreadsWithMatchingPostCount(t *testing.T) {
+	for _, mode := range []string{"recover", "confirmed", "ignored", "unconfirmed", "changed"} {
+		t.Run(mode, func(t *testing.T) {
+			var requests atomic.Int32
+			api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				requests.Add(1)
+				root := Comment{ID: "root", ReplyCount: 31}
+				root.Replies.Data = make([]Comment, 31)
+				for i := range root.Replies.Data {
+					root.Replies.Data[i].ID = strconv.Itoa(i + 1)
+				}
+				last := false
+				root.Replies.Extra.IsLast = &last
+				root.Replies.Extra.Offset = "next"
+				if r.URL.Query().Get("reply_limit") == "300" {
+					switch mode {
+					case "recover":
+						root.Replies.Data = append(root.Replies.Data, Comment{ID: "32"})
+						last = true
+						root.Replies.Extra.Offset = ""
+					case "confirmed":
+						last = true
+						root.Replies.Extra.Offset = ""
+					case "unconfirmed":
+						root.Replies.Extra.IsLast = nil
+						root.Replies.Extra.Offset = ""
+					case "changed":
+						last = true
+						root.Replies.Extra.Offset = ""
+						root.Replies.Data[0].Author.Name = "changed"
+					}
+				}
+				_ = json.NewEncoder(w).Encode(map[string]any{"data": []Comment{root}, "extra": map[string]any{"isLast": true}})
+			}))
+			defer api.Close()
+			client := New(Tokens{}, nil)
+			client.api, client.apiBase = api.Client(), api.URL
+			got, err := client.Comments(context.Background(), "author", "post", 32)
+			wantCount := 32
+			if mode == "recover" {
+				wantCount = 33
+			}
+			wantPartial := mode != "recover" && mode != "confirmed"
+			if err != nil || got.Received != wantCount || got.Partial != wantPartial || requests.Load() != 2 {
+				t.Fatalf("small thread: received=%d partial=%v requests=%d err=%v", got.Received, got.Partial, requests.Load(), err)
+			}
+			if wantPartial && (!strings.Contains(got.Reason, "веток с неполными ответами — 1") || !strings.Contains(got.Reason, "общий счётчик поста совпадает")) {
+				t.Fatalf("missing discrepancy diagnostics: %q", got.Reason)
+			}
+		})
+	}
+}

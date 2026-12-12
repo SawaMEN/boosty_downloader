@@ -2,22 +2,33 @@ package boosty
 
 import "reflect"
 
-// Only retry when the existing 100-reply request plausibly clipped a
-// thread. Small gaps can reflect hidden/deleted replies rather than a limit.
+// Retry any explicitly incomplete thread, even below the requested reply limit.
+// A server can cap the returned replies independently of that limit.
 func needsCommentReplyExpansion(comments []Comment) bool {
 	needed := false
 	truncated := WalkCommentTree(comments, func(node *Comment, _ int) {
-		if (node.ReplyCount > 100 || len(node.Replies.Data) >= 100) &&
-			(node.ReplyCount > len(node.Replies.Data) || commentPageHasMore(node.Replies.Extra) || len(node.Replies.Data) >= 100) {
+		if commentReplyIncomplete(node) {
 			needed = true
 		}
 	})
 	return needed && !truncated
 }
 
-// Only replace a page when it is a strictly larger, consistent expansion
-// of the original tree. Reject changed roots, reordered/missing old
-// children, duplicates, changed content and changed outer page cursor.
+// Count live direct replies consistently with countComments.
+func commentReplyIncomplete(node *Comment) bool {
+	live := 0
+	for _, reply := range node.Replies.Data {
+		if !reply.IsDeleted {
+			live++
+		}
+	}
+	return node.ReplyCount > live || commentPageHasMore(node.Replies.Extra)
+}
+
+// Only replace a page when it adds consistent replies or explicitly
+// confirms previously unfinished threads without changing existing nodes.
+// Reject changed roots, missing/reordered children, duplicates, changed
+// content and changed outer page cursor.
 func safeCommentReplyExpansion(old, next commentPage) bool {
 	if len(old.Data) != len(next.Data) || !reflect.DeepEqual(old.Extra, next.Extra) {
 		return false
@@ -37,14 +48,25 @@ func safeCommentReplyExpansion(old, next commentPage) bool {
 	}
 	before, beforeOK := inventory(old.Data)
 	after, afterOK := inventory(next.Data)
-	if !beforeOK || !afterOK || after <= before {
+	if !beforeOK || !afterOK || after < before {
 		return false
+	}
+	if after == before {
+		_, oldPartial := countComments(old.Data)
+		_, newPartial := countComments(next.Data)
+		if !oldPartial || newPartial {
+			return false
+		}
 	}
 	// Both trees are already bounded by MaxCommentTreeDepth and
 	// MaxCommentTreeNodes. Existing children must remain a prefix.
 	var preserves func(Comment, Comment) bool
 	preserves = func(a, b Comment) bool {
 		childrenA, childrenB := a.Replies.Data, b.Replies.Data
+		if commentPageHasMore(a.Replies.Extra) && !commentPageHasMore(b.Replies.Extra) &&
+			len(childrenA) == len(childrenB) && (b.Replies.Extra.IsLast == nil || !*b.Replies.Extra.IsLast) {
+			return false
+		}
 		a.Replies = b.Replies
 		if !reflect.DeepEqual(a, b) || len(childrenA) > len(childrenB) {
 			return false
