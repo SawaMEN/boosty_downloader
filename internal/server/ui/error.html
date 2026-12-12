@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="referrer" content="no-referrer">
+  <meta name="theme-color" content="#090e1c">
+  <meta name="robots" content="noindex,nofollow">
+  <title>{{.Code}} — {{.Title}} · Boosty Downloader</title>
+  <link rel="icon" type="image/png" sizes="192x192" href="/ui/icon-192.png">
+  <link rel="stylesheet" href="/ui/style.css?v={{.Version}}">
+</head>
+<body class="error-page">
+  <div class="night-sky" aria-hidden="true"><span class="moon"></span></div>
+  <main class="auth-layout error-layout" aria-labelledby="error-title">
+    <a class="error-brand" href="/" aria-label="Boosty Downloader — главная"><span>Boosty</span> <span>Downloader</span></a>
+    <section class="card error-card">
+      <div class="error-scene" aria-hidden="true">
+        <div class="error-orbit"></div><div class="error-orbit error-orbit-inner"></div>
+        <span class="error-star error-star-one"></span><span class="error-star error-star-two"></span><span class="error-star error-star-three"></span>
+        <div class="error-code">{{.Code}}</div>
+        <span class="moon error-planet"></span>
+        <span class="error-scene-label">BOOSTY DOWNLOADER / СИГНАЛ ПОТЕРЯН</span>
+      </div>
+      <div class="error-content">
+        <p class="eyebrow">Ошибка HTTP {{.Code}}</p>
+        <h1 id="error-title">{{.Title}}</h1>
+        <p class="error-description">{{.Description}}</p>
+        <p class="muted">{{.Hint}}</p>
+        <nav class="error-actions" aria-label="Действия">
+          {{if .Retry}}<a class="btn primary" href="">Повторить попытку <span class="glyph arrow-right" aria-hidden="true"></span></a><a class="btn subtle" href="/">На главную</a>{{else}}<a class="btn primary" href="/">{{.Primary}} <span class="glyph arrow-right" aria-hidden="true"></span></a>{{if ne .Code 401}}<a class="btn subtle" href="/#library"><span class="glyph archive" aria-hidden="true"></span> Мои архивы</a>{{end}}{{end}}
+        </nav>
+      </div>
+    </section>
+    <footer class="error-footer muted small">Boosty Downloader · Ваши публикации в одном месте</footer>
+  </main>
+</body>
+</html>

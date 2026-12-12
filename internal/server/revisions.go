@@ -728,18 +728,20 @@ func (a *App) restoreJobRevision(w http.ResponseWriter, r *http.Request) {
 func (a *App) revisionFile(w http.ResponseWriter, r *http.Request) {
 	job, ok := a.ownedJob(r)
 	if !ok || (job.State != "done" && job.State != "partial") || !validRevisionID(r.PathValue("rev")) {
-		http.NotFound(w, r)
+		documentNotFound(w, r)
 		return
 	}
 	unlock, ready := a.archiveGates.tryRead(job)
 	if !ready {
-		fail(w, http.StatusConflict, "архив обновляется или восстанавливается")
+		if !writeBrowserError(w, r, http.StatusConflict) {
+			fail(w, http.StatusConflict, "архив обновляется или восстанавливается")
+		}
 		return
 	}
 	defer unlock()
 	job, ok = a.ownedJob(r)
 	if !ok || (job.State != "done" && job.State != "partial") {
-		http.NotFound(w, r)
+		documentNotFound(w, r)
 		return
 	}
 	base := filepath.Join(a.store.revisionsDir(job), r.PathValue("rev"))
@@ -749,12 +751,12 @@ func (a *App) revisionFile(w http.ResponseWriter, r *http.Request) {
 	}
 	if file != "index.html" {
 		if !strings.HasPrefix(file, "media/") || strings.Count(file, "/") != 1 {
-			http.NotFound(w, r)
+			documentNotFound(w, r)
 			return
 		}
 		_, manifest, err := readArchiveManifestNoFollow(base)
 		if err != nil {
-			http.NotFound(w, r)
+			documentNotFound(w, r)
 			return
 		}
 		allowed := false
@@ -765,7 +767,7 @@ func (a *App) revisionFile(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		if !allowed {
-			http.NotFound(w, r)
+			documentNotFound(w, r)
 			return
 		}
 	}

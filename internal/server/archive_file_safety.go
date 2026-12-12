@@ -99,13 +99,13 @@ func readArchiveManifestNoFollow(base string) ([]byte, ArchiveManifest, error) {
 func serveArchiveRegular(w http.ResponseWriter, r *http.Request, base, relative string) {
 	file, err := openArchiveRegular(base, relative)
 	if err != nil {
-		http.NotFound(w, r)
+		documentNotFound(w, r)
 		return
 	}
 	defer file.Close()
 	info, err := file.Stat()
 	if err != nil {
-		http.NotFound(w, r)
+		documentNotFound(w, r)
 		return
 	}
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; media-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")

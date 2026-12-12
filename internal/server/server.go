@@ -415,7 +415,9 @@ func (a *App) auth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		u, ok := a.accounts.current(sessionToken(r))
 		if !ok {
-			fail(w, 401, "войдите в учётную запись загрузчика")
+			if !writeBrowserError(w, r, 401) {
+				fail(w, 401, "войдите в учётную запись загрузчика")
+			}
 			return
 		}
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), accountContext{}, u)))
@@ -428,11 +430,15 @@ func (a *App) stateChangeGuard(next http.Handler) http.Handler {
 		w.Header().Set("X-Frame-Options", "DENY")
 		if r.Method != "GET" && r.Method != "HEAD" && r.Method != "OPTIONS" {
 			if r.Header.Get("X-BD-Request") != "1" {
-				fail(w, 403, "неверный CSRF-заголовок")
+				if !writeBrowserError(w, r, 403) {
+					fail(w, 403, "неверный CSRF-заголовок")
+				}
 				return
 			}
 			if site := r.Header.Get("Sec-Fetch-Site"); site != "" && site != "same-origin" && site != "none" {
-				fail(w, 403, "запрос другого сайта запрещён")
+				if !writeBrowserError(w, r, 403) {
+					fail(w, 403, "запрос другого сайта запрещён")
+				}
 				return
 			}
 		}
@@ -635,6 +641,12 @@ func (a *App) Handler() http.Handler {
 			public.ServeHTTP(w, r)
 			return
 		}
+		// Unknown pages are public 404s; real archives retain all access checks.
+		if (!strings.HasPrefix(r.URL.Path, "/api/") && r.URL.Path != "/api" &&
+			!strings.HasPrefix(r.URL.Path, "/library/")) || r.URL.Path == "/library/" {
+			documentNotFound(w, r)
+			return
+		}
 		secured.ServeHTTP(w, r)
 	}))
 }
@@ -824,18 +836,20 @@ func (a *App) ownedJob(r *http.Request) (Job, bool) {
 func (a *App) libraryFile(w http.ResponseWriter, r *http.Request) {
 	j, ok := a.readableJob(r)
 	if !ok || (j.State != "done" && j.State != "partial") {
-		http.NotFound(w, r)
+		documentNotFound(w, r)
 		return
 	}
 	unlock, ready := a.archiveGates.tryRead(j)
 	if !ready {
-		fail(w, http.StatusConflict, "архив обновляется или восстанавливается")
+		if !writeBrowserError(w, r, http.StatusConflict) {
+			fail(w, http.StatusConflict, "архив обновляется или восстанавливается")
+		}
 		return
 	}
 	defer unlock()
 	j, ok = a.readableJob(r)
 	if !ok || (j.State != "done" && j.State != "partial") {
-		http.NotFound(w, r)
+		documentNotFound(w, r)
 		return
 	}
 	base := a.store.archiveDir(j.OwnerID, j.Author, j.PostID)
@@ -845,12 +859,12 @@ func (a *App) libraryFile(w http.ResponseWriter, r *http.Request) {
 	}
 	if file != "index.html" {
 		if !strings.HasPrefix(file, "media/") || strings.Count(file, "/") != 1 {
-			http.NotFound(w, r)
+			documentNotFound(w, r)
 			return
 		}
 		_, manifest, err := readArchiveManifestNoFollow(base)
 		if err != nil {
-			http.NotFound(w, r)
+			documentNotFound(w, r)
 			return
 		}
 		allowed := false
@@ -861,7 +875,7 @@ func (a *App) libraryFile(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		if !allowed {
-			http.NotFound(w, r)
+			documentNotFound(w, r)
 			return
 		}
 	}
