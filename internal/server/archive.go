@@ -614,6 +614,12 @@ func (a *App) archive(ctx context.Context, j *Job) error {
 		return fmt.Errorf("квота перед загрузкой медиа: %w", err)
 	}
 	rawMedia := boosty.ExtractMedia(p)
+	// Preserve only fully verified, newly completed assets from this
+	// unpublished attempt, before the stage cleanup runs.
+	var completed []completedPauseAsset
+	defer func() {
+		saveCompletedPauseAssets(ctx, a.store.root, *j, completed)
+	}()
 	conflicts := archiveMediaConflicts(rawMedia)
 	selectionKeys := mediaSelectionKeys(rawMedia)
 	for i, m := range rawMedia {
@@ -683,9 +689,13 @@ func (a *App) archive(ctx context.Context, j *Job) error {
 		if selectionKeys[i] != "" {
 			mediaCtx = withDirectPauseCheckpoint(ctx, a.store.root, *j, selectionKeys[i])
 		}
-		size, digest, downloadErr := downloadMediaWithRecovery(mediaCtx, trackDownloadBytes(ctx, c.MediaGet), func(ctx context.Context) (*boosty.Post, error) {
-			return c.Post(ctx, j.Author, j.PostID)
-		}, p, m, dest, expectedSize)
+		identity := completedMediaIdentity(p.Raw, m, quality)
+		size, digest, restored, downloadErr := restoreCompletedPauseAsset(mediaCtx, identity, dest)
+		if downloadErr == nil && !restored {
+			size, digest, downloadErr = downloadMediaWithRecovery(mediaCtx, trackDownloadBytes(ctx, c.MediaGet), func(ctx context.Context) (*boosty.Post, error) {
+				return c.Post(ctx, j.Author, j.PostID)
+			}, p, m, dest, expectedSize)
+		}
 		if downloadErr != nil {
 			// Running out of local storage is not a remote missing asset.
 			// Abort the entire staged refresh, leaving the published archive
@@ -707,6 +717,9 @@ func (a *App) archive(ctx context.Context, j *Job) error {
 				// Never fail an archive or silently swap damaged data because the cache failed.
 				fmt.Fprintf(os.Stderr, "dedup: %v\n", err)
 			}
+		}
+		if !restored && selectionKeys[i] != "" && identity != "" && size > 0 {
+			completed = append(completed, completedPauseAsset{key: selectionKeys[i], identity: identity, path: dest, size: size, digest: digest})
 		}
 		// Old blobs remain untouched until the new directory commits.
 		j.DoneFiles++
