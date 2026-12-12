@@ -302,16 +302,26 @@ func downloadFile(ctx context.Context, clientMedia mediaFetcher, raw, dest strin
 		}
 		return 0, "", fmt.Errorf("%w: CDN передал больше байтов, чем объявлено", errMediaIncomplete)
 	}
+	// A partial that failed its durability checks must never be reused.
+	// Keep cancellation and disk errors visible to the archive worker.
+	if syncErr != nil || closeErr != nil {
+		return 0, "", errors.Join(copyErr, syncErr, closeErr, resetPartial())
+	}
+	size := existing + n
+	// Persist the .part and sidecar directory entries before returning an
+	// interrupted transfer to a future checkpoint/resume caller.
+	if copyErr != nil || (responseBytes >= 0 && n != responseBytes) || (total >= 0 && size != total) {
+		dir, dirErr := os.Open(filepath.Dir(tmp))
+		if dirErr == nil {
+			dirErr = errors.Join(dir.Sync(), dir.Close())
+		}
+		if dirErr != nil {
+			return 0, "", errors.Join(copyErr, dirErr, resetPartial())
+		}
+	}
 	if copyErr != nil {
 		return 0, "", copyErr
 	}
-	if syncErr != nil {
-		return 0, "", syncErr
-	}
-	if closeErr != nil {
-		return 0, "", closeErr
-	}
-	size := existing + n
 	if size > maxArchiveMediaSize {
 		_ = discardMediaPartial(ctx, tmp)
 		_ = os.Remove(sidecar)

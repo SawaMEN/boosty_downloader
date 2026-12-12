@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -183,5 +184,48 @@ func TestDownloadRejectsUnexpectedHTMLAndPlaylistURL(t *testing.T) {
 	}
 	if _, _, err := downloadFile(context.Background(), fetch, "https://cdn.example/master.m3u8?signature=private", dest, 0); err == nil {
 		t.Fatal("HLS URL incorrectly archived as MP4")
+	}
+}
+
+type canceledCheckpointReader struct {
+	cancel context.CancelFunc
+}
+
+func (r canceledCheckpointReader) Read(_ []byte) (int, error) {
+	r.cancel()
+	return 0, context.Canceled
+}
+
+func TestCanceledDirectDownloadCanResume(t *testing.T) {
+	dest := filepath.Join(t.TempDir(), "movie.mp4")
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	first := func(context.Context, string, string, string) (*http.Response, error) {
+		res := fakeMedia(200, "", map[string]string{"ETag": "\"revision-1\""}, 10)
+		res.Body = io.NopCloser(io.MultiReader(strings.NewReader("hello"), canceledCheckpointReader{cancel: cancel}))
+		return res, nil
+	}
+	if _, _, err := downloadFile(ctx, first, "https://cdn.example/video", dest, 10); !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancellation lost: %v", err)
+	}
+	if b, err := os.ReadFile(dest + ".part"); err != nil || string(b) != "hello" {
+		t.Fatalf("partial not retained: %q %v", b, err)
+	}
+	if _, err := os.Stat(dest); !os.IsNotExist(err) {
+		t.Fatal("canceled transfer published a final file")
+	}
+	second := func(_ context.Context, _, byteRange, ifRange string) (*http.Response, error) {
+		if byteRange != "bytes=5-" || ifRange != "\"revision-1\"" {
+			t.Fatalf("unexpected resume headers: %q %q", byteRange, ifRange)
+		}
+		return fakeMedia(206, "world", map[string]string{"ETag": "\"revision-1\"", "Content-Range": "bytes 5-9/10"}, 5), nil
+	}
+	if n, digest, err := downloadFile(context.Background(), second, "https://cdn.example/video", dest, 10); err != nil || n != 10 || digest != shaText("helloworld") {
+		t.Fatalf("resumed transfer: %d %q %v", n, digest, err)
+	}
+	for _, suffix := range []string{".part", ".part.meta"} {
+		if _, err := os.Stat(dest + suffix); !os.IsNotExist(err) {
+			t.Fatalf("leftover checkpoint %s: %v", suffix, err)
+		}
 	}
 }
