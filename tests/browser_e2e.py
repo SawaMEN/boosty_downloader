@@ -518,7 +518,7 @@ class BrowserE2E(unittest.TestCase):
                     {"type": "header", "text": "Заголовок " + payload},
                     {"type": "text", "text": "Text before <script>bad()</script>"},
                     {"type": "unsupported", "text": "SECRET_UNSUPPORTED_RAW_BLOCK"},
-                    {"type": "text", "text": "Text after"},
+                    {"type": "text", "text": "Text after", "runs": [{"text": "Text after", "bold": True}]},
                 ],
             })
 
@@ -551,11 +551,21 @@ class BrowserE2E(unittest.TestCase):
         self.assertEqual(page.locator("#postBlocks img, #postBlocks script").count(), 0,
                          "malicious post text must never create elements")
 
+        # Comments are loaded automatically, and the same control can retry.
+        expect(page.locator("#commentsArea")).to_contain_text("Boosty returned fewer replies")
         page.locator("#loadComments").click()
         expect(page.locator("#commentsArea")).to_contain_text("Boosty returned fewer replies")
         expect(page.locator("#commentsArea")).to_contain_text("Child reply")
         self.assertEqual(page.locator("#commentsArea .comment-item").count(), 2)
         self.assertEqual(page.locator("#commentsArea img, #commentsArea script").count(), 0)
+        page.locator(".post-options summary").click()
+        formatted = page.locator("#postBlocks strong").filter(has_text="Text after")
+        expect(formatted).to_have_css("font-weight", "700")
+        page.locator("#postFormat").uncheck()
+        expect(formatted).to_have_css("font-weight", "400")
+        page.locator("#postFormat").check()
+        expect(formatted).to_have_css("font-weight", "700")
+        page.locator(".post-options summary").click()
 
         def mock_catalog(route):
             route.fulfill(json={

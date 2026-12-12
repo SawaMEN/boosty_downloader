@@ -146,6 +146,7 @@ function enterApp({focus = false, page = 'home'} = {}) {
   applyTextFormatting();
   updatePermissionUI();
   if (location.hash === '#settingsProfile') page = 'profile';
+  else if (location.hash === '#library') page = 'library';
   if (!nav(page, {focus:false})) nav('home', {focus:false});
   $('sessionScreen').hidden = true;
   $('loginScreen').hidden = true;
@@ -186,6 +187,7 @@ function nav(page, {focus = true} = {}) {
     resetProfileForm();
   }
   state.page = page;
+  if (location.hash === '#library' && page !== 'library') history.replaceState(null, '', location.pathname + location.search);
   try {
     sessionStorage.setItem('boosty-page:' + state.user.id, page);
   } catch {
@@ -470,8 +472,9 @@ function renderMedia(p,m){const wrap=el('div','post-media');const title=text('st
 async function openPost(url){if(!url)throw new Error('Укажите ссылку на публикацию');if(!permissionValue('browsePosts'))return;
  const request=++postRequest;
  state.post=null;
+ $('postAvatar').textContent='B';
  $('exportPostText').hidden=true;$('exportPostMarkdown').hidden=true;
- nav('browse');const viewer=$('postViewer');viewer.hidden=false;$('postTitle').textContent='Загрузка публикации…';$('postAuthor').textContent='';$('postMeta').textContent='';$('postBlocks').replaceChildren();$('commentsArea').replaceChildren();$('loadComments').hidden=true;$('openOriginal').hidden=true;$('startArchive').hidden=true;
+ nav('browse');const viewer=$('postViewer');viewer.hidden=false;$('postTitle').textContent='Загрузка публикации…';$('postAuthor').textContent='';$('postMeta').textContent='';$('postBlocks').replaceChildren();$('commentsArea').replaceChildren();$('loadComments').hidden=true;$('loadComments').disabled=false;$('commentsArea').removeAttribute('aria-busy');$('openOriginal').hidden=true;$('startArchive').hidden=true;
  viewer.scrollIntoView({block:'start'});
  let p;
  try{p=await api('/api/post?url='+urlParams(url))}
@@ -482,15 +485,48 @@ async function openPost(url){if(!url)throw new Error('Укажите ссылк�
    return;
  }
  if(request!==postRequest)return;
- state.post=p;$('openOriginal').hidden=false;$('loadComments').hidden=!p.hasAccess;$('startArchive').hidden=!p.hasAccess||!permissionValue('createArchives');$('postTitle').textContent=p.title||'Без названия';$('postAuthor').textContent=p.author;$('postMeta').textContent=`${p.hasAccess?'Доступно для просмотра':'Доступ ограничен подпиской'} · ${p.media.length} медиа · ${p.comments} комментариев`;$('openOriginal').onclick=()=>window.open(p.source,'_blank','noopener,noreferrer');
+ state.post=p;$('openOriginal').hidden=false;$('loadComments').hidden=!p.hasAccess;$('startArchive').hidden=!p.hasAccess||!permissionValue('createArchives');$('postTitle').textContent=p.title||'Без названия';$('postAuthor').textContent=p.author;$('postAvatar').textContent=Array.from(p.author||'B')[0].toUpperCase();$('postMeta').textContent=`${p.hasAccess?'Доступно для просмотра':'Доступ ограничен подпиской'} · ${p.media.length} медиа · ${p.comments} комментариев`;$('openOriginal').onclick=()=>window.open(p.source,'_blank','noopener,noreferrer');
  if(!p.hasAccess){$('postBlocks').append(empty('Требуется доступ Boosty','Подключите аккаунт с подпиской на автора, чтобы прочитать закрытый пост.'));return}
  $('exportPostText').hidden=false;$('exportPostMarkdown').hidden=false;
  for(const block of p.blocks||[]){if(['text','header','list','link'].includes(block.type)){if(block.text){const tag=block.type==='header'?'h2':block.type==='list'?'li':'p';const node=text(tag,block.text,'post-paragraph');renderInlineRuns(node,block);if(tag==='li'){const list=el('ul');list.append(node);$('postBlocks').append(list)}else $('postBlocks').append(node)}}else if(block.type==='unsupported'){$('postBlocks').append(text('p','Неподдерживаемый блок Boosty: исходные данные доступны только в архиве, содержимое не отображено.','post-paragraph muted'))}else{const m=p.media.find(x=>x.index===block.index);if(m)$('postBlocks').append(renderMedia(p,m))}}
  if(!(p.blocks||[]).length)$('postBlocks').append(empty('Нет содержимого','Публикация может быть ограничена Boosty'));
+ loadComments();
 }
-function showComment(c){const d=el('details','comment-item');d.open=true;const s=el('summary');s.textContent=c.author||'Пользователь';d.append(s);if(c.createdAt){const dt=Number(c.createdAt)>1e12?Number(c.createdAt):Number(c.createdAt)*1000;d.append(text('small',new Date(dt).toLocaleString('ru-RU')))}if(c.text){const body=text('p',c.text,'comment-text');renderInlineRuns(body,c);d.append(body)}if(c.replies?.length){const wrap=el('div','comment-nested');c.replies.forEach(ch=>wrap.append(showComment(ch)));d.append(wrap)}return d}
-async function loadComments(){const p=state.post;if(!p)return;const area=$('commentsArea');area.replaceChildren(text('p','Загружаем комментарии…','muted'));
- try{const r=await api('/api/comments?url='+urlParams(p.source));if(state.post!==p)return;area.replaceChildren();area.append(text('h3',`Комментарии — ${r.received} ${r.partial?'(частично)':''}`));if(r.partial)area.append(text('p',r.reason||'Boosty ограничил количество доступных ответов','muted'));if(!r.comments?.length)area.append(empty('Комментариев пока нет'));else r.comments.forEach(c=>area.append(showComment(c)))}catch(e){if(state.post===p)area.replaceChildren(text('p',e.message,'error'))}}
+function showComment(c,depth=0){
+  const author=c.author||'Пользователь';
+  const d=el('article','comment-item');
+  const avatar=text('span',Array.from(author)[0].toUpperCase(),'post-avatar comment-avatar');
+  avatar.setAttribute('aria-hidden','true');
+  const content=el('div','comment-content');
+  content.append(text('strong',author,'comment-author'));
+  if(c.text){const body=text('p',c.text,'comment-text');renderInlineRuns(body,c);content.append(body)}
+  if(c.createdAt){const dt=Number(c.createdAt)>1e12?Number(c.createdAt):Number(c.createdAt)*1000;content.append(text('small',new Date(dt).toLocaleString('ru-RU')))}
+  d.append(avatar,content);
+  if(c.replies?.length){
+    const wrap=el('div','comment-nested');
+    if(depth>=3)wrap.classList.add('comment-flat');
+    c.replies.forEach(ch=>wrap.append(showComment(ch,depth+1)));
+    d.append(wrap);
+  }
+  return d;
+}
+let commentsRequest=0;
+async function loadComments(){
+  const p=state.post;if(!p||!p.hasAccess)return;
+  const request=++commentsRequest,area=$('commentsArea'),button=$('loadComments');
+  button.disabled=true;
+  area.setAttribute('aria-busy','true');
+  area.replaceChildren(text('p','Загружаем комментарии…','muted'));
+  try{
+    const r=await api('/api/comments?url='+urlParams(p.source));
+    if(state.post!==p||request!==commentsRequest)return;
+    area.replaceChildren(text('h3','Комментарии · '+r.received));
+    if(r.partial)area.append(text('p',r.reason||'Boosty не подтвердил полноту ответов','comment-notice muted'));
+    if(!r.comments?.length)area.append(empty('Комментариев пока нет'));
+    else r.comments.forEach(c=>area.append(showComment(c)));
+  }catch(e){if(state.post===p&&request===commentsRequest)area.replaceChildren(text('p',e.message,'error'))}
+  finally{if(state.post===p&&request===commentsRequest){button.disabled=false;area.removeAttribute('aria-busy')}}
+}
 async function loadFeed(reset = false, batchScan = false) {
   if (batchScanBusy && !batchScan) return false;
   const author = reset ? $('feedAuthor').value.trim() : state.feedAuthor;
@@ -822,6 +858,11 @@ function events(){
    const link=safeLink('ZIP','/api/authors/'+encodeURIComponent(author)+'/media.zip?types='+encodeURIComponent(types.join(',')),true);link.click();$('authorMediaDialog').close();
  };
  $('loadComments').onclick=loadComments;
+ $('backToFeed').onclick=()=>{postRequest++;commentsRequest++;state.post=null;$('postViewer').hidden=true;$('postBlocks').replaceChildren();$('commentsArea').replaceChildren();$('feedAuthor').focus();};
+ $('postFormat').onchange=()=>{
+   $('preserveTextFormatting').checked=$('postFormat').checked;
+   $('preserveTextFormatting').dispatchEvent(new Event('change'));
+ };
  $('startArchive').onclick=showArchiveDialog;
  $('closeArchive').onclick=()=>$('archiveDialog').close();
  $('confirmArchive').onclick=submitArchive;
@@ -1497,6 +1538,7 @@ async function scanFeedDateRange() {
 
 function applyTextFormatting() {
   $('postViewer').classList.toggle('plain-post-text',!$('preserveTextFormatting').checked);
+  $('postFormat').checked=$('preserveTextFormatting').checked;
 }
 function renderInlineRuns(node,block) {
   if(!Array.isArray(block.runs)||!block.runs.length||block.runs.map(run=>run.text).join('')!==block.text)return;

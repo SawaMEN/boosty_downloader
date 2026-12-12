@@ -81,75 +81,76 @@ body {
     radial-gradient(ellipse at 7% 95%, #253a6459, transparent 55rem);
   background-attachment: fixed;
 }
-main { width: min(100%, 880px); margin-inline: auto; padding: clamp(14px, 4vw, 36px); }
-h1 { margin: 0; font-size: clamp(1.6rem, 4vw, 2.45rem); line-height: 1.16; }
+main { width: min(100%, 820px); margin-inline: auto; padding: 18px clamp(12px, 3vw, 28px) 40px; }
+h1 { margin: 0 0 14px; font-size: clamp(1.35rem, 3vw, 1.8rem); line-height: 1.25; }
 h1, h2, p, li { overflow-wrap: anywhere; }
-h2 { margin: 0 0 10px; font-size: 1.22rem; }
-header, .panel {
-  margin-block: 14px;
-  padding: clamp(14px, 3vw, 24px);
-  border: 1px solid #bdcff438;
-  border-radius: var(--radius);
-  background: var(--panel);
-  box-shadow: inset 0 1px #dce8ff0f, 0 12px 34px #0307124c;
-}
-@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  header, .panel {
-    background: #111b31b8;
-    -webkit-backdrop-filter: blur(10px) saturate(120%);
-    backdrop-filter: blur(10px) saturate(120%);
-  }
-  @media (prefers-reduced-transparency: reduce) {
-    header, .panel {
-      background: var(--panel);
-      -webkit-backdrop-filter: none;
-      backdrop-filter: none;
-    }
-  }
-}
-.archive-nav { margin: 0; font-size: .9rem; }
-header p { margin-block: 8px 0; }
+h2 { margin: 0 0 10px; font-size: 1.15rem; }
 a { color: var(--accent); overflow-wrap: anywhere; }
-a:focus-visible, video:focus-visible, audio:focus-visible { outline: 2px solid #a8c9ff; outline-offset: 3px; }
-.archive-source { display: inline-flex; padding: 5px 10px; border: 1px solid var(--stroke); border-radius: 8px; }
-video, audio, img { max-width: 100%; border-radius: 10px; }
-video, img { display: block; height: auto; }
-article {
-  margin-block: 9px;
-  margin-inline-start: calc(min(var(--level), 6) * clamp(4px, 1.5vw, 14px));
-  padding: 9px 12px;
-  border: 1px solid var(--stroke);
-  border-radius: 10px;
-  overflow-wrap: anywhere;
-  background: var(--panel);
+:focus-visible { outline: 2px solid #a8c9ff; outline-offset: 3px; }
+.archive-nav { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 0 0 14px; font-size: .88rem; }
+.archive-nav a, .archive-source { text-decoration: none; }
+.archive-brand { font-weight: 750; color: var(--accent); }
+.archive-back, .archive-source { display: inline-flex; align-items: center; min-height: 36px; padding: 6px 12px; border: 1px solid var(--stroke); border-radius: 9px; color: var(--text); background: #101a2b; }
+.archive-back:hover, .archive-source:hover { background: #253650; }
+.post-card, .panel {
+  margin-block: 0 14px; padding: clamp(14px, 3vw, 24px);
+  border: 1px solid #bdcff438; border-radius: var(--radius);
+  background: var(--panel); box-shadow: 0 12px 34px #0307124c;
 }
-small, .dim { color: var(--muted); }
-ul { padding-inline-start: 20px; }
+.post-header { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 20px; }
+.avatar { flex: 0 0 auto; display: grid; place-items: center; width: 42px; height: 42px; border-radius: 50%; background: #263a59; color: var(--accent); font-weight: 700; }
+.post-author { min-width: 0; flex: 1; }
+.post-author strong { display: block; overflow-wrap: anywhere; }
+.post-author small { display: block; }
+small, .dim { color: var(--muted); font-size: .86rem; }
+.archive-format-toggle { width: 17px; height: 17px; margin: 0 6px 14px 0; accent-color: var(--accent); vertical-align: middle; }
+.archive-format-label { color: var(--muted); font-size: .88rem; cursor: pointer; }
+.post-content { min-width: 0; }
 .body-block, .comment-body { white-space: pre-wrap; overflow-wrap: anywhere; }
-.body-block { margin-block: 14px; }
-.comment-body { margin-block: 5px 0; }
-.archive-format-label { color: var(--muted); font-size: .9rem; margin-inline-start: 5px; }
-#plainText:checked ~ .panel .body-block, #plainText:checked ~ .panel .comment-body { font-size: 1rem; font-weight: normal; }
-#plainText:checked ~ .panel :is(.body-block,.comment-body) :is(strong,em,u,s,code) { font: inherit; text-decoration: none; background: none; }
-#plainText:checked ~ .panel ul.body-block { list-style: none; padding-inline-start: 0; }
+.body-block { margin-block: 0 14px; }
+.body-block:last-child { margin-bottom: 0; }
+ul { padding-inline-start: 22px; }
+.media-block { margin-block: 12px; }
+.media-block p { margin: 0 0 8px; color: var(--muted); font-size: .9rem; }
+video, audio, img { display: block; max-width: 100%; border-radius: 12px; }
+video, img { height: auto; }
+img { max-height: 76vh; object-fit: contain; }
+video, audio { width: 100%; }
+.post-footer { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 20px; padding-top: 14px; border-top: 1px solid var(--stroke); }
+.post-footer a { text-decoration: none; font-weight: 600; }
+.comments-heading { display: flex; align-items: baseline; flex-wrap: wrap; justify-content: space-between; gap: 6px; }
+.comments-heading h2 { margin: 0; }
+.comments-note { color: var(--muted); font-size: .88rem; margin: 8px 0; }
+article { display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 10px; margin-inline-start: calc(min(var(--level), 5) * clamp(6px, 2vw, 16px)); padding: 13px 0; border-top: 1px solid #33415c99; overflow-wrap: anywhere; }
+article .avatar { width: 34px; height: 34px; font-size: .8rem; }
+.comment-author { color: var(--blue, #b8cdf4); font-size: .94rem; }
+.comment-body { margin: 3px 0 4px; }
+.comment-date { display: block; }
+#plainText:checked ~ .post-card .body-block, #plainText:checked ~ .panel .comment-body { font-size: 1rem; font-weight: 400; }
+#plainText:checked ~ .post-card .body-block :is(strong,em,u,s,code), #plainText:checked ~ .panel .comment-body :is(strong,em,u,s,code) { font-family: inherit; font-size: inherit; font-weight: 400; font-style: normal; text-decoration: none; background: none; }
+#plainText:checked ~ .post-card ul.body-block { list-style: none; padding-inline-start: 0; }
 .unavailable { border: 1px dashed var(--stroke); padding: 10px 12px; border-radius: 8px; }
+@media (max-width: 520px) { .post-header { gap: 8px; } .post-header .archive-source { font-size: .82rem; } article { margin-inline-start: calc(min(var(--level), 3) * 8px); } }
 </style></head>
-<body><main><input id="plainText" class="archive-format-toggle" type="checkbox"><label for="plainText" class="archive-format-label">Без форматирования текста</label><nav class="archive-nav" aria-label="Навигация архива"><a href="/">Медиатека</a></nav>
-<header><h1>{{.Title}}</h1><p class="dim">{{.Author}} · Обновление архива: {{.CapturedAt.Format "02.01.2006 15:04"}} UTC</p>{{if or .Failures (eq .CommentsStatus "частично") (eq .CommentsStatus "ошибка получения")}}<p class="dim unavailable">Архив частичный. Причины указаны в разделах ниже.</p>{{end}}<p><a class="archive-source" href="{{.Source}}" target="_blank" rel="noreferrer noopener">Оригинал Boosty</a></p></header>
-<section class="panel" aria-label="Содержание публикации">{{range .Blocks}}
+<body><main><nav class="archive-nav" aria-label="Навигация архива"><span class="archive-brand">Boosty Downloader</span><a class="archive-back" href="/#library">← Мои архивы</a></nav>
+<input id="plainText" class="archive-format-toggle" type="checkbox"><label for="plainText" class="archive-format-label">Обычный текст (без оформления)</label>
+<section class="post-card" aria-label="Публикация"><header class="post-header"><span class="avatar" aria-hidden="true">B</span><div class="post-author"><strong>{{.Author}}</strong><small>Сохранено {{.CapturedAt.Format "02.01.2006 15:04"}} UTC</small></div><a class="archive-source" href="{{.Source}}" target="_blank" rel="noreferrer noopener">Оригинал Boosty</a></header>
+<h1>{{.Title}}</h1>{{if or .Failures (eq .CommentsStatus "частично") (eq .CommentsStatus "ошибка получения")}}<p class="dim unavailable">Архив частичный. Подробности ниже.</p>{{end}}
+<div class="post-content">{{range .Blocks}}
 {{if eq .Type "header"}}<h2 class="body-block">{{template "inline" .}}</h2>
 {{else if eq .Type "list"}}<ul class="body-block"><li>{{template "inline" .}}</li></ul>
 {{else if eq .Type "text"}}<p class="body-block">{{template "inline" .}}</p>
 {{else if eq .Type "link"}}<p class="body-block">{{template "inline" .}}</p>
 {{else if eq .Type "unsupported"}}<p class="dim unavailable body-block">Неподдерживаемый блок публикации: исходные данные сохранены, но не отображены в этой копии.</p>
-{{else if .Asset}}<div class="body-block"><p>{{.Asset.Title}}</p>
+{{else if .Asset}}<div class="media-block">{{if .Asset.Title}}<p>{{.Asset.Title}}</p>{{end}}
 {{if eq .Type "ok_video"}}<video controls playsinline preload="metadata" src="media/{{.Asset.Filename}}"></video>
 {{else if eq .Type "audio_file"}}<audio controls preload="none" src="media/{{.Asset.Filename}}"></audio>
 {{else if eq .Type "image"}}<img loading="lazy" src="media/{{.Asset.Filename}}" alt="{{.Asset.Title}}">
 {{else if eq .Type "file"}}<a href="media/{{.Asset.Filename}}" download>Скачать: {{.Asset.Title}}</a>{{end}}
 </div>{{else if .Missing}}<p class="dim unavailable body-block">Медиа не сохранено в этой копии{{if .Text}}: {{.Text}}{{end}}</p>{{end}}
-{{else}}<p class="dim">В исходном посте нет распознанных блоков.</p>{{end}}</section>
-<section class="panel"><h2>Комментарии</h2><p class="dim">Статус: {{.CommentsStatus}} · Получено: {{.CommentCount}}{{if .CommentExpected}} · Указано в посте: {{.CommentExpected}}{{end}}</p>{{if .CommentsNote}}<p class="dim">{{.CommentsNote}}</p>{{end}}{{range .Comments}}<article style="--level:{{.Level}}"><strong>{{.Author}}</strong>{{if .Date}}<small class="dim"> · {{.Date}} UTC</small>{{end}}<p class="comment-body">{{template "inline" .}}</p></article>{{else}}<p class="dim">Комментарии не включены или отсутствуют.</p>{{end}}</section>
+{{else}}<p class="dim">В исходном посте нет распознанных блоков.</p>{{end}}</div>
+<footer class="post-footer"><a href="#comments">Комментарии · {{.CommentCount}}</a><span class="dim">Вложений: {{len .Assets}}</span></footer></section>
+<section class="panel" id="comments" aria-label="Комментарии"><div class="comments-heading"><h2>Комментарии · {{.CommentCount}}</h2><small>{{.CommentsStatus}}{{if .CommentExpected}} · В посте: {{.CommentExpected}}{{end}}</small></div>{{if .CommentsNote}}<p class="comments-note">{{.CommentsNote}}</p>{{end}}{{range .Comments}}<article style="--level:{{.Level}}"><span class="avatar" aria-hidden="true">•</span><div><strong class="comment-author">{{.Author}}</strong><p class="comment-body">{{template "inline" .}}</p>{{if .Date}}<small class="comment-date">{{.Date}} UTC</small>{{end}}</div></article>{{else}}<p class="dim">Комментарии не включены или отсутствуют.</p>{{end}}</section>
 {{if .Failures}}<section class="panel"><h2>Не удалось сохранить</h2><ul>{{range .Failures}}<li>{{.}}</li>{{end}}</ul></section>{{end}}
 </main></body></html>
 {{define "inline"}}{{if .Runs}}{{range .Runs}}{{if .Bold}}<strong>{{end}}{{if .Italic}}<em>{{end}}{{if .Underline}}<u>{{end}}{{if .Strike}}<s>{{end}}{{if .Code}}<code>{{end}}{{.Text}}{{if .Code}}</code>{{end}}{{if .Strike}}</s>{{end}}{{if .Underline}}</u>{{end}}{{if .Italic}}</em>{{end}}{{if .Bold}}</strong>{{end}}{{end}}{{else}}{{.Text}}{{end}}{{end}}`
