@@ -310,15 +310,28 @@ func (a *App) reloadArchiveMedia(ctx context.Context, job *Job, remote *boosty.P
 			}
 			expected = 0
 		}
+		// The staged original is a hardlink to the live archive and
+		// history. Unlink only this private pathname so the direct
+		// checkpoint can be restored without touching the old bytes.
+		if err := os.Remove(dest); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+		if err := reconcileArchiveStorageBudget(ctx); err != nil {
+			return err
+		}
 		mediaCtx := withDirectPauseCheckpoint(ctx, a.store.root, *job, item.key)
 		identity := completedMediaIdentity(remote.Raw, item.media, quality)
 		size, digest, restored, err := restoreCompletedPauseAsset(mediaCtx, identity, dest)
 		refreshed := false
 		if err == nil && !restored {
-			size, digest, err = downloadMediaWithRecovery(mediaCtx, fetch, func(ctx context.Context) (*boosty.Post, error) {
-				refreshed = true
-				return refresh(ctx)
-			}, remote, item.media, dest, expected)
+			var renew mediaPostRefresh
+			if refresh != nil {
+				renew = func(ctx context.Context) (*boosty.Post, error) {
+					refreshed = true
+					return refresh(ctx)
+				}
+			}
+			size, digest, err = downloadMediaWithRecovery(mediaCtx, fetch, renew, remote, item.media, dest, expected)
 		}
 		if err != nil {
 			return fmt.Errorf("повторная загрузка %s: %w", item.name, err)
@@ -345,6 +358,17 @@ func (a *App) reloadArchiveMedia(ctx context.Context, job *Job, remote *boosty.P
 	resetCurrentDownload(ctx)
 	setDownloadPhase(ctx, "Сохранение архива")
 	man.CapturedAt = time.Now().UTC()
+	options := *job
+	options.ExcludedMedia = slices.DeleteFunc(slices.Clone(job.ExcludedMedia), func(key string) bool { return slices.Contains(job.ReloadMedia, key) })
+	total, allPresent := reloadArchiveCoverage(options, saved, man)
+	if allPresent {
+		// The local-removal message is no longer true when every
+		// configured original is present. Keep all other failures:
+		// they may describe comments or unsupported post blocks.
+		man.Failures = slices.DeleteFunc(man.Failures, func(reason string) bool {
+			return strings.HasPrefix(reason, "Удалено пользователем из текущей копии файлов: ")
+		})
+	}
 	blocks := archiveContentBlocks(saved, man.Assets)
 	man.ContentSHA256, err = archiveContentFingerprint(man, blocks, comments)
 	if err != nil {
@@ -381,17 +405,8 @@ func (a *App) reloadArchiveMedia(ctx context.Context, job *Job, remote *boosty.P
 	}
 	// The committed archive total includes all configured original sources,
 	// not only the selected transfer. Exclusions change only on commit.
-	options := *job
-	options.ExcludedMedia = slices.DeleteFunc(slices.Clone(job.ExcludedMedia), func(key string) bool { return slices.Contains(job.ReloadMedia, key) })
-	items := boosty.ExtractMedia(saved)
-	keys := mediaSelectionKeys(items)
 	final := *job
-	final.TotalFiles = 0
-	for i, item := range items {
-		if archiveIncludesMedia(options, item, keys[i]) {
-			final.TotalFiles++
-		}
-	}
+	final.TotalFiles = total
 	if err := a.store.guardArchiveFileMutation(*job); err != nil {
 		return err
 	}
@@ -401,4 +416,26 @@ func (a *App) reloadArchiveMedia(ctx context.Context, job *Job, remote *boosty.P
 	}
 	job.ArchiveUpdatedAt = man.CapturedAt
 	return nil
+}
+
+func reloadArchiveCoverage(job Job, saved *boosty.Post, man ArchiveManifest) (int, bool) {
+	items := boosty.ExtractMedia(saved)
+	keys := mediaSelectionKeys(items)
+	conflicts := archiveMediaConflicts(items)
+	assets := make(map[string]string, len(man.Assets))
+	for _, asset := range man.Assets {
+		assets[asset.Filename] = asset.Type
+	}
+	total, all := 0, true
+	for i, item := range items {
+		if !archiveIncludesMedia(job, item, keys[i]) {
+			continue
+		}
+		total++
+		name := boosty.MediaName(item, i)
+		if conflicts[name] || assets[name] != item.Type {
+			all = false
+		}
+	}
+	return total, all
 }

@@ -1,7 +1,12 @@
 package server
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
+	"net/http"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -78,5 +83,120 @@ func TestReloadQueuePersistenceAndCheckpointIdentity(t *testing.T) {
 	current, ok = reopened.claimQueued(job.ID)
 	if !ok || !slices.Equal(current.ReloadMedia, []string{key}) {
 		t.Fatal("selection lost on restart")
+	}
+}
+
+func TestArchiveReloadTransactionPreservesOtherMedia(t *testing.T) {
+	for _, mode := range []string{"success", "network-failure", "publication-failure"} {
+		t.Run(mode, func(t *testing.T) {
+			app, _, clip, _, man := hashedZIPFixture(t, []byte("old!!"))
+			base := filepath.Dir(filepath.Dir(clip))
+			raw := []byte(`{"id":"hashed-media","hasAccess":true,"title":"Hashed media","data":[{"type":"file","id":"video","title":"video.bin","size":5,"url":"https://cdn.example/old"},{"type":"image","id":"cover","size":5,"url":"https://cdn.example/cover"},{"type":"image","id":"removed","size":5,"url":"https://cdn.example/removed"}]}`)
+			if err := os.WriteFile(filepath.Join(base, "post.json"), raw, 0600); err != nil {
+				t.Fatal(err)
+			}
+			var saved boosty.Post
+			if err := json.Unmarshal(raw, &saved); err != nil {
+				t.Fatal(err)
+			}
+			saved.Raw = raw
+			keys := mediaSelectionKeys(boosty.ExtractMedia(&saved))
+			cover := filepath.Join(base, "media", "cover.jpg")
+			if err := os.WriteFile(cover, []byte("cover"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			coverInfo, err := os.Stat(cover)
+			if err != nil {
+				t.Fatal(err)
+			}
+			man.Assets = append(man.Assets, ArchiveAsset{Filename: "cover.jpg", Type: "image", Size: 5, SHA256: shaText("cover")})
+			man.Failures = []string{"Удалено пользователем из текущей копии файлов: 1"}
+			if err := writeJSON(filepath.Join(base, "manifest.json"), man); err != nil {
+				t.Fatal(err)
+			}
+			job, _ := app.store.get(strings.Repeat("e", 24))
+			job.State, job.IncludeFiles = "running", true
+			job.ArchiveUpdatedAt = man.CapturedAt
+			job.ReloadMedia = []string{keys[0], keys[2]}
+			job.ExcludedMedia = []string{keys[2]}
+			if err := app.store.upsert(job); err != nil {
+				t.Fatal(err)
+			}
+			originalManifest, err := os.ReadFile(filepath.Join(base, "manifest.json"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			remote := saved
+			remote.Data = slices.Clone(saved.Data)
+			remote.Data[0] = json.RawMessage(`{"type":"file","id":"video","title":"video.bin","size":5,"url":"https://cdn.example/new"}`)
+			remote.Raw, err = json.Marshal(remote)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var calls []string
+			fetch := func(_ context.Context, url, _, _ string) (*http.Response, error) {
+				calls = append(calls, url)
+				switch url {
+				case "https://cdn.example/new":
+					return fakeMedia(200, "new!!", nil, 5), nil
+				case "https://cdn.example/removed":
+					if mode == "network-failure" {
+						return fakeMedia(404, "", nil, 0), nil
+					}
+					return fakeMedia(200, "back!", nil, 5), nil
+				default:
+					t.Fatalf("unexpected media fetch %s", url)
+					return nil, nil
+				}
+			}
+			if mode == "publication-failure" {
+				app.store.archiveUpdateCheckpoint = func(phase string) error {
+					if phase == "new-moved" {
+						return os.ErrPermission
+					}
+					return nil
+				}
+			}
+			err = app.reloadArchiveMedia(context.Background(), &job, &remote, fetch, nil)
+			if len(calls) != 2 {
+				t.Fatalf("wrong requests: %v", calls)
+			}
+			current, _ := app.store.get(job.ID)
+			afterCover, statErr := os.Stat(cover)
+			if statErr != nil || !os.SameFile(coverInfo, afterCover) {
+				t.Fatal("unselected media inode was replaced")
+			}
+			data, readErr := os.ReadFile(clip)
+			if readErr != nil {
+				t.Fatal(readErr)
+			}
+			if mode != "success" {
+				after, readErr := os.ReadFile(filepath.Join(base, "manifest.json"))
+				if err == nil || string(data) != "old!!" || readErr != nil || !bytes.Equal(after, originalManifest) ||
+					len(current.ReloadMedia) != 2 || len(current.ExcludedMedia) != 1 {
+					t.Fatalf("failed operation changed published archive: %v %+v", err, current)
+				}
+				return
+			}
+			if err != nil || string(data) != "new!!" || current.State != "done" || len(current.ReloadMedia) != 0 ||
+				len(current.ExcludedMedia) != 0 || current.DoneFiles != 3 || current.TotalFiles != 3 {
+				t.Fatalf("reload did not commit: %v %+v", err, current)
+			}
+			if restored, err := os.ReadFile(filepath.Join(base, "media", "removed.jpg")); err != nil || string(restored) != "back!" {
+				t.Fatal("excluded media not restored")
+			}
+			_, manifest, err := readArchiveManifestNoFollow(base)
+			if err != nil || len(manifest.Assets) != 3 || len(manifest.Failures) != 0 {
+				t.Fatal("manifest not reconciled")
+			}
+			revisions, err := app.store.listArchiveRevisions(job)
+			if err != nil || len(revisions) != 1 {
+				t.Fatalf("missing previous revision: %v", err)
+			}
+			old := filepath.Join(app.store.revisionsDir(job), revisions[0].ID, "media", "video.bin")
+			if before, err := os.ReadFile(old); err != nil || string(before) != "old!!" {
+				t.Fatal("replacement mutated previous revision")
+			}
+		})
 	}
 }

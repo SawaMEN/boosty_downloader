@@ -702,8 +702,10 @@ func (a *App) archive(ctx context.Context, j *Job) error {
 		}
 		identity := completedMediaIdentity(p.Raw, m, quality)
 		size, digest, restored, downloadErr := restoreCompletedPauseAsset(mediaCtx, identity, dest)
+		refreshed := false
 		if downloadErr == nil && !restored {
 			size, digest, downloadErr = downloadMediaWithRecovery(mediaCtx, trackDownloadBytes(ctx, c.MediaGet), func(ctx context.Context) (*boosty.Post, error) {
+				refreshed = true
 				return c.Post(ctx, j.Author, j.PostID)
 			}, p, m, dest, expectedSize)
 		}
@@ -729,7 +731,7 @@ func (a *App) archive(ctx context.Context, j *Job) error {
 				fmt.Fprintf(os.Stderr, "dedup: %v\n", err)
 			}
 		}
-		if !restored && selectionKeys[i] != "" && identity != "" && size > 0 {
+		if !restored && !refreshed && selectionKeys[i] != "" && identity != "" && size > 0 {
 			completed = append(completed, completedPauseAsset{key: selectionKeys[i], identity: identity, path: dest, size: size, digest: digest})
 		}
 		// Old blobs remain untouched until the new directory commits.
