@@ -190,6 +190,7 @@ func (a *App) downloadTrafficLoop() {
 		case <-ticker.C:
 			a.sampleDownloadTraffic()
 			a.downloadTraffic.flush()
+			a.store.jobEvents.flush()
 		}
 	}
 }

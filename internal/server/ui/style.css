@@ -1251,3 +1251,9 @@ body { padding-left:env(safe-area-inset-left); padding-right:env(safe-area-inset
 @media (prefers-reduced-motion: reduce) {
   .error-page .moon, .error-page .night-sky::after { animation: none; }
 }
+
+.job-event-list { display:grid; gap:6px; }
+.job-event-row { display:flex; flex-wrap:wrap; align-items:center; gap:10px; padding:10px 0; border-bottom:1px solid var(--stroke); }
+.job-event-main { flex:1 1 180px; min-width:0; overflow-wrap:anywhere; }
+.job-event-main p { margin:4px 0 0; }
+.job-event-row time { white-space:nowrap; }

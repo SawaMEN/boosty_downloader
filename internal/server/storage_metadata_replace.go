@@ -19,6 +19,7 @@ func (s *Storage) replaceStorageJobLocked(next Job) error {
 		}
 		return err
 	}
+	s.jobEvents.record(previous, owned)
 	return nil
 }
 
@@ -71,6 +72,9 @@ func (s *Storage) replaceStorageBatchLocked(jobs []Job, imports []AuthorImport) 
 		err = s.saveImportsLocked()
 	}
 	if err == nil {
+		for _, item := range jobs {
+			s.jobEvents.record(oldJobs[item.ID].value, item)
+		}
 		return nil
 	}
 	for id, previous := range oldJobs {

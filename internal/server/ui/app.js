@@ -215,6 +215,7 @@ function nav(page, {focus = true} = {}) {
   if (page === 'library') { refreshLibraryCatalog(); loadAuthors(); refreshTrash(); }
   if (page === 'authors') { loadAuthors(); refreshImports(); }
   if (page === 'shared') refreshShared();
+  if (page === 'events') refreshJobEvents(true);
   if (page === 'boosty') refreshBoosty();
   if (page === 'settings' && previous !== page) resetProfileForm();
   if (page === 'settings') {
@@ -903,6 +904,7 @@ function events(){
  
  for(const key of optionNames){const control=$('option'+key);const saved=preferenceGet('option'+key);control.checked=saved==='true'||(saved===null&&key!=='Sync');control.onchange=()=>preferenceSet('option'+key,String(control.checked))}
  libraryEvents();
+ jobEventControls();
  subscriptionEvents();
  adminEvents();
  document.addEventListener('visibilitychange',()=>{
@@ -1733,4 +1735,47 @@ function updateArchiveMediaSelection(){
 function selectAllArchiveMedia(value){
   for(const n of $('archiveMediaSelection').querySelectorAll('input[data-media-key]'))if(!n.disabled)n.checked=value;
   updateArchiveMediaSelection();
+}
+
+let jobEventPage=1,jobEventPages=0,jobEventSerial=0,jobEventTimer=0;
+const jobEventLabels={queued:'В очереди',running:'Начало загрузки',done:'Завершено',partial:'Частично',failed:'Ошибка загрузки',paused:'Пауза',stopped:'Остановлено',trashed:'Перемещено в корзину',restored:'Восстановлено из корзины',labels:'Изменены метки',priority:'Изменён приоритет',updated:'Обновлён архив'};
+function jobEventControls(){
+  $('refreshJobEvents').onclick=()=>refreshJobEvents();
+  $('jobEventKind').onchange=()=>refreshJobEvents(true);
+  $('jobEventID').oninput=()=>{jobEventSerial++;clearTimeout(jobEventTimer);jobEventTimer=setTimeout(()=>refreshJobEvents(true),300)};
+  $('jobEventPrev').onclick=()=>{if(jobEventPage>1){jobEventPage--;refreshJobEvents()}};
+  $('jobEventNext').onclick=()=>{if(jobEventPage<jobEventPages){jobEventPage++;refreshJobEvents()}};
+}
+async function refreshJobEvents(reset=false){
+  if(!state.user)return;
+  clearTimeout(jobEventTimer);
+  if(reset)jobEventPage=1;
+  const serial=++jobEventSerial,owner=state.user.id;
+  const qs=new URLSearchParams({page:String(jobEventPage),perPage:'50'});
+  if($('jobEventKind').value)qs.set('kind',$('jobEventKind').value);
+  if($('jobEventID').value.trim())qs.set('job',$('jobEventID').value.trim());
+  const status=$('jobEventStatus'),list=$('jobEventList');
+  status.textContent='Загрузка журнала…';
+  try{
+    const result=await api('/api/events?'+qs.toString(),{signal:AbortSignal.timeout(10000)});
+    if(serial!==jobEventSerial||owner!==state.user?.id||state.page!=='events')return;
+    jobEventPages=result.pages;
+    if(result.pages&&jobEventPage>result.pages){jobEventPage=result.pages;return refreshJobEvents()}
+    list.replaceChildren();
+    const jobs=new Map(state.jobs.map(j=>[j.id,j]));
+    for(const event of result.items||[]){
+      const row=el('article','job-event-row');
+      const body=el('div','job-event-main');
+      const job=jobs.get(event.jobId);
+      body.append(text('strong',jobEventLabels[event.kind]||'Событие'),text('p',job?.title||event.jobId,'muted small'));
+      const stamp=new Date(event.at);
+      row.append(body,text('time',Number.isNaN(stamp.getTime())?'—':stamp.toLocaleString('ru-RU'),'small muted'));
+      if(job)row.append(libraryAction('Задание',()=>{nav('downloads');$('downloadCenterFilter').value='all';$('downloadSearch').value='';openDownloadDetail(job.id)}));
+      list.append(row);
+    }
+    if(!result.items?.length)list.append(empty('Нет событий','История появится при изменении состояния загрузок.'));
+    status.textContent='Найдено: '+result.total+(result.warning?' · журнал может быть неполным: ошибка сохранения или чтения':'');
+    $('jobEventPage').textContent=result.pages?'Страница '+jobEventPage+' из '+result.pages:'Страниц нет';
+    $('jobEventPrev').disabled=jobEventPage<=1;$('jobEventNext').disabled=!result.pages||jobEventPage>=result.pages;
+  }catch(e){if(serial===jobEventSerial&&owner===state.user?.id){list.replaceChildren();status.textContent=e.message;$('jobEventPrev').disabled=true;$('jobEventNext').disabled=true;}}
 }

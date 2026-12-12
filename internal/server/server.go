@@ -271,6 +271,7 @@ func newAppMode(cfg Config, sqlPrimary bool) (*App, error) {
 	}
 	a := &App{cfg: cfg, dataDirLock: dataDirLock, store: s, archiveGates: s.gates, catalogSQLReads: os.Getenv("BD_SQLITE_CATALOG_READS") == "1", accounts: accounts, clients: make(map[string]*boosty.Client), queue: make(chan string, 128), importQueue: make(chan string, 64), videoQueue: make(chan VideoTask, 64), trashQueue: make(chan struct{}, 1), ctx: ctx, cancel: cancel}
 	a.downloadTraffic.load(cfg.DataDir)
+	s.jobEvents = newJobEventLedger(cfg.DataDir)
 	// Snapshot both persistent queues before any worker/scheduler can
 	// change their state. Deliver them after startup without blocking HTTP
 	// admission on the capacity of either bounded channel.
@@ -314,6 +315,7 @@ func (a *App) Close() {
 		a.cancel()
 		a.wg.Wait()
 		a.downloadTraffic.flush()
+		a.store.jobEvents.flush()
 		a.clientsMu.Lock()
 		for _, client := range a.clients {
 			client.CloseIdleConnections()
@@ -622,6 +624,7 @@ func (a *App) Handler() http.Handler {
 	private.HandleFunc("POST /api/downloads/stop", a.stopDownloads)
 	private.HandleFunc("GET /api/downloads/progress", a.downloadProgress)
 	private.HandleFunc("GET /api/downloads/traffic", a.ownDownloadTraffic)
+	private.HandleFunc("GET /api/events", a.ownJobEvents)
 	private.HandleFunc("GET /api/jobs/{id}/zip", a.zipJob)
 	private.HandleFunc("GET /api/jobs/{id}/selected.zip", a.zipSelectedMedia)
 	private.HandleFunc("POST /api/jobs/{id}/files/remove", a.require("deleteArchives", a.removeArchiveMedia))

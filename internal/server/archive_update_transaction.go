@@ -538,6 +538,7 @@ func (s *Storage) publishArchiveUpdate(job Job, stage archiveUpdateStage, localE
 		switch actualHash {
 		case afterHash:
 			s.jobs[job.ID] = &next
+			s.jobEvents.record(current, next)
 			s.notifySQLiteShadowLocked()
 			s.notifySQLiteMedia()
 			return true, nil
