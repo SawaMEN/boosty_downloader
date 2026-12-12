@@ -37,6 +37,7 @@ type archiveMediaSource struct {
 	Type     string `json:"type"`
 	Present  bool   `json:"present"`
 	Excluded bool   `json:"excluded"`
+	Disk     string `json:"disk,omitempty"`
 }
 
 // Only stable, unambiguous original sources are offered. The browser never
@@ -109,7 +110,24 @@ func (a *App) archiveMediaSources(w http.ResponseWriter, r *http.Request) {
 		fail(w, 409, "исходная публикация недоступна")
 		return
 	}
-	reply(w, 200, map[string]any{"capturedAt": man.CapturedAt, "sources": archiveReloadSources(job, post, man)})
+	sources := archiveReloadSources(job, post, man)
+	assets := make(map[string]ArchiveAsset, len(man.Assets))
+	for _, asset := range man.Assets {
+		assets[asset.Filename] = asset
+	}
+	for i := range sources {
+		if err := ctx.Err(); err != nil {
+			return
+		}
+		if asset, ok := assets[sources[i].Filename]; ok {
+			sources[i].Disk = archiveReloadDiskState(base, asset)
+		}
+	}
+	if !a.store.archiveTransferJob(job, job.OwnerID) {
+		fail(w, 409, "архив изменился")
+		return
+	}
+	reply(w, 200, map[string]any{"capturedAt": man.CapturedAt, "sources": sources})
 }
 
 func (s *Storage) enqueueMediaReload(job Job, keys []string) error {
@@ -261,11 +279,22 @@ func (a *App) reloadArchiveMedia(ctx context.Context, job *Job, remote *boosty.P
 	if err := a.store.guardArchiveFileMutation(*job); err != nil {
 		return err
 	}
-	revision, err := a.store.saveArchiveRevision(*job)
-	if err != nil || revision == "" {
-		return errors.New("не удалось сохранить предыдущую версию")
+	omit, err := archiveReloadRepairSelection(ctx, base, man, plan)
+	if err != nil {
+		return err
 	}
-	stage, err := a.store.beginArchiveUpdate(*job)
+	if len(omit) != 0 && a.store.primary != nil {
+		return errors.New("повреждённый архив SQLite-primary требует отдельного восстановления индекса и истории")
+	}
+	if len(omit) == 0 {
+		revision, err := a.store.saveArchiveRevision(*job)
+		if err != nil || revision == "" {
+			return errors.New("не удалось сохранить предыдущую версию")
+		}
+	}
+	// A broken previous generation is not a valid historical snapshot.
+	// Keep it in place until the normal journal commits or rolls back.
+	stage, err := a.store.beginArchiveUpdateForRepair(*job, omit)
 	if err != nil {
 		return err
 	}
@@ -438,4 +467,71 @@ func reloadArchiveCoverage(job Job, saved *boosty.Post, man ArchiveManifest) (in
 		}
 	}
 	return total, all
+}
+
+// A cheap status check for the source picker. "present" means only that
+// the regular file has the expected size; full SHA-256 verification stays
+// an explicit operation.
+func archiveReloadDiskState(base string, asset ArchiveAsset) string {
+	file, err := openArchiveRegular(base, "media/"+asset.Filename)
+	if os.IsNotExist(err) {
+		return "missing"
+	}
+	if err != nil {
+		return "unsafe"
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil || info.Size() != asset.Size || asset.Size < 0 {
+		return "size-mismatch"
+	}
+	return "present"
+}
+
+// Never copy a known corrupt selected file into history. In JSON storage
+// only, stage the replacement with those broken entries omitted. Unselected
+// missing/unsafe files are a hard failure, not silently deleted. A symlink
+// or other nonregular entry always fails closed, even when selected.
+func archiveReloadRepairSelection(ctx context.Context, base string, man ArchiveManifest, plan []mediaReloadItem) (map[string]bool, error) {
+	selected := make(map[string]bool, len(plan))
+	for _, item := range plan {
+		selected[item.name] = true
+	}
+	omit := make(map[string]bool)
+	seen := make(map[string]bool, len(man.Assets))
+	for _, asset := range man.Assets {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if !safeArchivePart(asset.Filename) || seen[asset.Filename] || asset.Size < 0 {
+			return nil, errors.New("неоднозначный манифест")
+		}
+		seen[asset.Filename] = true
+		replaced := selected[asset.Filename] || (asset.SourceFile != "" && selected[asset.SourceFile])
+		state := archiveReloadDiskState(base, asset)
+		switch state {
+		case "unsafe":
+			return nil, errors.New("небезопасный файл архива")
+		case "missing", "size-mismatch":
+			if !replaced {
+				return nil, fmt.Errorf("выберите также повреждённый или отсутствующий файл: %s", asset.Filename)
+			}
+			omit[asset.Filename] = true
+		case "present":
+			if !replaced || asset.SHA256 == "" {
+				continue
+			}
+			// Check selected originals/derivatives before declaring the
+			// previous generation recoverable. Do not hash all media on
+			// every source listing.
+			n, digest, err := fileDigestContext(ctx, filepath.Join(base, "media", asset.Filename))
+			if err != nil {
+				return nil, err
+			}
+			if n != asset.Size || !strings.EqualFold(digest, asset.SHA256) {
+				omit[asset.Filename] = true
+			}
+		}
+	}
+	return omit, nil
 }

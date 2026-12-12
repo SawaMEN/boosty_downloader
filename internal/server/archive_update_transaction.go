@@ -103,6 +103,10 @@ func archiveUpdateReadJournal(root string) (archiveUpdateJournal, bool, error) {
 // network download or metadata write. Existing media are hardlinks: changing
 // the staged copy is always by atomic replacement, never in-place truncation.
 func (s *Storage) beginArchiveUpdate(job Job) (archiveUpdateStage, error) {
+	return s.beginArchiveUpdateForRepair(job, nil)
+}
+
+func (s *Storage) beginArchiveUpdateForRepair(job Job, omit map[string]bool) (archiveUpdateStage, error) {
 	if !safeArchivePart(job.OwnerID) || !safeArchivePart(job.Author) || !safeArchivePart(job.PostID) {
 		return archiveUpdateStage{}, errors.New("unsafe archive update identity")
 	}
@@ -123,7 +127,7 @@ func (s *Storage) beginArchiveUpdate(job Job) (archiveUpdateStage, error) {
 		if !info.IsDir() {
 			return stage, errors.New("existing archive is not a directory")
 		}
-		if _, err := linkArchiveSnapshot(live, stage.Path); err != nil {
+		if _, err := linkArchiveSnapshotForRepair(live, stage.Path, omit); err != nil {
 			_ = os.RemoveAll(stage.Path)
 			return stage, fmt.Errorf("cannot stage a valid existing archive: %w", err)
 		}

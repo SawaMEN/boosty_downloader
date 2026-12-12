@@ -100,6 +100,12 @@ func archiveFiles(base string) ([]string, ArchiveManifest, error) {
 }
 
 func linkArchiveSnapshot(src, dst string) (ArchiveManifest, error) {
+	return linkArchiveSnapshotForRepair(src, dst, nil)
+}
+
+// Only a private replacement stage may omit explicitly selected broken media.
+// Historical snapshots always use the strict wrapper above.
+func linkArchiveSnapshotForRepair(src, dst string, omit map[string]bool) (ArchiveManifest, error) {
 	files, man, err := archiveFiles(src)
 	if err != nil {
 		return man, err
@@ -108,6 +114,9 @@ func linkArchiveSnapshot(src, dst string) (ArchiveManifest, error) {
 		return man, err
 	}
 	for _, rel := range files {
+		if strings.HasPrefix(rel, "media"+string(os.PathSeparator)) && omit[filepath.Base(rel)] {
+			continue
+		}
 		source := filepath.Join(src, rel)
 		// Pin a regular source file using openat(O_NOFOLLOW), including
 		// every parent component, before hard-linking it into history.

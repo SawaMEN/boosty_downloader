@@ -1296,7 +1296,7 @@ function renderReloadSourcePicker(panel,j,data){
       box.checked=selected.has(source.key);
       box.disabled=!box.checked&&selected.size>=selectedArchiveMediaLimit;
       box.onchange=()=>{if(box.checked)selected.add(source.key);else selected.delete(source.key);render()};
-      row.append(box,text('span',source.filename+' · '+(source.excluded?'Исключён':source.present?'Сохранён':'Не сохранён')));
+      row.append(box,text('span',source.filename+' · '+(source.disk==='missing'?'Отсутствует на диске':source.disk==='size-mismatch'?'Размер не совпадает':source.disk==='unsafe'?'Недоступен':source.excluded?'Исключён':source.present?'Сохранён':'Не сохранён')));
       list.append(row);
     }
     if(filtered.length>100)list.append(text('p','Уточните поиск: показаны первые 100 файлов.','muted small'));

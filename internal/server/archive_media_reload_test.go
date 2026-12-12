@@ -87,7 +87,7 @@ func TestReloadQueuePersistenceAndCheckpointIdentity(t *testing.T) {
 }
 
 func TestArchiveReloadTransactionPreservesOtherMedia(t *testing.T) {
-	for _, mode := range []string{"success", "network-failure", "publication-failure"} {
+	for _, mode := range []string{"success", "network-failure", "publication-failure", "missing-file", "damaged-file", "missing-rollback", "unselected-missing"} {
 		t.Run(mode, func(t *testing.T) {
 			app, _, clip, _, man := hashedZIPFixture(t, []byte("old!!"))
 			base := filepath.Dir(filepath.Dir(clip))
@@ -122,6 +122,21 @@ func TestArchiveReloadTransactionPreservesOtherMedia(t *testing.T) {
 			if err := app.store.upsert(job); err != nil {
 				t.Fatal(err)
 			}
+			if mode == "missing-file" || mode == "missing-rollback" {
+				if err := os.Remove(clip); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if mode == "damaged-file" {
+				if err := os.WriteFile(clip, []byte("bad!!"), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if mode == "unselected-missing" {
+				if err := os.Remove(cover); err != nil {
+					t.Fatal(err)
+				}
+			}
 			originalManifest, err := os.ReadFile(filepath.Join(base, "manifest.json"))
 			if err != nil {
 				t.Fatal(err)
@@ -149,7 +164,7 @@ func TestArchiveReloadTransactionPreservesOtherMedia(t *testing.T) {
 					return nil, nil
 				}
 			}
-			if mode == "publication-failure" {
+			if mode == "publication-failure" || mode == "missing-rollback" {
 				app.store.archiveUpdateCheckpoint = func(phase string) error {
 					if phase == "new-moved" {
 						return os.ErrPermission
@@ -158,6 +173,16 @@ func TestArchiveReloadTransactionPreservesOtherMedia(t *testing.T) {
 				}
 			}
 			err = app.reloadArchiveMedia(context.Background(), &job, &remote, fetch, nil)
+			if mode == "unselected-missing" {
+				if err == nil || len(calls) != 0 {
+					t.Fatalf("unselected broken media was ignored: %v %v", err, calls)
+				}
+				after, readErr := os.ReadFile(filepath.Join(base, "manifest.json"))
+				if readErr != nil || !bytes.Equal(after, originalManifest) {
+					t.Fatal("unselected damage modified manifest")
+				}
+				return
+			}
 			if len(calls) != 2 {
 				t.Fatalf("wrong requests: %v", calls)
 			}
@@ -167,10 +192,18 @@ func TestArchiveReloadTransactionPreservesOtherMedia(t *testing.T) {
 				t.Fatal("unselected media inode was replaced")
 			}
 			data, readErr := os.ReadFile(clip)
+			if mode == "missing-rollback" {
+				after, manifestErr := os.ReadFile(filepath.Join(base, "manifest.json"))
+				if err == nil || !os.IsNotExist(readErr) || manifestErr != nil || !bytes.Equal(after, originalManifest) ||
+					len(current.ReloadMedia) != 2 || len(current.ExcludedMedia) != 1 {
+					t.Fatal("rollback did not restore the original incomplete generation")
+				}
+				return
+			}
 			if readErr != nil {
 				t.Fatal(readErr)
 			}
-			if mode != "success" {
+			if mode == "network-failure" || mode == "publication-failure" {
 				after, readErr := os.ReadFile(filepath.Join(base, "manifest.json"))
 				if err == nil || string(data) != "old!!" || readErr != nil || !bytes.Equal(after, originalManifest) ||
 					len(current.ReloadMedia) != 2 || len(current.ExcludedMedia) != 1 {
@@ -190,6 +223,12 @@ func TestArchiveReloadTransactionPreservesOtherMedia(t *testing.T) {
 				t.Fatal("manifest not reconciled")
 			}
 			revisions, err := app.store.listArchiveRevisions(job)
+			if mode == "missing-file" || mode == "damaged-file" {
+				if err != nil || len(revisions) != 0 {
+					t.Fatalf("broken archive must not become a historical revision: %v %v", revisions, err)
+				}
+				return
+			}
 			if err != nil || len(revisions) != 1 {
 				t.Fatalf("missing previous revision: %v", err)
 			}
