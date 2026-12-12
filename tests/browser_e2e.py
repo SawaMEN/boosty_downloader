@@ -816,6 +816,41 @@ class BrowserE2E(unittest.TestCase):
         page.set_viewport_size({"width": 390, "height": 844})
         self.assertTrue(page.evaluate("document.documentElement.scrollWidth === innerWidth"))
 
+    def test_adaptive_download_poll_and_conditional_snapshot(self):
+        self.login()
+        page = self.page
+        self.assertEqual(page.evaluate("jobsPollDelay('downloads',true)"), 3000)
+        self.assertEqual(page.evaluate("jobsPollDelay('downloads',false)"), 15000)
+        self.assertEqual(page.evaluate("jobsPollDelay('library',false)"), 30000)
+        self.assertEqual(page.evaluate("jobsPollDelay('downloads',true,4)"), 48000)
+        self.assertEqual(page.evaluate("jobsPollDelay('settings',true)"), 0)
+        fixture = [{"id": "c" * 24, "title": "Idle archive", "author": "creator",
+                    "state": "done", "doneFiles": 1, "totalFiles": 1,
+                    "createdAt": "2026-11-15T10:00:00Z"}]
+        requests = []
+        progress = []
+
+        def snapshot(route):
+            tag = route.request.headers.get("if-none-match")
+            requests.append(tag)
+            if tag == '"fixture-v1"':
+                route.fulfill(status=304, headers={"ETag": '"fixture-v1"'})
+            else:
+                route.fulfill(json=fixture, headers={"ETag": '"fixture-v1"'})
+
+        page.route("**/api/jobs", snapshot)
+        page.route("**/api/downloads/progress",
+                   lambda route: (progress.append(1), route.fulfill(json={})))
+        page.locator('#navigation [data-page="downloads"]').click()
+        page.locator("#downloadCenterFilter").select_option("all")
+        expect(page.locator("#downloadTableBody")).to_contain_text("Idle archive")
+        page.evaluate("async () => {if(jobsRequest)await jobsRequest;await refreshJobs({poll:true})}")
+        self.assertIn('"fixture-v1"', requests)
+        count = len(progress)
+        page.evaluate("async () => {if(jobsRequest)await jobsRequest;await refreshJobs({poll:true})}")
+        self.assertEqual(len(progress), count)
+        expect(page.locator("#downloadTableBody")).to_contain_text("Idle archive")
+
     def test_personal_storage_meter_and_admin_quota(self):
         self.login()
         page = self.page

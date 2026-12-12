@@ -2,6 +2,8 @@
 const $ = id => document.getElementById(id);
 const state = {user:null, post:null, jobs:[], boosty:false, feedAuthor:'', nextOffset:'', authMode:'login', toastTimer:0};
 let jobsRequest;
+let jobsETag='', jobsETagOwner='', jobsPollTimer=0, jobsPollFailures=0;
+let importsUpdatedAt=0;
 let postRequest = 0;
 let feedRequest = 0;
 let sessionCheckPending = false;
@@ -46,7 +48,7 @@ function openDialog(id) {
 function preferenceGet(key){try{return localStorage.getItem(key)}catch{return null}}
 function preferenceSet(key,value){try{localStorage.setItem(key,value)}catch{}}
 function preferenceRemove(key){try{localStorage.removeItem(key)}catch{}}
-async function api(path,opts={}){
+async function api(path,opts={},snapshot=false){
   const options={credentials:'same-origin',cache:'no-store',...opts};
   options.headers={...opts.headers};
   if(opts.body && typeof opts.body==='object' && !(opts.body instanceof FormData)){
@@ -55,9 +57,10 @@ async function api(path,opts={}){
   if(options.method && !['GET','HEAD'].includes(options.method))options.headers['X-BD-Request']='1';
   let resp;
   try{resp=await fetch(path,options)}catch{throw new Error('Не удалось связаться с сервером. Проверьте адрес панели и соединение.')}
+  if(snapshot&&resp.status===304)return {unchanged:true,etag:resp.headers.get('ETag')};
   let result;try{result=await resp.json()}catch{throw new Error(`Сервер вернул не JSON (HTTP ${resp.status}). Проверьте адрес панели или прокси.`)}
   if(!resp.ok){const error=new Error(result?.error||`HTTP ${resp.status}`);error.status=resp.status;throw error;}
-  return result;
+  return snapshot?{jobs:result,etag:resp.headers.get('ETag')}:result;
 }
 function setPasswordVisibility(visible) {
   $('loginPass').type = visible ? 'text' : 'password';
@@ -206,6 +209,7 @@ function nav(page, {focus = true} = {}) {
     }
   }
   if (page === 'downloads') { renderDownloadCenter(); refreshJobs(); }
+  if (page !== previous) scheduleJobsPoll();
   if (page === 'library') { refreshLibraryCatalog(); loadAuthors(); refreshTrash(); }
   if (page === 'authors') { loadAuthors(); refreshImports(); }
   if (page === 'shared') refreshShared();
@@ -369,37 +373,58 @@ function buildJob(job, shared, compact) {
   row.append(identity, fileCount, text('span', label, `status-badge ${job.state}`), date, actions);
   return row;
 }
+function jobsPollDelay(page,active,failures=0){
+  if(!['home','library','downloads'].includes(page))return 0;
+  const normal=page==='downloads'?(active?3000:15000):(active?15000:30000);
+  return Math.min(60000,normal*Math.pow(2,Math.min(failures,4)));
+}
+function scheduleJobsPoll(){
+  clearTimeout(jobsPollTimer);jobsPollTimer=0;
+  if(!state.user||document.visibilityState!=='visible')return;
+  const active=state.jobs.some(j=>['queued','running'].includes(j.state))||activeDownloadImports>0;
+  const delay=jobsPollDelay(state.page,active,jobsPollFailures);
+  if(delay)jobsPollTimer=setTimeout(()=>{jobsPollTimer=0;refreshJobs({poll:true})},delay);
+}
 function refreshJobs({poll = false} = {}) {
   if (!state.user || jobsRequest) return jobsRequest;
   const user = state.user;
+  clearTimeout(jobsPollTimer);jobsPollTimer=0;
   const request = (async () => {
     try {
-      const jobs = await api('/api/jobs', {signal:AbortSignal.timeout(12000)});
-      downloadJobsOK = true;
-      if(state.page === 'downloads') await refreshDownloadMetrics();
+      if(jobsETagOwner!==user.id){jobsETag='';jobsETagOwner=user.id}
+      const snapshot=await api('/api/jobs',{signal:AbortSignal.timeout(12000),headers:jobsETag?{'If-None-Match':jobsETag}:{}},true);
       if (state.user?.id !== user.id) return;
-      const changed = JSON.stringify(jobs) !== JSON.stringify(state.jobs);
-      state.jobs = jobs;
+      const jobs=snapshot.unchanged?state.jobs:snapshot.jobs;
+      if(!Array.isArray(jobs))throw new Error('Некорректный список заданий');
+      const changed=!snapshot.unchanged&&(snapshot.etag?jobsETag!==snapshot.etag:JSON.stringify(jobs)!==JSON.stringify(state.jobs));
+      jobsETag=snapshot.etag||'';
+      state.jobs=jobs;downloadJobsOK=true;jobsPollFailures=0;
       if(changed)refreshOwnStorage();
-      if (state.page === 'downloads') renderDownloadCenter();
-      const recent = $('recentJobs');
-      if (changed || !poll) {
-        renderInventory(recent, jobs.slice(0, 8), 'Загрузок пока нет',
-          'Откройте публикацию по ссылке и сохраните её в медиатеку.', {compact:true});
+      if (state.page === 'downloads') {
+        await refreshDownloadMetrics(jobs,{force:!poll,owner:user.id});
+        if(state.user?.id!==user.id)return;
+        if(state.page==='downloads')renderDownloadCenter();
       }
-      $('statArchives').textContent = jobs.filter(job => ['done', 'partial'].includes(job.state)).length;
-      $('statQueued').textContent = jobs.filter(job => ['queued', 'running'].includes(job.state)).length;
-      if (state.page === 'library' && (changed || !poll)) {
-        await Promise.all([refreshLibraryCatalog(), loadAuthors()]);
+      if(changed||!poll){
+        renderInventory($('recentJobs'),jobs.slice(0,8),'Загрузок пока нет',
+          'Откройте публикацию по ссылке и сохраните её в медиатеку.',{compact:true});
+        setDownloadText($('statArchives'),jobs.filter(job=>['done','partial'].includes(job.state)).length);
+        setDownloadText($('statQueued'),jobs.filter(job=>['queued','running'].includes(job.state)).length);
+      }
+      if(state.page==='library'&&(changed||!poll)){
+        await Promise.all([refreshLibraryCatalog(),loadAuthors()]);
       }
     } catch (error) {
-      downloadJobsOK = false;
-      if (state.page === 'downloads') $('downloadConnectionStatus').textContent = 'Нет связи · последние полученные данные';
-      if (!poll) toast(error.message, true);
+      if(state.user?.id!==user.id)return;
+      downloadJobsOK=false;jobsPollFailures++;
+      if(state.page==='downloads')$('downloadConnectionStatus').textContent='Нет связи · последние полученные данные';
+      if(!poll)toast(error.message,true);
     }
   })();
-  jobsRequest = request;
-  return request.finally(() => { if (jobsRequest === request) jobsRequest = null; });
+  jobsRequest=request;
+  return request.finally(()=>{
+    if(jobsRequest===request){jobsRequest=null;scheduleJobsPoll()}
+  });
 }
 async function refreshBoosty() {
   if (!state.user) return;
@@ -830,14 +855,10 @@ function events(){
  libraryEvents();
  subscriptionEvents();
  adminEvents();
- function updateVisibleJobs() {
-   if (state.user && document.visibilityState === 'visible' && ['home','library','downloads'].includes(state.page)) {
-     refreshJobs({poll:true});
-   }
- }
- setInterval(()=>{if(state.page!=='downloads')updateVisibleJobs()}, 15000);
- setInterval(()=>{if(state.page==='downloads')updateVisibleJobs()}, 3000);
- document.addEventListener('visibilitychange', updateVisibleJobs);
+ document.addEventListener('visibilitychange',()=>{
+   scheduleJobsPoll();
+   if(state.user&&document.visibilityState==='visible'&&['home','library','downloads'].includes(state.page))refreshJobs({poll:true});
+ });
  setInterval(()=>{if(state.user&&document.visibilityState==='visible')refreshOwnStorage()},60000);
 }
 let startupFailed = false;
@@ -1056,7 +1077,7 @@ function renderDownloadCenter(){
   setDownloadText($('downloadTotalSpeed'),'Скорость: '+(downloadMetricsOK?formatDownloadBytes(metrics.reduce((n,m)=>n+m.rate,0))+'/с':'—'));
   setDownloadText($('downloadTotalTraffic'),'Передано активными: '+(downloadMetricsOK?formatDownloadBytes(metrics.reduce((n,m)=>n+m.bytes,0)):'—'));
   setDownloadText($('downloadActiveCount'),'Активных: '+active.filter(j=>j.state==='running').length+' · в очереди: '+active.filter(j=>j.state==='queued').length);
-  setDownloadText($('downloadConnectionStatus'),downloadJobsOK?(downloadMetricsOK?'Данные обновляются · 3 с':'Прогресс недоступен'):'Ожидание данных');
+  setDownloadText($('downloadConnectionStatus'),downloadJobsOK?(downloadMetricsOK?'Данные обновляются · '+jobsPollDelay('downloads',active.length>0||activeDownloadImports>0)/1000+' с':'Прогресс недоступен'):'Ожидание данных');
   renderDownloadDetail();
 }
 async function runDownloadBulk(action,priority=0){
@@ -1265,17 +1286,23 @@ function formatDownloadBytes(n) {
   if(n<1073741824)return (n/1048576).toFixed(1)+' МиБ';
   return (n/1073741824).toFixed(2)+' ГиБ';
 }
-async function refreshDownloadMetrics() {
-  if(Date.now()-trafficUpdatedAt>=30000){
+async function refreshDownloadMetrics(jobs,{force=false,owner=state.user?.id}={}) {
+  if(force||Date.now()-trafficUpdatedAt>=30000){
     trafficUpdatedAt=Date.now();
     refreshDownloadTraffic();
   }
   try {
+    const active=jobs.some(j=>['queued','running'].includes(j.state));
+    const pollImports=force||Date.now()-importsUpdatedAt>=15000;
     const [report,imports]=await Promise.all([
-      api('/api/downloads/progress',{signal:AbortSignal.timeout(5000)}),
-      api('/api/imports',{signal:AbortSignal.timeout(5000)}).catch(()=>[])
+      active||force?api('/api/downloads/progress',{signal:AbortSignal.timeout(5000)}):Promise.resolve({}),
+      pollImports?api('/api/imports',{signal:AbortSignal.timeout(5000)}).catch(()=>null):Promise.resolve(null)
     ]);
-    activeDownloadImports=Array.isArray(imports)?imports.filter(i=>['queued','running'].includes(i.state)).length:0;
+    if(state.user?.id!==owner)return;
+    if(Array.isArray(imports)){
+      activeDownloadImports=imports.filter(i=>['queued','running'].includes(i.state)).length;
+      importsUpdatedAt=Date.now();
+    }
     const now=Date.now(), metrics={}, samples={};
     for(const [id,m] of Object.entries(report)){
       const prev=downloadSamples[id];
@@ -1290,7 +1317,7 @@ async function refreshDownloadMetrics() {
     const values=Object.values(metrics);
     if(!values.length||values.every(m=>m.rateMeasured))recordDownloadRate(now,values.reduce((n,m)=>n+m.rate,0));
     else recordDownloadRate(now,null);
-  }catch{downloadMetrics={};downloadSamples={};downloadMetricsOK=false;recordDownloadRate(Date.now(),null)}
+  }catch{if(state.user?.id===owner){downloadMetrics={};downloadSamples={};downloadMetricsOK=false;recordDownloadRate(Date.now(),null)}}
 }
 async function scanFeedDateRange() {
   if(batchScanBusy||batchBusy||!permissionValue('createArchives'))return;

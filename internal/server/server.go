@@ -564,8 +564,13 @@ func (a *App) Handler() http.Handler {
 				selected = append(selected, j)
 			}
 		}
-		sort.Slice(selected, func(i, j int) bool { return selected[i].CreatedAt.After(selected[j].CreatedAt) })
-		reply(w, 200, selected)
+		sort.Slice(selected, func(i, j int) bool {
+			if selected[i].CreatedAt.Equal(selected[j].CreatedAt) {
+				return selected[i].ID < selected[j].ID
+			}
+			return selected[i].CreatedAt.After(selected[j].CreatedAt)
+		})
+		replyJobSnapshot(w, r, owner, selected)
 	})
 	private.HandleFunc("POST /api/jobs", a.require("createArchives", a.newJob))
 	private.HandleFunc("POST /api/jobs/{id}/retry", a.require("createArchives", a.retryJob))
