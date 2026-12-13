@@ -62,49 +62,66 @@ function sliderSection(label, tag, attributes = {}) {
   return {section, body, value};
 }
 
-function mountPlaybackMenu(player, initialRate, adaptive, files) {
-  const speed = sliderSection(translations.Speed, 'media-speed-slider',
-    {min:0.25, max:3, step:0.25, 'key-step':0.25});
-  const showRate = rate => { speed.value.textContent = rate === 1 ? translations.Normal : rate + '×'; };
-  showRate(initialRate);
-  player.addEventListener('rate-change', event => showRate(event.detail));
-
-  const sections = [speed.section];
+function mountPlaybackMenu(player, {adaptive, choices, fileLabel, initialSource}, selectSource) {
+  const qualities = player.qualities;
+  let currentSource = initialSource;
+  let controls;
+  function syncRate() {
+    if (!controls) return;
+    const rate = player.playbackRate;
+    controls.speed.value.textContent = rate === 1 ? translations.Normal : rate + '×';
+  }
+  function syncQuality() {
+    const quality = controls?.quality;
+    if (!quality) return;
+    quality.section.hidden = qualities.readonly || qualities.length < 2;
+    const selected = qualities.selected;
+    quality.value.textContent = selected?.height ? selected.height + 'p' : '';
+    quality.auto.checked = qualities.auto;
+    quality.auto.disabled = !selected;
+  }
+  player.addEventListener('rate-change', syncRate);
   if (adaptive) {
-    const quality = sliderSection(translations.Quality, 'media-quality-slider');
-    const label = document.createElement('label');
-    label.className = 'orbita-auto-quality';
-    const auto = document.createElement('input');
-    auto.type = 'checkbox';
-    label.append(auto, translations.Auto);
-    quality.body.append(label);
-    const qualities = player.qualities;
-    const syncQuality = () => {
-      quality.section.hidden = qualities.readonly || qualities.length < 2;
-      quality.value.textContent = qualities.selected?.height ? qualities.selected.height + 'p' : '';
-      auto.checked = qualities.auto;
-      auto.disabled = !qualities.selected;
-    };
-    auto.addEventListener('change', event => {
-      if (auto.checked) qualities.autoSelect(event);
-      else if (qualities.selected) qualities.selected.selected = true;
-      syncQuality();
-    });
     for (const event of ['add', 'remove', 'change', 'auto-change', 'readonly-change']) {
       qualities.addEventListener(event, syncQuality);
     }
-    syncQuality();
-    sections.push(quality.section);
   }
-  if (files) sections.push(files.section);
-  // Keep the sections across menu renders. The default layout rebuilds its
-  // contents lazily and can discard control elements during an open menu.
+  // The default menu lazily rebuilds its own sections. Keep these controls
+  // for the lifetime of the panel, and build fresh ones after a layout change.
   player.addEventListener('open', event => {
     const menu = event.composedPath()[0];
     if (!menu?.matches?.('.vds-settings-menu')) return;
     const items = menu.contentElement;
-    if (items && speed.section.parentElement !== items) items.append(...sections);
+    if (!items || controls?.speed.section.parentElement === items) return;
+
+    const speed = sliderSection(translations.Speed, 'media-speed-slider',
+      {min:0.25, max:3, step:0.25, 'key-step':0.25});
+    let quality;
+    if (adaptive) {
+      quality = sliderSection(translations.Quality, 'media-quality-slider');
+      const label = document.createElement('label');
+      label.className = 'orbita-auto-quality';
+      const auto = document.createElement('input');
+      auto.type = 'checkbox';
+      label.append(auto, translations.Auto);
+      quality.body.append(label);
+      quality.auto = auto;
+      auto.addEventListener('change', event => {
+        if (auto.checked) qualities.autoSelect(event);
+        else if (qualities.selected) qualities.selected.selected = true;
+        syncQuality();
+      });
+    }
+    const files = fileOptionsSection(choices, fileLabel, currentSource, selectSource);
+    controls = {speed, quality, files};
+    syncRate();
+    syncQuality();
+    items.append(...[speed, quality, files].filter(Boolean).map(control => control.section));
   }, true);
+  return src => {
+    currentSource = src;
+    controls?.files?.group.setAttribute('value', src);
+  };
 }
 
 // The layout and HLS provider settings follow Orbita's initVideoPlayer.
@@ -171,10 +188,8 @@ async function create(target, options) {
   let chaptersAdded = false;
   const choices = fileOptions.filter(option => option.src !== hls);
   if (adaptive && choices.length) choices.unshift({src:adaptive.src, label:'Авто (HLS)'});
-  const files = fileOptionsSection(choices,
-    archive ? 'Версия видео' : adaptive ? 'Источник видео' : translations.Quality,
-    source?.src, selectSource);
-  mountPlaybackMenu(player, playbackRate, adaptive, files);
+  const fileLabel = archive ? 'Версия видео' : adaptive ? 'Источник видео' : translations.Quality;
+  const markSource = mountPlaybackMenu(player, {adaptive, choices, fileLabel, initialSource:source?.src}, selectSource);
   function selectSource(src) {
     if (src === adaptive?.src) changeSource(adaptive);
     else {
@@ -186,7 +201,7 @@ async function create(target, options) {
     if (source?.src === next.src) return;
     pending ??= {time:player.currentTime, resume:!player.paused};
     source = next;
-    files?.group.setAttribute('value', next.src);
+    markSource(next.src);
     onSourceChange();
     player.src = next;
   }

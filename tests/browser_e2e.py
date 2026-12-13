@@ -892,6 +892,13 @@ class BrowserE2E(unittest.TestCase):
             return !player.paused && !player.querySelector('.vds-controls').hasAttribute('data-visible');
         }""")
         expect(player.locator(".vds-time-slider .vds-slider-thumb")).to_be_visible()
+        video.evaluate("node => node.pause()")
+        page.set_viewport_size({"width": 390, "height": 800})
+        expect(player.locator("media-video-layout")).to_have_attribute("data-sm", "")
+        settings.click()
+        expect(quality).to_have_attribute("aria-checked", "true")
+        speed.press("ArrowRight")
+        expect(video).to_have_js_property("playbackRate", 1.75)
 
     def test_subscription_filter_preserves_details_and_respects_batch_limit(self):
         page = self.page
