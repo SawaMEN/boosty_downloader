@@ -25,6 +25,14 @@ type ArchiveAsset struct {
 	SourceFile    string `json:"sourceFile,omitempty"`
 	SourceSHA256  string `json:"sourceSha256,omitempty"`
 }
+
+func (a ArchiveAsset) validSize() bool {
+	if a.Type == "ok_video" || a.Type == "transcoded_video" {
+		return a.Size > 0
+	}
+	return a.Size >= 0
+}
+
 type ArchiveManifest struct {
 	Title           string                  `json:"title"`
 	Author          string                  `json:"author"`
@@ -384,7 +392,18 @@ func (a *App) runJob(id string) {
 func (a *App) startDownload(id string) (Job, context.Context, *downloadRun, bool) {
 	a.downloadMu.Lock()
 	defer a.downloadMu.Unlock()
-	job, ok := a.store.claimQueued(id)
+	// A quota serializes writes for the owner. Keep its extra jobs in the
+	// durable queue so they do not consume global slots while waiting.
+	var blockedOwners map[string]bool
+	for _, run := range a.downloadCancel {
+		if quota, _ := a.accounts.ownerQuota(run.owner); quota > 0 {
+			if blockedOwners == nil {
+				blockedOwners = make(map[string]bool)
+			}
+			blockedOwners[run.owner] = true
+		}
+	}
+	job, ok := a.store.claimQueued(id, blockedOwners)
 	if !ok {
 		return Job{}, nil, nil, false
 	}

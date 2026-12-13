@@ -268,7 +268,7 @@ func (s *Storage) transitionToQueued(jobID, owner string) (Job, error) {
 	}
 	return cloneStorageJob(next), nil
 }
-func (s *Storage) claimQueued(id string) (Job, bool) {
+func (s *Storage) claimQueued(id string, blockedOwners map[string]bool) (Job, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := s.sqlitePrimaryGuardMutationLocked(); err != nil {
@@ -281,7 +281,7 @@ func (s *Storage) claimQueued(id string) (Job, bool) {
 		// Channel entries are wake signals; the durable queue determines
 		// which job is admitted next. One claim consumes one signal.
 		for _, candidate := range s.jobs {
-			if candidate.State != "queued" || candidate.DeletedAt != nil {
+			if candidate.State != "queued" || candidate.DeletedAt != nil || blockedOwners[candidate.OwnerID] {
 				continue
 			}
 			if j == nil || queuedBefore(candidate, j) {
@@ -289,7 +289,7 @@ func (s *Storage) claimQueued(id string) (Job, bool) {
 			}
 		}
 	}
-	if j == nil || j.State != "queued" || j.DeletedAt != nil {
+	if j == nil || j.State != "queued" || j.DeletedAt != nil || blockedOwners[j.OwnerID] {
 		return Job{}, false
 	}
 	next := *j

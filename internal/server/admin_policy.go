@@ -7,6 +7,8 @@ import (
 	"time"
 )
 
+const maxArchiveWorkers = 4
+
 // All capability decisions are enforced on the server. UI controls are only hints.
 // Defaults apply to new users; a per-user override takes precedence.
 var defaultCapabilities = map[string]bool{
@@ -170,6 +172,19 @@ func (a *Accounts) policy() AdminPolicy {
 	return a.policyForOwner("")
 }
 
+func (a *Accounts) archiveWorkerLimit() int {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.archiveWorkerLimitLocked()
+}
+
+func (a *Accounts) archiveWorkerLimitLocked() int {
+	if n := a.data.ArchiveWorkers; n != nil && *n >= 1 && *n <= maxArchiveWorkers {
+		return *n
+	}
+	return 1
+}
+
 func (a *Accounts) policyForOwner(owner string) AdminPolicy {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -207,10 +222,7 @@ func (a *Accounts) policyForOwner(owner string) AdminPolicy {
 		downloadQuality = *a.data.DownloadQuality
 	}
 	downloadRate := a.downloadRateLocked()
-	archiveWorkers := 1
-	if a.data.ArchiveWorkers != nil && *a.data.ArchiveWorkers >= 1 && *a.data.ArchiveWorkers <= 4 {
-		archiveWorkers = *a.data.ArchiveWorkers
-	}
+	archiveWorkers := a.archiveWorkerLimitLocked()
 	workers := 0
 	if a.data.SegmentWorkers != nil {
 		workers = *a.data.SegmentWorkers
@@ -250,7 +262,7 @@ func validatePolicy(p AdminPolicy) error {
 	if p.DownloadQuality != nil && !validDownloadQuality(*p.DownloadQuality) {
 		return errors.New("недопустимое качество скачиваемого видео")
 	}
-	if p.ArchiveWorkers != nil && (*p.ArchiveWorkers < 1 || *p.ArchiveWorkers > 4) {
+	if p.ArchiveWorkers != nil && (*p.ArchiveWorkers < 1 || *p.ArchiveWorkers > maxArchiveWorkers) {
 		return errors.New("одновременные архивы: от 1 до 4")
 	}
 	if p.SegmentWorkers != nil && !validSegmentWorkers(*p.SegmentWorkers) {

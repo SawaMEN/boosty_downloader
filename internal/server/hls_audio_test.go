@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -43,6 +44,35 @@ func TestHLSAudioRejectUnlistedAndUnsafe(t *testing.T) {
 	}
 	if _, e := hlsMasterAttributeList(strings.Repeat("X", 100)); e == nil {
 		t.Fatal("invalid attributes")
+	}
+}
+
+func TestHLSResolvesRedirectedMasterAndMediaPlaylists(t *testing.T) {
+	const entry = "https://cdn.example/entry.m3u8?signature=original"
+	const master = "https://delivery.example/clip/index.m3u8?signature=master"
+	const video = "https://delivery.example/clip/video.m3u8?signature=master"
+	const audio = "https://delivery.example/clip/audio.m3u8?signature=master"
+	const videoFinal = "https://delivery.example/stream/video.m3u8?signature=video"
+	fetch := func(_ context.Context, address, _, _ string) (*http.Response, error) {
+		switch address {
+		case entry:
+			playlist := "#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"a\",NAME=\"RU\",DEFAULT=YES,URI=\"audio.m3u8\"\n" +
+				"#EXT-X-STREAM-INF:BANDWIDTH=200,AUDIO=\"a\"\nvideo.m3u8\n"
+			return mediaServedAt(fakeMedia(http.StatusOK, playlist, nil, int64(len(playlist))), master), nil
+		case video:
+			playlist := "#EXTM3U\n#EXTINF:1,\nsegment.ts\n#EXT-X-ENDLIST\n"
+			return mediaServedAt(fakeMedia(http.StatusOK, playlist, nil, int64(len(playlist))), videoFinal), nil
+		case audio:
+			playlist := "#EXTM3U\n#EXTINF:1,\naudio.ts\n#EXT-X-ENDLIST\n"
+			return fakeMedia(http.StatusOK, playlist, nil, int64(len(playlist))), nil
+		default:
+			return nil, fmt.Errorf("unexpected playlist %q", address)
+		}
+	}
+	v, a, err := resolveHLSWithAudio(context.Background(), fetch, entry)
+	if err != nil || len(v) != 1 || v[0].url != "https://delivery.example/stream/segment.ts?signature=video" ||
+		len(a) != 1 || a[0].url != "https://delivery.example/clip/audio.ts?signature=master" {
+		t.Fatalf("incorrect HLS redirect: video=%+v audio=%+v err=%v", v, a, err)
 	}
 }
 

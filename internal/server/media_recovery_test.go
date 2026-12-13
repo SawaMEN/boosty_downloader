@@ -4,9 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/SawaMEN/boosty_downloader/internal/boosty"
@@ -93,6 +97,73 @@ func TestSegmentRetryAfterShortBody(t *testing.T) {
 	data, err := os.ReadFile(path)
 	if err != nil || string(data) != "0123456789" {
 		t.Fatal("retry mixed segment bytes")
+	}
+}
+
+type interruptedMediaBody struct {
+	reader *strings.Reader
+}
+
+func (b interruptedMediaBody) Read(p []byte) (int, error) {
+	n, err := b.reader.Read(p)
+	if errors.Is(err, io.EOF) {
+		err = &net.OpError{Op: "read", Net: "tcp", Err: syscall.ECONNRESET}
+	}
+	return n, err
+}
+
+func TestDirectDownloadRetriesConnectionResetWithRange(t *testing.T) {
+	media := boosty.Media{Type: "file", URL: "https://cdn.example/download", Size: 10}
+	dest := filepath.Join(t.TempDir(), "file.bin")
+	calls := 0
+	fetch := func(_ context.Context, _, byteRange, ifRange string) (*http.Response, error) {
+		calls++
+		if calls == 1 {
+			res := fakeMedia(http.StatusOK, "", map[string]string{"ETag": `"v1"`}, 10)
+			res.Body = io.NopCloser(interruptedMediaBody{reader: strings.NewReader("hello")})
+			return res, nil
+		}
+		if byteRange != "bytes=5-" || ifRange != `"v1"` {
+			t.Fatalf("wrong Range or If-Range: %q %q", byteRange, ifRange)
+		}
+		return fakeMedia(http.StatusPartialContent, "world", map[string]string{
+			"ETag": `"v1"`, "Content-Range": "bytes 5-9/10",
+		}, 5), nil
+	}
+	size, hash, err := downloadMediaWithRecovery(context.Background(), fetch, nil, recoveryPost(t, media, true), media, dest, media.Size)
+	if err != nil || size != 10 || hash != shaText("helloworld") || calls != 2 {
+		t.Fatalf("connection reset did not resume: size=%d hash=%s calls=%d err=%v", size, hash, calls, err)
+	}
+}
+
+func TestDirectDownloadRestartsWhenRedirectTargetChanges(t *testing.T) {
+	media := boosty.Media{Type: "file", URL: "https://cdn.example/download", Size: 8}
+	dest := filepath.Join(t.TempDir(), "file.bin")
+	calls := 0
+	fetch := func(_ context.Context, _, byteRange, ifRange string) (*http.Response, error) {
+		calls++
+		switch calls {
+		case 1:
+			return mediaServedAt(fakeMedia(http.StatusOK, "old", map[string]string{"ETag": `"v1"`}, 8),
+				"https://cdn-a.example/files/old"), nil
+		case 2:
+			if byteRange != "bytes=3-" || ifRange != `"v1"` {
+				t.Fatalf("wrong Range or If-Range: %q %q", byteRange, ifRange)
+			}
+			return mediaServedAt(fakeMedia(http.StatusPartialContent, "fresh", map[string]string{
+				"ETag": `"v1"`, "Content-Range": "bytes 3-7/8",
+			}, 5), "https://cdn-b.example/files/new"), nil
+		default:
+			if byteRange != "" || ifRange != "" {
+				t.Fatal("redirect target change did not force a full response")
+			}
+			return mediaServedAt(fakeMedia(http.StatusOK, "new-file", map[string]string{"ETag": `"v1"`}, 8),
+				"https://cdn-b.example/files/new"), nil
+		}
+	}
+	size, hash, err := downloadMediaWithRecovery(context.Background(), fetch, nil, recoveryPost(t, media, true), media, dest, media.Size)
+	if err != nil || size != 8 || hash != shaText("new-file") || calls != 3 {
+		t.Fatalf("redirect target change did not restart: size=%d hash=%s calls=%d err=%v", size, hash, calls, err)
 	}
 }
 

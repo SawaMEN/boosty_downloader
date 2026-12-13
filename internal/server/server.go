@@ -354,17 +354,13 @@ func (a *App) queueJob(id string) bool {
 func (a *App) worker() {
 	var running sync.WaitGroup
 	defer running.Wait()
-	finished := make(chan struct{}, 4)
+	finished := make(chan struct{}, maxArchiveWorkers)
 	active := 0
 	ticker := time.NewTicker(2 * time.Second)
 	defer ticker.Stop()
 	for {
-		limit := 1
-		if configured := a.accounts.policy().ArchiveWorkers; configured != nil {
-			limit = *configured
-		}
 		var queue <-chan string
-		if active < limit {
+		if active < a.accounts.archiveWorkerLimit() {
 			queue = a.queue
 		}
 		select {
@@ -377,7 +373,8 @@ func (a *App) worker() {
 			a.recoverOrphanedDownloads(time.Now().UTC())
 		case <-queue:
 		}
-		for active < limit && a.ctx.Err() == nil {
+		// The limit may have changed while waiting for a queue signal.
+		for a.ctx.Err() == nil && active < a.accounts.archiveWorkerLimit() {
 			// Claim synchronously so concurrent workers cannot choose the
 			// same job. A canceled or stale wake may have no queued job.
 			job, ctx, run, ok := a.startDownload("")

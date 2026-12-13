@@ -24,9 +24,17 @@ const maxArchiveMediaSize int64 = 10 << 30
 type mediaFetcher func(context.Context, string, string, string) (*http.Response, error)
 
 type partialMedia struct {
-	Validator string `json:"validator"`
-	Total     int64  `json:"total"`
-	URLSHA256 string `json:"urlSha256"`
+	Validator      string `json:"validator"`
+	Total          int64  `json:"total"`
+	URLSHA256      string `json:"urlSha256"`
+	FinalURLSHA256 string `json:"finalUrlSha256"`
+}
+
+func mediaResponseURL(res *http.Response, requested string) string {
+	if res.Request != nil && res.Request.URL != nil {
+		return res.Request.URL.String()
+	}
+	return requested
 }
 
 func usableValidator(h http.Header) string {
@@ -130,8 +138,11 @@ func fileDigestContext(ctx context.Context, path string) (int64, string, error) 
 }
 
 func verifyAsset(path string, asset ArchiveAsset) (bool, error) {
-	if asset.SHA256 == "" || len(asset.SHA256) != 64 || asset.Size < 0 {
+	if len(asset.SHA256) != 64 {
 		return false, nil // Older archives have no digest and must be revalidated by downloading.
+	}
+	if !asset.validSize() {
+		return false, nil
 	}
 	info, err := os.Lstat(path)
 	if os.IsNotExist(err) {
@@ -164,6 +175,7 @@ func downloadFile(ctx context.Context, clientMedia mediaFetcher, raw, dest strin
 	}
 	tmp, sidecar := dest+".part", dest+".part.meta"
 	urlHash := partialMediaURLHash(raw)
+	video := strings.EqualFold(filepath.Ext(dest), ".mp4")
 	var state partialMedia
 	var existing int64
 	resetPartial := func() error {
@@ -190,7 +202,8 @@ func downloadFile(ctx context.Context, clientMedia mediaFetcher, raw, dest strin
 		state, metaErr = readPartialMedia(sidecar)
 		h := http.Header{"Etag": []string{state.Validator}}
 		if metaErr != nil || usableValidator(h) != state.Validator || state.Validator == "" ||
-			state.URLSHA256 != urlHash || state.Total <= existing || state.Total > maxArchiveMediaSize ||
+			state.URLSHA256 != urlHash || !validCheckpointSHA256(state.FinalURLSHA256) ||
+			state.Total <= existing || state.Total > maxArchiveMediaSize ||
 			existing <= 0 || (expected > 0 && state.Total != expected) {
 			existing = 0
 			if err := resetPartial(); err != nil {
@@ -223,7 +236,7 @@ func downloadFile(ctx context.Context, clientMedia mediaFetcher, raw, dest strin
 	if strings.Contains(ct, "mpegurl") || ct == "application/dash+xml" || ct == "application/vnd.ms-sstr+xml" {
 		return 0, "", errors.New("HLS/DASH требует отдельного загрузчика сегментов")
 	}
-	if strings.HasSuffix(strings.ToLower(dest), ".mp4") && (ct == "text/html" || ct == "application/json" || ct == "text/plain") {
+	if video && (ct == "text/html" || ct == "application/json" || ct == "text/plain") {
 		return 0, "", errors.New("CDN вернул страницу вместо видео")
 	}
 
@@ -232,6 +245,7 @@ func downloadFile(ctx context.Context, clientMedia mediaFetcher, raw, dest strin
 		return retryFresh("CDN вернул закодированное представление")
 	}
 	total, responseBytes := int64(-1), res.ContentLength
+	finalURLHash := partialMediaURLHash(mediaResponseURL(res, raw))
 	if res.StatusCode == http.StatusPartialContent {
 		if existing == 0 {
 			return retryFresh("CDN вернул незапрошенный диапазон")
@@ -247,6 +261,9 @@ func downloadFile(ctx context.Context, clientMedia mediaFetcher, raw, dest strin
 		}
 		if state.Total != total || usableValidator(res.Header) != state.Validator {
 			return retryFresh("CDN не подтвердил прежний размер и сильный ETag")
+		}
+		if state.FinalURLSHA256 != finalURLHash {
+			return retryFresh("конечный адрес CDN изменился")
 		}
 	} else {
 		// An ignored If-Range means the server sent a fresh complete object.
@@ -267,7 +284,10 @@ func downloadFile(ctx context.Context, clientMedia mediaFetcher, raw, dest strin
 		if err := resetPartial(); err != nil {
 			return 0, "", err
 		}
-		state = partialMedia{Validator: usableValidator(res.Header), Total: total, URLSHA256: urlHash}
+		state = partialMedia{
+			Validator: usableValidator(res.Header), Total: total,
+			URLSHA256: urlHash, FinalURLSHA256: finalURLHash,
+		}
 		if state.Validator != "" && state.Total > 0 {
 			if err := writeJSON(sidecar, state); err != nil {
 				return 0, "", err
@@ -338,6 +358,9 @@ func downloadFile(ctx context.Context, clientMedia mediaFetcher, raw, dest strin
 	}
 	if expected > 0 && size != expected {
 		return 0, "", errors.New("несовпадение размера с метаданными Boosty")
+	}
+	if video && size == 0 {
+		return retryFresh("CDN вернул пустое видео")
 	}
 	hashedSize, digest, err := fileDigestContext(ctx, tmp)
 	if ctx.Err() != nil {

@@ -162,7 +162,7 @@ func TestSQLFirstWorkerClaimsDoNotAdvanceStaleGenerations(t *testing.T) {
 		t.Fatal(err)
 	}
 	sqlFirstCorruptArchiveIndex(t, meta)
-	if _, ok := s.claimQueued(id); ok {
+	if _, ok := s.claimQueued(id, nil); ok {
 		t.Fatal("archive worker started with invalid SQL index")
 	}
 	if _, ok := s.claimImport(importID); ok {

@@ -60,6 +60,25 @@ func TestDASHSegmentList(t *testing.T) {
 		t.Fatalf("%+v %+v %v", v, a, e)
 	}
 }
+
+func TestDASHResolvesRedirectedManifest(t *testing.T) {
+	const entry = "https://cdn.example/manifest.mpd"
+	const final = "https://delivery.example/clip/manifest.mpd?signature=mpd"
+	const manifest = `<MPD type="static" mediaPresentationDuration="PT1S"><BaseURL>track/</BaseURL><Period><AdaptationSet mimeType="video/mp4"><Representation bandwidth="100" id="v"><SegmentList><Initialization sourceURL="init.mp4"/><SegmentURL media="seg1.m4s"/></SegmentList></Representation></AdaptationSet></Period></MPD>`
+	fetch := func(_ context.Context, address, _, _ string) (*http.Response, error) {
+		if address != entry {
+			t.Fatalf("unexpected manifest request: %s", address)
+		}
+		return mediaServedAt(fakeMedia(http.StatusOK, manifest, nil, int64(len(manifest))), final), nil
+	}
+	video, audio, err := resolveDASH(context.Background(), fetch, entry)
+	if err != nil || audio != nil || len(video.segments) != 1 ||
+		video.init != "https://delivery.example/clip/track/init.mp4?signature=mpd" ||
+		video.segments[0] != "https://delivery.example/clip/track/seg1.m4s?signature=mpd" {
+		t.Fatalf("incorrect DASH redirect: video=%+v audio=%+v err=%v", video, audio, err)
+	}
+}
+
 func fragmented(t *testing.T, ffmpeg, dir, kind string) ([]byte, [][]byte) {
 	t.Helper()
 	output := filepath.Join(dir, kind+".mp4")

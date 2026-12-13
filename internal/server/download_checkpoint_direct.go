@@ -35,7 +35,7 @@ func (c directDownloadCheckpoint) valid(fingerprint string) bool {
 	return c.Version == 1 && validCheckpointSHA256(fingerprint) &&
 		c.Job == fingerprint && c.Size > 0 && c.Size < c.Partial.Total &&
 		c.Partial.Total <= maxArchiveMediaSize && validCheckpointSHA256(c.SHA256) &&
-		validCheckpointSHA256(c.Partial.URLSHA256) &&
+		validCheckpointSHA256(c.Partial.URLSHA256) && validCheckpointSHA256(c.Partial.FinalURLSHA256) &&
 		c.Partial.Validator != "" && usableValidator(h) == c.Partial.Validator
 }
 
@@ -202,7 +202,7 @@ func persistDirectDownloadCheckpoint(ctx context.Context, root string, j Job, qu
 }
 
 // Restore only into an empty private stage. The existing HTTP range logic
-// still checks the current URL, strong ETag and Content-Range before reuse.
+// still checks the requested and final URLs, strong ETag and Content-Range.
 // Keep the original checkpoint until the caller durably completes the job.
 func restoreDirectDownloadCheckpoint(ctx context.Context, root string, j Job, quality, asset, dest string) (err error) {
 	fingerprint, err := downloadCheckpointFingerprint(j, quality)

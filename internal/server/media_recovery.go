@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"syscall"
 	"time"
 
 	"github.com/SawaMEN/boosty_downloader/internal/boosty"
@@ -37,7 +38,8 @@ func mediaTemporary(err error) bool {
 		return false
 	}
 	var network net.Error
-	return errors.Is(err, errMediaIncomplete) || errors.Is(err, io.ErrUnexpectedEOF) ||
+	return errors.Is(err, errMediaIncomplete) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, io.EOF) ||
+		errors.Is(err, syscall.ECONNRESET) || errors.Is(err, syscall.ECONNABORTED) || errors.Is(err, syscall.EPIPE) ||
 		(errors.As(err, &network) && network.Timeout())
 }
 

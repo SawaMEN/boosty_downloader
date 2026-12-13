@@ -49,7 +49,7 @@ func TestStorageJobOwnershipBoundaries(t *testing.T) {
 	}
 	mutate(duplicate)
 	check()
-	claimed, ok := s.claimQueued(job.ID)
+	claimed, ok := s.claimQueued(job.ID, nil)
 	if !ok {
 		t.Fatal("claim failed")
 	}

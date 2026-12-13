@@ -82,7 +82,7 @@ func dashPeriodDurations(doc dashMPD) ([]float64, error) {
 }
 
 func resolveDASHPresentation(ctx context.Context, fetch mediaFetcher, raw string) ([]dashPeriodPlan, error) {
-	b, err := fetchHLSBytes(ctx, fetch, raw, maxHLSManifestBytes)
+	b, raw, err := fetchMediaManifest(ctx, fetch, raw)
 	if err != nil {
 		return nil, err
 	}

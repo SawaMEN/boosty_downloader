@@ -227,9 +227,7 @@ func servePlaybackManifest(w http.ResponseWriter, ctx context.Context, c *boosty
 		fail(w, 502, "не удалось прочитать плейлист Boosty")
 		return
 	}
-	if res.Request != nil && res.Request.URL != nil {
-		address = res.Request.URL.String()
-	}
+	address = mediaResponseURL(res, address)
 	manifest, err := rewritePlaybackManifest(raw, address, depth, expires, tickets)
 	if err != nil {
 		fail(w, 502, errPlaybackManifest.Error())

@@ -67,7 +67,7 @@ type hlsAudioGroup struct {
 // resolveHLSWithAudio extends the original finite-HLS implementation with
 // standalone AUDIO renditions, keeping segment downloads in the safe transport.
 func resolveHLSWithAudio(ctx context.Context, fetch mediaFetcher, raw string) ([]hlsPart, []hlsPart, error) {
-	data, err := fetchHLSBytes(ctx, fetch, raw, maxHLSManifestBytes)
+	data, raw, err := fetchMediaManifest(ctx, fetch, raw)
 	if err != nil {
 		return nil, nil, err
 	}

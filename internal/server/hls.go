@@ -240,46 +240,47 @@ func parseHLS(raw []byte, parent string) (hlsList, error) {
 	return result, nil
 }
 
-func fetchHLSBytes(ctx context.Context, fetch mediaFetcher, raw string, max int64) ([]byte, error) {
+func fetchMediaManifest(ctx context.Context, fetch mediaFetcher, raw string) ([]byte, string, error) {
 	var data []byte
+	var address string
 	_, err := retryMediaSegment(ctx, func() (int64, error) {
 		var fetchErr error
-		data, fetchErr = fetchHLSBytesOnce(ctx, fetch, raw, max)
+		data, address, fetchErr = fetchMediaManifestOnce(ctx, fetch, raw)
 		return int64(len(data)), fetchErr
 	})
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
-	return data, nil
+	return data, address, nil
 }
 
-func fetchHLSBytesOnce(ctx context.Context, fetch mediaFetcher, raw string, max int64) ([]byte, error) {
+func fetchMediaManifestOnce(ctx context.Context, fetch mediaFetcher, raw string) ([]byte, string, error) {
 	res, err := fetch(ctx, raw, "", "")
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
-		return nil, &mediaHTTPError{status: res.StatusCode}
+		return nil, "", &mediaHTTPError{status: res.StatusCode}
 	}
-	if res.ContentLength > max {
-		return nil, errors.New("HLS: превышен размер сегмента или плейлиста")
+	if res.ContentLength > maxHLSManifestBytes {
+		return nil, "", errors.New("CDN: превышен размер плейлиста")
 	}
 	contentType := strings.ToLower(res.Header.Get("Content-Type"))
 	if strings.HasPrefix(contentType, "text/html") || strings.HasPrefix(contentType, "application/json") {
-		return nil, errors.New("HLS CDN вернул страницу вместо медиа")
+		return nil, "", errors.New("CDN вернул страницу вместо плейлиста")
 	}
-	b, err := io.ReadAll(io.LimitReader(res.Body, max+1))
+	b, err := io.ReadAll(io.LimitReader(res.Body, maxHLSManifestBytes+1))
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
-	if int64(len(b)) > max {
-		return nil, errors.New("HLS: превышен размер сегмента или плейлиста")
+	if len(b) > maxHLSManifestBytes {
+		return nil, "", errors.New("CDN: превышен размер плейлиста")
 	}
-	if res.ContentLength >= 0 && int64(len(b)) != res.ContentLength {
-		return nil, errMediaIncomplete
+	if len(b) == 0 || res.ContentLength >= 0 && int64(len(b)) != res.ContentLength {
+		return nil, "", errMediaIncomplete
 	}
-	return b, nil
+	return b, mediaResponseURL(res, raw), nil
 }
 
 // Segments are streamed to disk; even a 512 MiB segment never occupies 512 MiB
@@ -357,16 +358,20 @@ func resolveHLSFromPlaylist(ctx context.Context, fetch mediaFetcher, raw string,
 		if seen[raw] {
 			return nil, errors.New("HLS: циклический плейлист")
 		}
-		seen[raw] = true
+		requested := raw
 		b := initial
 		initial = nil
 		if b == nil {
 			var e error
-			b, e = fetchHLSBytes(ctx, fetch, raw, maxHLSManifestBytes)
+			b, raw, e = fetchMediaManifest(ctx, fetch, raw)
 			if e != nil {
 				return nil, e
 			}
+			if seen[raw] {
+				return nil, errors.New("HLS: циклический плейлист")
+			}
 		}
+		seen[requested], seen[raw] = true, true
 		playlist, e := parseHLS(b, raw)
 		if e != nil {
 			return nil, e

@@ -110,13 +110,6 @@ func segmentIdentityEncoding(h http.Header) bool {
 	return encoding == "" || strings.EqualFold(encoding, "identity")
 }
 
-func segmentResponseURL(res *http.Response, raw string) string {
-	if res.Request != nil && res.Request.URL != nil {
-		return res.Request.URL.String()
-	}
-	return raw
-}
-
 func rememberCachedSegment(ctx context.Context, key videoSegmentKey, source string, res *http.Response, n, total int64) {
 	cache, _ := ctx.Value(verifiedSegmentCacheKey{}).(*verifiedSegmentCache)
 	if cache == nil {
@@ -130,7 +123,7 @@ func rememberCachedSegment(ctx context.Context, key videoSegmentKey, source stri
 		len(cache.entries) >= verifiedSegmentCacheMaxEntries {
 		return
 	}
-	finalURL := segmentResponseURL(res, key.url)
+	finalURL := mediaResponseURL(res, key.url)
 	if cache.persistent {
 		key.url = partialMediaURLHash(key.url)
 		finalURL = partialMediaURLHash(finalURL)
@@ -204,7 +197,7 @@ func reuseCachedSegment(ctx context.Context, fetch mediaFetcher, key videoSegmen
 	defer res.Body.Close()
 	start, end, total, rangeErr := parseByteRange(res.Header.Get("Content-Range"))
 	tag := strongSegmentETag(res.Header)
-	finalURL := segmentResponseURL(res, raw)
+	finalURL := mediaResponseURL(res, raw)
 	if cache.persistent {
 		finalURL = partialMediaURLHash(finalURL)
 	}

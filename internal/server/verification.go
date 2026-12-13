@@ -63,7 +63,7 @@ func verifyArchiveContext(ctx context.Context, base, author, post string) (Archi
 			return ArchiveVerification{}, err
 		}
 		v := AssetVerification{Filename: asset.Filename, Size: asset.Size}
-		if !safeArchivePart(asset.Filename) || asset.Size < 0 || counts[asset.Filename] != 1 {
+		if !safeArchivePart(asset.Filename) || !asset.validSize() || counts[asset.Filename] != 1 {
 			v.State = "damaged"
 		} else {
 			// openArchiveRegular pins every directory and final file using

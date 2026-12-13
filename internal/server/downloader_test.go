@@ -23,6 +23,57 @@ func fakeMedia(status int, data string, headers map[string]string, length int64)
 }
 func shaText(s string) string { sum := sha256.Sum256([]byte(s)); return hex.EncodeToString(sum[:]) }
 
+func mediaServedAt(res *http.Response, address string) *http.Response {
+	res.Request, _ = http.NewRequest(http.MethodGet, address, nil)
+	return res
+}
+
+func TestEmptyDirectVideoPreservesExistingFile(t *testing.T) {
+	for _, length := range []int64{0, -1} {
+		t.Run(fmt.Sprint(length), func(t *testing.T) {
+			dest := filepath.Join(t.TempDir(), "movie.mp4")
+			if err := os.WriteFile(dest, []byte("previous"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			fetch := func(context.Context, string, string, string) (*http.Response, error) {
+				return fakeMedia(http.StatusOK, "", map[string]string{"Content-Type": "video/mp4"}, length), nil
+			}
+			if _, _, err := downloadVideoFile(context.Background(), fetch, "https://cdn.example/movie.mp4", dest); !errors.Is(err, errMediaIncomplete) {
+				t.Fatalf("empty response must be retriable, got %v", err)
+			}
+			if body, err := os.ReadFile(dest); err != nil || string(body) != "previous" {
+				t.Fatalf("old video replaced: %q, %v", body, err)
+			}
+		})
+	}
+}
+
+func TestArchiveVerificationFlagsLegacyEmptyVideo(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, "media"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	assets := []ArchiveAsset{
+		{Filename: "empty.mp4", Type: "ok_video", SHA256: shaText("")},
+		{Filename: "empty.txt", Type: "file", SHA256: shaText("")},
+	}
+	for _, asset := range assets {
+		if err := os.WriteFile(filepath.Join(dir, "media", asset.Filename), nil, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(dir, "index.html"), []byte("<h1>Archive</h1>"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeJSON(filepath.Join(dir, "manifest.json"), ArchiveManifest{Assets: assets}); err != nil {
+		t.Fatal(err)
+	}
+	result, err := verifyArchive(dir)
+	if err != nil || result.Valid || result.Damaged != 1 || result.Verified != 1 || result.Items[0].State != "damaged" {
+		t.Fatalf("incorrect legacy archive verification: %+v %v", result, err)
+	}
+}
+
 func TestDownloadInterruptedResumesWithETag(t *testing.T) {
 	dest := filepath.Join(t.TempDir(), "movie.mp4")
 	calls := 0

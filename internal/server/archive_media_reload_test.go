@@ -80,7 +80,7 @@ func TestReloadQueuePersistenceAndCheckpointIdentity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	current, ok = reopened.claimQueued(job.ID)
+	current, ok = reopened.claimQueued(job.ID, nil)
 	if !ok || !slices.Equal(current.ReloadMedia, []string{key}) {
 		t.Fatal("selection lost on restart")
 	}
