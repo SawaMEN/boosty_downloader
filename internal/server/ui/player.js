@@ -14,8 +14,9 @@ function formatVideoTime(value) {
   return minutes < 60 ? minutes + ':' + end : Math.floor(minutes / 60) + ':' + pad(minutes % 60) + ':' + end;
 }
 
-const orbitaAssetVersion = document.currentScript?.src
-  ? new URL(document.currentScript.src).search : '';
+const playerScript = document.currentScript;
+const orbitaAssetVersion = playerScript?.src ? new URL(playerScript.src).search : '';
+const orbitaIntegrity = playerScript?.dataset.orbitaIntegrity;
 let orbitaAssets;
 
 function loadOrbitaPlayer() {
@@ -26,8 +27,7 @@ function loadOrbitaPlayer() {
       const path = '/ui/orbita-player.' + extension + orbitaAssetVersion;
       if (isScript) {
         asset.src = path;
-        const integrity = document.querySelector('meta[name="bd-orbita-integrity"]')?.content;
-        if (integrity) asset.integrity = integrity;
+        if (orbitaIntegrity) asset.integrity = orbitaIntegrity;
       } else {
         asset.rel = 'stylesheet';
         asset.href = path;
@@ -126,17 +126,21 @@ function bindVideoPlayer(root) {
   if (video.readyState >= 1) onMetadata();
 
   // An extracted archive still plays with the browser's native controls.
-  if (!['https:', 'http:'].includes(location.protocol) || (!orbitaAssetVersion && !root.classList.contains('archive-player'))) return;
-  const nativePlaying = () => !video.paused && video.readyState >= 1;
+  if (!['https:', 'http:'].includes(location.protocol) || !orbitaAssetVersion) return;
   loadOrbitaPlayer().then(async () => {
-    if (!root.isConnected || nativePlaying()) return;
+    if (!root.isConnected) return;
     const hls = root.dataset.videoHls;
+    const fileOptions = quality ? Array.from(quality.options, option => ({
+      src:option.value, label:option.textContent
+    })) : [];
     const source = video.getAttribute('src');
-    const direct = source && source !== hls ? {src:source, type:'video/mp4'} : null;
+    const file = source === hls ? fileOptions.find(option => option.src !== hls)?.src : source;
+    const direct = file ? {src:file, type:'video/mp4'} : null;
     const target = document.createElement('div');
     target.className = 'orbita-player-view';
     const controller = await globalThis.BoostyOrbita.create(target, {
-      direct, hls, poster:video.poster, title:video.getAttribute('aria-label') || 'Видео',
+      direct, hls, fileOptions, archive:root.classList.contains('archive-player'),
+      poster:video.poster, title:video.getAttribute('aria-label') || 'Видео',
       chapters:chapters.map(button => ({
         startTime:Number(button.dataset.seekTime),
         text:button.lastElementChild?.textContent || ''
@@ -145,24 +149,20 @@ function bindVideoPlayer(root) {
       volume:preference(':volume', video.volume),
       playbackRate:preference(':rate', video.playbackRate),
       onTime:saveTime, onRate:value => save(':rate', value), onVolume:value => save(':volume', value),
-      onFallback:src => { if (quality) quality.value = src; },
+      onSourceChange:() => { if (warning) warning.hidden = true; },
       onError:error, onEnded:ended
     });
-    if (!root.isConnected || nativePlaying()) {
+    if (!root.isConnected) {
       controller.destroy();
       return;
     }
-    if (pending || !video.paused) controller.seek(pending?.time ?? (video.currentTime || saved), pending?.resume ?? true);
+    if (pending || !video.paused) controller.seek(pending?.time ?? (video.currentTime || saved), pending?.resume ?? !video.paused);
     if (warning) warning.hidden = true;
     bdPlayers.set(root, controller.seek);
-    if (rate) rate.closest('label').hidden = true;
-    if (quality) {
-      if (controller.adaptive) quality.value = hls;
-      quality.onchange = () => {
-        if (warning) warning.hidden = true;
-        controller.switchFile(quality.value, quality.value === hls);
-      };
-    }
+    rate?.closest('label')?.remove();
+    quality?.closest('label')?.remove();
+    const toolbar = root.querySelector('.video-toolbar');
+    if (toolbar && !toolbar.childElementCount) toolbar.remove();
     video.removeEventListener('error', error);
     video.replaceWith(target);
     video.removeAttribute('src');

@@ -109,7 +109,7 @@ func serveArchiveRegular(w http.ResponseWriter, r *http.Request, base, relative 
 		return
 	}
 	if relative == "index.html" {
-		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src "+archivePlaybackCSP+" "+legacyArchivePlaybackCSP+" '"+orbitaPlayerIntegrity+"'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src "+archivePlaybackCSP+" '"+orbitaPlayerIntegrity+"'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Cache-Control", "private, no-store")
 		http.ServeContent(w, r, "index.html", info.ModTime(), archiveIndexView(file, info.Size()))

@@ -73,6 +73,22 @@ func TestPostVideoChaptersAndArchivePlayback(t *testing.T) {
 	if !ok || !closed || archivePlaybackCSP != "'sha256-"+base64.StdEncoding.EncodeToString(digest[:])+"'" {
 		t.Fatal("the generated archive player does not match the CSP")
 	}
+	dir := t.TempDir()
+	index := filepath.Join(dir, "index.html")
+	if err := os.WriteFile(index, html.Bytes(), 0600); err != nil {
+		t.Fatal(err)
+	}
+	view := httptest.NewRecorder()
+	serveArchiveRegular(view, httptest.NewRequest(http.MethodGet, "/index.html", nil), dir, "index.html")
+	loader := `<script src="/ui/player.js?v=` + uiVersion + `" integrity="` + archivePlaybackIntegrity +
+		`" data-orbita-integrity="` + orbitaPlayerIntegrity + `"></script>`
+	if rendered := view.Body.String(); view.Code != 200 || len(rendered) != len(page) ||
+		!strings.Contains(rendered, loader) || strings.Contains(rendered, script) {
+		t.Fatal("the archived page did not use the current embedded player")
+	}
+	if snapshot, err := os.ReadFile(index); err != nil || !bytes.Equal(snapshot, html.Bytes()) {
+		t.Fatalf("the portable snapshot was modified: %v", err)
+	}
 
 	post.Data = append(post.Data, json.RawMessage(`{"type":"ok_video","id":"second","duration":90}`))
 	chapters = postVideoChapters(postContentBlocks(post), boosty.ExtractMedia(post))

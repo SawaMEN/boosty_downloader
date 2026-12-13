@@ -56,7 +56,7 @@ type commentView struct {
 
 const postHTML = `<!doctype html>
 <html lang="ru"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer">
-<title>{{.Title}}</title>{{if hasVideo .Blocks}}<meta name="bd-orbita-integrity" content="{{orbitaIntegrity}}">{{end}}<style>
+<title>{{.Title}}</title><style>
 :root {
   color-scheme: dark;
   --bg: #090e1c;

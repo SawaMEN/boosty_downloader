@@ -859,15 +859,19 @@ class BrowserE2E(unittest.TestCase):
         page.wait_for_function("() => document.querySelector('#postBlocks media-player video').currentTime >= 5")
         expect(page.locator(".video-chapter[aria-current]")).to_contain_text("Середина")
         self.assertAlmostEqual(video.evaluate("node => { node.pause(); return node.currentTime; }"), 5, delta=0.8)
+        page.wait_for_function("""() => {
+            const player = document.querySelector('#postBlocks media-player');
+            return player.paused && player.state.canPlay && !player.state.seeking;
+        }""")
+        expect(player.locator(".vds-time-slider .vds-slider-thumb")).to_have_css("opacity", "1")
+        expect(page.locator("#postBlocks .video-toolbar select")).to_have_count(0)
 
-        player.hover()
         settings = player.locator(".vds-settings-menu media-menu-button")
-        settings.click()
+        settings.press("Enter")
         page.get_by_role("slider", name="Скорость", exact=True).press("Shift+ArrowRight")
         page.wait_for_function("() => document.querySelector('#postBlocks media-player video').playbackRate === 1.5")
-        if settings.get_attribute("aria-expanded") == "true":
-            settings.click()
-        page.get_by_label("Качество видео").select_option(label="480p")
+        quality = page.get_by_role("menuitemradio", name="480p", exact=True)
+        quality.click()
         page.wait_for_function("""() => {
             const video = document.querySelector('#postBlocks media-player video');
             return video.readyState >= 1 && video.currentSrc.includes('quality=medium') && video.currentTime >= 5;
@@ -875,6 +879,15 @@ class BrowserE2E(unittest.TestCase):
         self.assertAlmostEqual(video.evaluate("node => node.currentTime"), 5, delta=0.8)
         self.assertEqual(video.evaluate("node => node.playbackRate"), 1.5)
         self.assertTrue(video.evaluate("node => node.paused"))
+        expect(quality).to_have_attribute("aria-checked", "true")
+        if settings.get_attribute("aria-expanded") == "true":
+            settings.click()
+        page.locator(".video-time-link").click()
+        page.wait_for_function("""() => {
+            const player = document.querySelector('#postBlocks media-player');
+            return !player.paused && !player.querySelector('.vds-controls').hasAttribute('data-visible');
+        }""")
+        expect(player.locator(".vds-time-slider .vds-slider-thumb")).to_be_visible()
 
     def test_subscription_filter_preserves_details_and_respects_batch_limit(self):
         page = self.page

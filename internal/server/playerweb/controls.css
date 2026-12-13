@@ -1,0 +1,47 @@
+.orbita-player-view .vds-time-slider {
+  --media-slider-track-height: 7px;
+  --media-slider-focused-track-height: 9px;
+  --media-slider-track-bg: #47546b;
+  --media-slider-track-progress-bg: #9daac0;
+  --media-slider-track-fill-bg: #ffc96f;
+  --media-slider-thumb-size: 16px;
+  --media-slider-focused-thumb-size: 19px;
+  --media-slider-thumb-bg: #fff0cc;
+  --media-slider-thumb-border: 2px solid #182238;
+}
+
+.orbita-player-view .vds-time-slider .vds-slider-thumb {
+  opacity: 1;
+  z-index: 3;
+  filter: drop-shadow(0 1px 3px #000b);
+}
+
+.orbita-player-view [data-can-play]:not([data-started]) .vds-video-layout[data-sm]
+  .vds-controls[data-visible] .vds-controls-group:first-child {
+  opacity: 1;
+  visibility: visible;
+}
+
+.orbita-player-view [data-can-play] .vds-controls:not([data-visible]) {
+  opacity: 1;
+}
+
+.orbita-player-view [data-can-play] .vds-controls:not([data-visible]) .vds-time-slider {
+  --media-slider-track-height: 5px;
+  --media-slider-thumb-size: 13px;
+  visibility: visible;
+  pointer-events: none;
+}
+
+.orbita-file-option-check {
+  flex: 0 0 1rem;
+  visibility: hidden;
+}
+
+.orbita-file-option[aria-checked='true'] .orbita-file-option-check {
+  visibility: visible;
+}
+
+.orbita-file-option.vds-radio {
+  padding-inline-start: var(--item-padding);
+}
