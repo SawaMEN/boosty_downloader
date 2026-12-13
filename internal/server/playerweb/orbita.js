@@ -5,8 +5,8 @@ import 'vidstack/player/styles/default/layouts/video.css';
 import './controls.css';
 import translations from './ru.js';
 
-function addFileOptions(player, options, label, initialSource, selectSource) {
-  if (options.length < 2) return () => {};
+function fileOptionsSection(options, label, initialSource, selectSource) {
+  if (options.length < 2) return null;
   const section = document.createElement('section');
   section.className = 'vds-menu-section';
   const heading = document.createElement('div');
@@ -31,15 +31,80 @@ function addFileOptions(player, options, label, initialSource, selectSource) {
     if (event.trigger) selectSource(event.detail);
   });
   section.append(heading, group);
+  return {section, group};
+}
+
+function sliderSection(label, tag, attributes = {}) {
+  const section = document.createElement('section');
+  section.className = 'vds-menu-section';
+  const title = document.createElement('div');
+  title.className = 'vds-menu-section-title';
+  const value = document.createElement('span');
+  value.className = 'vds-menu-section-value';
+  title.append(label, value);
+
+  const body = document.createElement('div');
+  body.className = 'vds-menu-section-body';
+  const row = document.createElement('div');
+  row.className = 'vds-menu-item vds-menu-slider-item';
+  const slider = document.createElement(tag);
+  slider.className = 'vds-slider';
+  slider.setAttribute('aria-label', label);
+  for (const [name, setting] of Object.entries(attributes)) slider.setAttribute(name, setting);
+  for (const className of ['vds-slider-track', 'vds-slider-track vds-slider-track-fill', 'vds-slider-thumb']) {
+    const part = document.createElement('div');
+    part.className = className;
+    slider.append(part);
+  }
+  row.append(slider);
+  body.append(row);
+  section.append(title, body);
+  return {section, body, value};
+}
+
+function mountPlaybackMenu(player, initialRate, adaptive, files) {
+  const speed = sliderSection(translations.Speed, 'media-speed-slider',
+    {min:0.25, max:3, step:0.25, 'key-step':0.25});
+  const showRate = rate => { speed.value.textContent = rate === 1 ? translations.Normal : rate + '×'; };
+  showRate(initialRate);
+  player.addEventListener('rate-change', event => showRate(event.detail));
+
+  const sections = [speed.section];
+  if (adaptive) {
+    const quality = sliderSection(translations.Quality, 'media-quality-slider');
+    const label = document.createElement('label');
+    label.className = 'orbita-auto-quality';
+    const auto = document.createElement('input');
+    auto.type = 'checkbox';
+    label.append(auto, translations.Auto);
+    quality.body.append(label);
+    const qualities = player.qualities;
+    const syncQuality = () => {
+      quality.section.hidden = qualities.readonly || qualities.length < 2;
+      quality.value.textContent = qualities.selected?.height ? qualities.selected.height + 'p' : '';
+      auto.checked = qualities.auto;
+      auto.disabled = !qualities.selected;
+    };
+    auto.addEventListener('change', event => {
+      if (auto.checked) qualities.autoSelect(event);
+      else if (qualities.selected) qualities.selected.selected = true;
+      syncQuality();
+    });
+    for (const event of ['add', 'remove', 'change', 'auto-change', 'readonly-change']) {
+      qualities.addEventListener(event, syncQuality);
+    }
+    syncQuality();
+    sections.push(quality.section);
+  }
+  if (files) sections.push(files.section);
+  // Keep the sections across menu renders. The default layout rebuilds its
+  // contents lazily and can discard control elements during an open menu.
   player.addEventListener('open', event => {
     const menu = event.composedPath()[0];
     if (!menu?.matches?.('.vds-settings-menu')) return;
-    // Vidstack can move the menu panel outside the player, including on mobile.
-    const button = menu.querySelector('media-menu-button');
-    const items = player.ownerDocument.getElementById(button?.getAttribute('aria-controls'));
-    if (items && section.parentElement !== items) items.append(section);
+    const items = menu.contentElement;
+    if (items && speed.section.parentElement !== items) items.append(...sections);
   }, true);
-  return src => { group.setAttribute('value', src); };
 }
 
 // The layout and HLS provider settings follow Orbita's initVideoPlayer.
@@ -80,9 +145,10 @@ async function create(target, options) {
     storage,
     preferNativeHLS:!jsHLS,
     layout:new VidstackPlayerLayout({
-      playbackRates:{min:0.25, max:3, step:0.25},
       colorScheme:'dark',
       flatSettingsMenu:true,
+      noMediaSpeed:true,
+      noMediaQuality:true,
       noAudioGain:true,
       noCaptions:true,
       noKeyboardAnimations:true,
@@ -105,9 +171,10 @@ async function create(target, options) {
   let chaptersAdded = false;
   const choices = fileOptions.filter(option => option.src !== hls);
   if (adaptive && choices.length) choices.unshift({src:adaptive.src, label:'Авто (HLS)'});
-  const markSource = addFileOptions(player, choices,
+  const files = fileOptionsSection(choices,
     archive ? 'Версия видео' : adaptive ? 'Источник видео' : translations.Quality,
     source?.src, selectSource);
+  mountPlaybackMenu(player, playbackRate, adaptive, files);
   function selectSource(src) {
     if (src === adaptive?.src) changeSource(adaptive);
     else {
@@ -119,7 +186,7 @@ async function create(target, options) {
     if (source?.src === next.src) return;
     pending ??= {time:player.currentTime, resume:!player.paused};
     source = next;
-    markSource(next.src);
+    files?.group.setAttribute('value', next.src);
     onSourceChange();
     player.src = next;
   }

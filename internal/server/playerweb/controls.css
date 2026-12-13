@@ -45,3 +45,17 @@
 .orbita-file-option.vds-radio {
   padding-inline-start: var(--item-padding);
 }
+
+.orbita-auto-quality {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 2px;
+  cursor: pointer;
+}
+
+.orbita-auto-quality input {
+  inline-size: 16px;
+  block-size: 16px;
+  accent-color: #ffc96f;
+}

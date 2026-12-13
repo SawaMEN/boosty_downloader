@@ -866,11 +866,15 @@ class BrowserE2E(unittest.TestCase):
         expect(player.locator(".vds-time-slider .vds-slider-thumb")).to_have_css("opacity", "1")
         expect(page.locator("#postBlocks .video-toolbar select")).to_have_count(0)
 
-        settings = player.locator(".vds-settings-menu media-menu-button")
-        settings.press("Enter")
-        page.get_by_role("slider", name="Скорость", exact=True).press("Shift+ArrowRight")
-        page.wait_for_function("() => document.querySelector('#postBlocks media-player video').playbackRate === 1.5")
+        settings = player.get_by_role("button", name="Настройки", exact=True)
+        settings.click()
+        expect(settings).to_have_attribute("aria-expanded", "true")
         quality = page.get_by_role("menuitemradio", name="480p", exact=True)
+        expect(quality).to_be_visible()
+        speed = page.get_by_role("slider", name="Скорость", exact=True)
+        expect(speed).to_be_visible()
+        speed.press("Shift+ArrowRight")
+        page.wait_for_function("() => document.querySelector('#postBlocks media-player video').playbackRate === 1.5")
         quality.click()
         page.wait_for_function("""() => {
             const video = document.querySelector('#postBlocks media-player video');
