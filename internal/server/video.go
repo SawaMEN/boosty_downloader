@@ -667,8 +667,9 @@ func renderVideoArchiveHTML(folder string, man ArchiveManifest) ([]byte, error) 
 	if err := readSavedJSON(filepath.Join(folder, "post.json"), &p); err != nil {
 		return nil, err
 	}
-	// Source content blocks only need Data; tokens are never passed to the HTML renderer.
-	post := &boosty.Post{Data: p.Data}
+	// Use the snapshot identity for timestamp links. Tokens never reach the renderer.
+	post := &boosty.Post{ID: man.PostID, Data: p.Data}
+	post.User.BlogURL = man.Author
 	var comments boosty.CommentResult
 	_ = readSavedJSON(filepath.Join(folder, "comments.json"), &comments)
 	var cv []commentView

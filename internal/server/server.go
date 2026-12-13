@@ -66,6 +66,8 @@ func renderIndexPages() (string, string) {
 			"/ui/startup.js", "/ui/startup.js?v="+uiVersion,
 			"/ui/theme.js", "/ui/theme.js?v="+uiVersion,
 			"/ui/app.js", "/ui/app.js?v="+uiVersion,
+			"/ui/feed.js", "/ui/feed.js?v="+uiVersion,
+			"/ui/player.js", "/ui/player.js?v="+uiVersion,
 			"/ui/library.js", "/ui/library.js?v="+uiVersion,
 			"/ui/subscriptions.js", "/ui/subscriptions.js?v="+uiVersion,
 			"/ui/admin.js", "/ui/admin.js?v="+uiVersion,
@@ -502,7 +504,7 @@ func (a *App) Handler() http.Handler {
 			return
 		}
 		switch name {
-		case "startup.js", "app.js", "library.js", "subscriptions.js", "admin.js", "pwa.js", "theme.js":
+		case "startup.js", "app.js", "feed.js", "player.js", "library.js", "subscriptions.js", "admin.js", "pwa.js", "theme.js":
 			w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
 		case "style.css":
 			w.Header().Set("Content-Type", "text/css; charset=utf-8")
@@ -571,6 +573,7 @@ func (a *App) Handler() http.Handler {
 	private.HandleFunc("DELETE /api/auth", a.boostyAuth)
 	private.HandleFunc("GET /api/post", a.require("browsePosts", a.postDetails))
 	private.HandleFunc("GET /api/comments", a.require("browsePosts", a.postComments))
+	private.HandleFunc("GET /api/feed/subscriptions", a.require("browsePosts", a.subscribedAuthors))
 	private.HandleFunc("GET /api/feed", a.require("browsePosts", a.feed))
 	private.HandleFunc("GET /api/settings", a.settings)
 	private.HandleFunc("GET /api/stream", a.require("streamMedia", a.stream))
@@ -905,7 +908,12 @@ func (a *App) stream(w http.ResponseWriter, r *http.Request) {
 		fail(w, 500, "ошибка авторизации Boosty")
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Hour)
+	preview := r.URL.Query().Get("preview") == "1"
+	timeout := 2 * time.Hour
+	if preview {
+		timeout = 15 * time.Second
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), timeout)
 	defer cancel()
 	p, e := c.Post(ctx, author, id)
 	if e != nil {
@@ -923,22 +931,22 @@ func (a *App) stream(w http.ResponseWriter, r *http.Request) {
 	}
 	m := medias[i]
 	mediaURL := boosty.MediaURL(p, m)
-	quality := r.URL.Query().Get("quality")
-	if m.Type == "ok_video" && quality != "" {
-		found := false
-		for _, u := range m.PlayerURLs {
-			if u.Type == quality && u.URL != "" {
-				mediaURL = u.URL
-				found = true
-				break
-			}
+	rangeHeader := r.Header.Get("Range")
+	if preview {
+		mediaURL = boosty.MediaPreviewURL(m)
+		if mediaURL == "" {
+			fail(w, 404, "обложка недоступна")
+			return
 		}
-		if !found {
+		rangeHeader = ""
+	} else if quality := r.URL.Query().Get("quality"); m.Type == "ok_video" && quality != "" {
+		mediaURL = boosty.VideoURL(m, quality)
+		if mediaURL == "" {
 			fail(w, 400, "указанное качество недоступно")
 			return
 		}
 	}
-	res, e := c.MediaGet(ctx, mediaURL, r.Header.Get("Range"), "")
+	res, e := c.MediaGet(ctx, mediaURL, rangeHeader, "")
 	if e != nil {
 		fail(w, 502, "ошибка CDN: "+redactNetError(e))
 		return
@@ -946,6 +954,25 @@ func (a *App) stream(w http.ResponseWriter, r *http.Request) {
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK && res.StatusCode != http.StatusPartialContent {
 		fail(w, 502, fmt.Sprintf("CDN HTTP %d", res.StatusCode))
+		return
+	}
+	if preview {
+		const maxPreviewBytes = 8 << 20
+		contentType := res.Header.Get("Content-Type")
+		if res.StatusCode != http.StatusOK || safeInlineMediaType(contentType, "image") == "" ||
+			res.ContentLength > maxPreviewBytes {
+			fail(w, 502, "CDN вернул недоступную обложку")
+			return
+		}
+		body, err := io.ReadAll(io.LimitReader(res.Body, maxPreviewBytes+1))
+		if err != nil || len(body) > maxPreviewBytes {
+			fail(w, 502, "не удалось получить обложку")
+			return
+		}
+		setIsolatedMediaHeaders(w.Header(), "preview", contentType, "image", true)
+		w.Header().Set("Content-Length", strconv.Itoa(len(body)))
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(body)
 		return
 	}
 	for _, key := range []string{"Content-Length", "Content-Range", "Accept-Ranges"} {

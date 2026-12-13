@@ -8,12 +8,13 @@ import (
 // inlineRun holds only visible text and a small allowlist of formatting.
 // Never pass Boosty HTML, URLs, CSS or Draft.js metadata to html/template.
 type inlineRun struct {
-	Text      string `json:"text"`
-	Bold      bool   `json:"bold,omitempty"`
-	Italic    bool   `json:"italic,omitempty"`
-	Underline bool   `json:"underline,omitempty"`
-	Strike    bool   `json:"strike,omitempty"`
-	Code      bool   `json:"code,omitempty"`
+	Text      string     `json:"text"`
+	Bold      bool       `json:"bold,omitempty"`
+	Italic    bool       `json:"italic,omitempty"`
+	Underline bool       `json:"underline,omitempty"`
+	Strike    bool       `json:"strike,omitempty"`
+	Code      bool       `json:"code,omitempty"`
+	Seek      *videoSeek `json:"seek,omitempty"`
 }
 
 // decodeDraftTuple supports both native arrays and the JSON-encoded strings
@@ -112,7 +113,7 @@ func appendInlineRun(runs []inlineRun, next inlineRun) []inlineRun {
 	if next.Text == "" {
 		return runs
 	}
-	if n := len(runs); n > 0 && runs[n-1].Bold == next.Bold && runs[n-1].Italic == next.Italic &&
+	if n := len(runs); n > 0 && next.Seek == nil && runs[n-1].Seek == nil && runs[n-1].Bold == next.Bold && runs[n-1].Italic == next.Italic &&
 		runs[n-1].Underline == next.Underline && runs[n-1].Strike == next.Strike && runs[n-1].Code == next.Code {
 		runs[n-1].Text += next.Text
 		return runs

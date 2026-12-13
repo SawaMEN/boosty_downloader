@@ -13,6 +13,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"sort"
 	"strconv"
 	"strings"
@@ -39,25 +40,40 @@ func (a *App) postDetails(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	type mediaItem struct {
-		Index        int    `json:"index"`
-		Type         string `json:"type"`
-		Title        string `json:"title"`
-		Size         int64  `json:"size"`
-		Playable     bool   `json:"playable"`
-		SelectionKey string `json:"selectionKey,omitempty"`
+		Index        int            `json:"index"`
+		Type         string         `json:"type"`
+		Title        string         `json:"title"`
+		Size         int64          `json:"size"`
+		Playable     bool           `json:"playable"`
+		SelectionKey string         `json:"selectionKey,omitempty"`
+		Qualities    []string       `json:"qualities,omitempty"`
+		Chapters     []videoChapter `json:"chapters,omitempty"`
+		Preview      bool           `json:"preview,omitempty"`
 	}
 	media := boosty.ExtractMedia(post)
 	keys := mediaSelectionKeys(media)
+	videoIDs := postVideoIDs(media)
+	blocks := postBlocksWithMedia(post, media, videoIDs)
+	chapters := postVideoChapters(blocks, media)
 	items := make([]mediaItem, 0, len(media))
-	for i, m := range media {
-		mime := m.Type == "ok_video" || m.Type == "audio_file"
-		items = append(items, mediaItem{Index: i, Type: m.Type, Title: m.Title, Size: m.Size, Playable: mime, SelectionKey: keys[i]})
+	var seek *videoSeek
+	if post.HasAccess {
+		seek = postVideoSeek(r.URL.Query().Get("url"), post, media, videoIDs)
 	}
-	blocks := postContentBlocks(post)
+	for i, m := range media {
+		playable := m.Type == "ok_video" || m.Type == "audio_file"
+		item := mediaItem{Index: i, Type: m.Type, Title: m.Title, Size: m.Size, Playable: playable, SelectionKey: keys[i]}
+		if post.HasAccess && m.Type == "ok_video" {
+			item.Qualities = boosty.DirectVideoQualities(m)
+			item.Chapters = chapters[i]
+			item.Preview = boosty.MediaPreviewURL(m) != ""
+		}
+		items = append(items, item)
+	}
 	reply(w, 200, map[string]any{
 		"title": post.Title, "author": author, "postId": id, "source": r.URL.Query().Get("url"),
 		"hasAccess": post.HasAccess, "publishTime": post.PublishTime,
-		"media": items, "blocks": blocks, "comments": post.Count.Comments,
+		"media": items, "blocks": blocks, "comments": post.Count.Comments, "seek": seek,
 	})
 }
 
@@ -308,6 +324,12 @@ func (a *App) zipJob(w http.ResponseWriter, r *http.Request) {
 					// Export the same manifest used to authorize the
 					// inventory and expected hashes, not a second version.
 					_, err = copyPortableZIPEntry(r.Context(), entry, bytes.NewReader(rawManifest), buffer[:archiveTransferChunk])
+				}
+			} else if name == "index.html" {
+				var info os.FileInfo
+				info, err = file.Stat()
+				if err == nil {
+					_, err = copyPortableZIPEntry(r.Context(), entry, archiveIndexView(file, info.Size()), buffer[:archiveTransferChunk])
 				}
 			} else if expectedHash, known := declaredHashes[name]; known {
 				// Hash exactly the bytes copied into the ZIP, without a second

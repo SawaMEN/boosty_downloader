@@ -23,9 +23,11 @@ html.feed((UI/'index.html').read_text())
 assert '/ui/subscriptions.js' in html.scripts
 assert '/ui/library.js' in html.scripts
 assert '/ui/app.js' in html.scripts
+assert '/ui/feed.js' in html.scripts
+assert '/ui/player.js' in html.scripts
 assert '/ui/startup.js' in html.scripts
 assert '/ui/admin.js' in html.scripts
-for script in ('app.js', 'library.js', 'subscriptions.js', 'admin.js'):
+for script in ('app.js', 'feed.js', 'player.js', 'library.js', 'subscriptions.js', 'admin.js'):
     code = (UI/script).read_text()
     needed = set(re.findall(r"\$\(['\"]([^'\"]+)['\"]\)", code))
     missing = sorted(needed - html.ids)
@@ -37,4 +39,5 @@ assert {'adminHardwareReport', 'adminVideoProbe', 'adminVideoBackend'}.issubset(
 app = (UI/'app.js').read_text()
 assert "block.type==='unsupported'" in app, 'unknown Boosty blocks are silently discarded from live post UI'
 assert 'Неподдерживаемый блок Boosty' in app, 'unknown post block explanation missing'
+assert {'quickPost', 'postFormat', 'preserveTextFormatting'}.isdisjoint(html.ids)
 print('UI wiring: pass')

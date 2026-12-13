@@ -86,7 +86,9 @@ def seed_browser_archive(state):
         write(path / "manifest.json", json.dumps(manifest).encode())
         write(path / "index.html", (
             '<!doctype html><html><body><h1>' + marker +
-            '</h1><a href="media/attachment.txt">Attachment</a></body></html>'
+            '</h1><input id="plainText" class="archive-format-toggle" type="checkbox">'
+            '<label for="plainText" class="archive-format-label">Обычный текст (без оформления)</label>'
+            '<a href="media/attachment.txt">Attachment</a></body></html>'
         ))
         write(path / "media" / "attachment.txt", media)
 
@@ -238,7 +240,7 @@ class BrowserE2E(unittest.TestCase):
             expect(page.locator("#appScreen")).to_be_visible()
             before = member.request.get(self.url + "/api/account").json()
             self.assertEqual(page.locator('#navigation [data-page="profile"]').count(), 0)
-            page.locator('#navigation [data-page="settings"]').click()
+            page.locator('#headerSettings').click()
             expect(page.locator("#settingsAutomation")).to_be_visible()
             expect(page.locator("#archivePreferences")).to_be_visible()
             expect(page.locator("#adminAutomationControls")).to_be_hidden()
@@ -539,7 +541,8 @@ class BrowserE2E(unittest.TestCase):
         page.route(re.compile(r"/api/post[?]"), mock_post)
         page.route(re.compile(r"/api/comments[?]"), mock_comments)
         self.login()
-        page.locator("#quickPost").click()
+        page.locator('#navigation [data-page="downloads"]').click()
+        page.locator("#downloadAddPost").click()
         expect(page.locator("#postEntryDialog")).to_be_visible()
         expect(page.locator("#postUrl")).to_be_focused()
         page.locator("#postUrl").fill(source)
@@ -560,14 +563,9 @@ class BrowserE2E(unittest.TestCase):
         expect(page.locator("#commentsArea")).to_contain_text("Child reply")
         self.assertEqual(page.locator("#commentsArea .comment-item").count(), 2)
         self.assertEqual(page.locator("#commentsArea img, #commentsArea script").count(), 0)
-        page.locator(".post-options summary").click()
         formatted = page.locator("#postBlocks strong").filter(has_text="Text after")
         expect(formatted).to_have_css("font-weight", "700")
-        page.locator("#postFormat").uncheck()
-        expect(formatted).to_have_css("font-weight", "400")
-        page.locator("#postFormat").check()
-        expect(formatted).to_have_css("font-weight", "700")
-        page.locator(".post-options summary").click()
+        expect(page.locator("#postFormat")).to_have_count(0)
 
         def mock_catalog(route):
             route.fulfill(json={
@@ -587,7 +585,7 @@ class BrowserE2E(unittest.TestCase):
         self.assertEqual(page.locator("#libraryJobs img, #libraryJobs script").count(), 0)
         self.assertIsNone(page.evaluate("window.__browser_xss || null"))
 
-    def test_header_reload_keyboard_and_quick_action(self):
+    def test_header_reload_keyboard_settings_and_download_action(self):
         self.login()
         page = self.page
         page.reload()
@@ -600,21 +598,22 @@ class BrowserE2E(unittest.TestCase):
         expect(wordmark).to_have_css("outline-style", "solid")
 
         expect(page.get_by_role("heading", name="Архив Boosty", exact=True)).to_have_count(0)
-        expect(page.locator("#homeStats")).to_be_visible()
-        page.locator('#navigation [data-page="settings"]').click()
-        expect(page.locator("#homeStats")).to_be_hidden()
+        expect(page.locator("#page-home")).to_be_visible()
+        page.locator('#headerSettings').click()
+        expect(page.locator("#page-home")).to_be_hidden()
         expect(page.get_by_role("button", name="Загрузить с сервера")).to_have_count(0)
         expect(page.locator("#adminSavePolicy")).to_be_enabled()
         page.evaluate("window.scrollTo(0, document.documentElement.scrollHeight)")
         self.assertGreater(page.evaluate("window.scrollY"), 0)
         self.assertAlmostEqual(page.locator(".topbar").bounding_box()["y"], 0, delta=1)
-        page.get_by_role("button", name="Открыть публикацию").click()
+        expect(page.locator(".topbar").get_by_role("button", name="Открыть публикацию")).to_have_count(0)
+        page.locator('#navigation [data-page="downloads"]').click()
+        page.locator("#downloadAddPost").click()
         expect(page.locator("#postUrl")).to_be_focused()
         page.keyboard.press("Escape")
         wordmark.click()
         expect(page.locator("#page-home")).to_be_visible()
         expect(page.locator("#page-home h1")).to_have_css("outline-style", "none")
-        expect(page.locator("#homeStats")).to_be_visible()
 
     def test_pwa_manifest_and_private_cache_isolation(self):
         # The isolated fixture uses a self-signed certificate. Chromium's
@@ -645,10 +644,10 @@ class BrowserE2E(unittest.TestCase):
             size = int(icon["sizes"].split("x")[0])
             self.assertEqual(int.from_bytes(raw[16:20], "big"), size)
             self.assertEqual(int.from_bytes(raw[20:24], "big"), size)
-        page.wait_for_function("navigator.serviceWorker && navigator.serviceWorker.controller")
+        page.wait_for_function("() => navigator.serviceWorker && navigator.serviceWorker.controller")
         self.assertEqual(page.evaluate("async () => await caches.keys()"), [])
         self.assertEqual(page.evaluate("async () => (await fetch('/api/account')).status"), 200)
-        page.locator('#navigation [data-page="settings"]').click()
+        page.locator('#headerSettings').click()
         page.locator('[data-settings="profile"]').click()
         expect(page.locator("#pwaInstallApp")).to_be_visible()
         page.set_viewport_size({"width": 320, "height": 740})
@@ -690,18 +689,21 @@ class BrowserE2E(unittest.TestCase):
         expect(page.locator("#closeSidebar")).to_be_focused()
         self.assertTrue(page.locator("#mainContent").evaluate("(node) => node.inert"))
         page.keyboard.press("Shift+Tab")
-        expect(page.locator('[data-page="settings"]')).to_be_focused()
+        expect(page.locator('#navigation [data-page="events"]')).to_be_focused()
         page.keyboard.press("Tab")
         expect(page.locator("#closeSidebar")).to_be_focused()
         page.keyboard.press("Escape")
         expect(menu).to_be_focused()
         self.assertFalse(page.locator("#mainContent").evaluate("(node) => node.inert"))
 
-        for section in ("home", "library", "browse", "authors", "shared", "boosty", "settings"):
+        for section in ("home", "library", "browse", "authors", "shared", "downloads", "boosty", "events", "settings"):
             with self.subTest(section=section):
-                menu.click()
-                page.locator(f'[data-page="{section}"]').click()
-                heading = page.locator(f"#page-{section} h1")
+                if section == "settings":
+                    page.locator("#headerSettings").click()
+                else:
+                    menu.click()
+                    page.locator(f'#navigation [data-page="{section}"]').click()
+                heading = page.locator(f"#page-{section} .page-heading h1")
                 expect(heading).to_be_focused()
                 self.assertTrue(page.evaluate("document.documentElement.scrollWidth === innerWidth"))
 
@@ -743,6 +745,126 @@ class BrowserE2E(unittest.TestCase):
         expect(page.locator("#feedResults .feed-title")).to_have_text(
             ["Current results", "Following page"])
         self.assertEqual(queries[-1], {"author": ["current"], "offset": ["next"]})
+
+    def test_home_feed_merges_pages_and_remembers_selected_authors(self):
+        page = self.page
+        page.route("**/api/auth", lambda route: route.fulfill(json={"connected": True}))
+        page.route("**/api/feed/subscriptions", lambda route: route.fulfill(json={"authors": [
+            {"title": "Первый автор", "blog": "first"},
+            {"title": "Второй автор", "blog": "second"},
+            {"title": "Третий автор", "blog": "third"},
+        ]}))
+
+        def post(author, number, title):
+            return {"url": f"https://boosty.to/{author}/posts/{number}", "title": title,
+                    "publishTime": 1700000000 + number, "hasAccess": True, "comments": 0}
+
+        def feed(route):
+            query = parse_qs(urlsplit(route.request.url).query)
+            author = query["author"][0]
+            if author == "first" and "offset" not in query:
+                posts = [post(author, n, f"Первый {n}") for n in range(25, 5, -1)]
+                route.fulfill(json={"posts": posts, "hasMore": True, "nextOffset": "older"})
+            elif author == "first":
+                route.fulfill(json={"posts": [post(author, 5, "Первый 5"), post(author, 4, "Первый 4")]})
+            elif author == "second":
+                route.fulfill(json={"posts": [post(author, 27, "Второй 27"), post(author, 1, "Второй 1")]})
+            else:
+                route.fulfill(json={"posts": [post(author, 28, "Третий 28"), post(author, 2, "Третий 2")]})
+
+        page.route(re.compile(r"/api/feed[?]"), feed)
+        page.route(re.compile(r"/api/post[?]"), lambda route: route.fulfill(json={
+            "title": "Третий 28", "author": "third", "source": "https://boosty.to/third/posts/28",
+            "hasAccess": False, "media": [], "blocks": [], "comments": 0,
+        }))
+        self.login()
+        cards = page.locator("#homeFeedResults .feed-card")
+        titles = cards.locator(".feed-title")
+        expect(titles).to_have_count(24)
+        expect(titles.first).to_have_text("Третий 28")
+        expect(titles.last).to_have_text("Первый 4")
+        page.locator("#homeFeedMore").click()
+        expect(titles).to_have_count(26)
+        expect(titles.last).to_have_text("Второй 1")
+        cards.first.click()
+        expect(page.locator("#postTitle")).to_have_text("Третий 28")
+        page.locator("#backToFeed").click()
+        expect(cards.first).to_be_focused()
+        expect(cards).to_have_count(26)
+
+        page.locator("#homeFeedPick").click()
+        page.locator("#homeFeedAuthorSearch").fill("Второй")
+        page.locator("#homeFeedChoices input").check()
+        page.locator("#homeFeedAuthorSearch").fill("Третий")
+        page.locator("#homeFeedChoices input").check()
+        page.locator("#homeFeedApply").click()
+        expect(titles).to_have_text(["Третий 28", "Второй 27", "Третий 2", "Второй 1"])
+        page.reload()
+        expect(titles).to_have_text(["Третий 28", "Второй 27", "Третий 2", "Второй 1"])
+        page.locator("#homeFeedAll").click()
+        expect(titles).to_have_count(24)
+
+    def test_player_seeks_and_switches_quality_at_the_same_position(self):
+        page = self.page
+        source = "https://boosty.to/creator/posts/video-fixture"
+        # A tiny twelve-second VP8 clip keeps the test independent of CDN and codecs installed on CI hosts.
+        clip = base64.b64decode(
+            "GkXfo59ChoEBQveBAULygQRC84EIQoKEd2VibUKHgQJChYECGFOAZwEAAAAAAAMZEU2bdLpNu4tTq4QVSalmU6yBoU27i1Or"
+            "hBZUrmtTrIHWTbuMU6uEElTDZ1OsggEjTbuMU6uEHFO7a1OsggMD7AEAAAAAAABZAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+            "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAVSalmsCrX"
+            "sYMPQkBNgIxMYXZmNjEuNy4xMDNXQYxMYXZmNjEuNy4xMDNEiYhAx3AAAAAAABZUrmvIrgEAAAAAAAA/14EBc8WIqbX9FTUo"
+            "AamcgQAitZyDdW5kiIEAhoVWX1ZQOIOBASPjg4Q7msoA4JCwgRC6gRCagQJVsIRVuYEBElTDZ/tzc59jwIBnyJlFo4dFTkNP"
+            "REVSRIeMTGF2ZjYxLjcuMTAzc3PWY8CLY8WIqbX9FTUoAalnyKFFo4dFTkNPREVSRIeUTGF2YzYxLjE5LjEwMSBsaWJ2cHhn"
+            "yKFFo4hEVVJBVElPTkSHkzAwOjAwOjEyLjAwMDAwMDAwMAAfQ7Z1QK/ngQCjo4EAAIAQAgCdASoQABAAAEcIhYWImYSIAgIA"
+            "DA1gAP7/q1CAo5mBA+gAsQEAARAQABgAMD/0DAAAAP7/q1CAo5mBB9AAsQEAARAQABgAMD/0DAAAAP7/q1CAo5mBC7gAsQEA"
+            "ARAQABgAMD/0DAAAAP7/q1CAo5mBD6AAsQEAARAQABgAMD/0DAAAAP7/q1CAo5mBE4gAsQEAARAQABgAMD/0DAAAAP7/q1CA"
+            "H0O2dUCl54IXcKOZgQAAALEBAAEQEAAYADA/9AwAAAD+/6tQgKOYgQPoAJEBAAEQEBRgAMD/0DAAAP7/q1CAo5mBB9AAsQEA"
+            "ARAQABgAMD/0DAAAAP7/q1CAo5mBC7gAsQEAARAQABgAMD/0DAAAAP7/q1CAo5mBD6AAsQEAARAQABgAMD/0DAAAAP7/q1CA"
+            "o5mBE4gAsQEAARAQABgAMD/0DAAAAP7/q1CAHFO7a5G7j7OBALeK94EB8YIBo/CBAw=="
+        )
+
+        def stream(route):
+            headers = {"Accept-Ranges": "bytes"}
+            start, end = 0, len(clip) - 1
+            byte_range = re.fullmatch(r"bytes=([0-9]+)-([0-9]*)", route.request.headers.get("range", ""))
+            if byte_range:
+                start = int(byte_range[1])
+                end = min(end, int(byte_range[2])) if byte_range[2] else end
+                headers["Content-Range"] = f"bytes {start}-{end}/{len(clip)}"
+            route.fulfill(status=206 if byte_range else 200, headers=headers,
+                          content_type="video/webm", body=clip[start:end + 1])
+
+        page.route(re.compile(r"/api/stream[?]"), stream)
+        page.route(re.compile(r"/api/post[?]"), lambda route: route.fulfill(json={
+            "title": "Видео с главами", "author": "creator", "postId": "video-fixture",
+            "source": source, "hasAccess": True, "comments": 0,
+            "media": [{"index": 0, "title": "Тестовое видео", "type": "ok_video",
+                       "qualities": ["full_hd", "medium"],
+                       "chapters": [{"seconds": 0, "title": "Начало"}, {"seconds": 5, "title": "Середина"}]}],
+            "blocks": [{"type": "ok_video", "index": 0}, {"type": "text", "text": "Перейти к 0:05",
+                        "runs": [{"text": "Перейти к "}, {"text": "0:05", "seek": {"index": 0, "seconds": 5}}]}],
+        }))
+        page.route(re.compile(r"/api/comments[?]"), lambda route: route.fulfill(json={"comments": [], "received": 0}))
+        self.login()
+        page.locator('#navigation [data-page="downloads"]').click()
+        page.locator("#downloadAddPost").click()
+        page.locator("#postUrl").fill(source)
+        page.locator("#openForm button[type=submit]").click()
+        video = page.locator("#postBlocks video")
+        page.wait_for_function("() => document.querySelector('#postBlocks video')?.readyState >= 1")
+        page.get_by_label("Скорость видео").select_option("1.5")
+        page.locator(".video-time-link").click()
+        page.wait_for_function("() => document.querySelector('#postBlocks video').currentTime >= 5")
+        expect(page.locator(".video-chapter[aria-current]")).to_contain_text("Середина")
+        self.assertAlmostEqual(video.evaluate("node => { node.pause(); return node.currentTime; }"), 5, delta=0.8)
+        page.get_by_label("Качество видео").select_option(label="480p")
+        page.wait_for_function("""() => {
+            const video = document.querySelector('#postBlocks video');
+            return video.readyState >= 1 && video.currentSrc.includes('quality=medium') && video.currentTime >= 5;
+        }""")
+        self.assertAlmostEqual(video.evaluate("node => node.currentTime"), 5, delta=0.8)
+        self.assertEqual(video.evaluate("node => node.playbackRate"), 1.5)
+        self.assertTrue(video.evaluate("node => node.paused"))
 
     def test_subscription_filter_preserves_details_and_respects_batch_limit(self):
         page = self.page
@@ -810,16 +932,16 @@ class BrowserE2E(unittest.TestCase):
         expect(page.locator("#adminSavePolicy")).to_be_enabled()
         expect(page.locator("#adminPolicyFeedback")).to_be_hidden()
 
-    def test_overview_queue_and_settings_on_mobile(self):
+    def test_download_queue_and_settings_on_mobile(self):
         self.page.set_viewport_size({"width": 390, "height": 844})
         self.login()
         page = self.page
-        page.get_by_role("button", name=re.compile(r"^Очередь")).click()
+        page.locator("#mobileMenu").click()
+        page.locator('#navigation [data-page="downloads"]').click()
         expect(page.locator("#page-downloads")).to_be_visible()
         expect(page.locator("#downloadCenterFilter")).to_have_value("active")
 
-        page.locator("#mobileMenu").click()
-        page.locator('#navigation [data-page="settings"]').click()
+        page.locator("#headerSettings").click()
         expect(page.locator("#adminSavePolicy")).to_be_enabled()
         expect(page.locator("#settingsAutomation")).to_be_visible()
         expect(page.locator("#archivePreferences")).to_be_visible()
@@ -881,7 +1003,7 @@ class BrowserE2E(unittest.TestCase):
         page = self.page
         root = page.locator("html")
         expect(root).to_have_attribute("data-theme", "dark")
-        page.locator('#navigation [data-page="settings"]').click()
+        page.locator('#headerSettings').click()
         page.locator('[data-settings="profile"]').click()
         picker = page.locator("#appTheme")
         picker.select_option("light")
@@ -891,7 +1013,7 @@ class BrowserE2E(unittest.TestCase):
         page.reload(wait_until="domcontentloaded")
         expect(root).to_have_attribute("data-theme", "light")
         expect(page.locator("#appScreen")).to_be_visible()
-        page.locator('#navigation [data-page="settings"]').click()
+        page.locator('#headerSettings').click()
         page.locator('[data-settings="profile"]').click()
         expect(picker).to_have_value("light")
         page.emulate_media(color_scheme="dark")
@@ -1067,7 +1189,7 @@ class BrowserE2E(unittest.TestCase):
         self.login()
         page = self.page
         expect(page.locator("#sidebarStorageValue")).to_contain_text("∞")
-        page.locator('#navigation [data-page="settings"]').click()
+        page.locator('#headerSettings').click()
         page.locator('[data-settings="users"]').click()
         expect(page.locator("#settingsUsers")).to_be_visible()
         row = page.locator("#usersStorageReport .user-storage-row").first
@@ -1115,7 +1237,7 @@ class BrowserE2E(unittest.TestCase):
             "hardware": {"profile": {"backend": "cpu", "codec": "h264", "verified": True}},
             "diagnostics": {}, "archives": [], "jobs": {}}))
         page.on("dialog", lambda dialog: dialog.accept())
-        page.locator('#navigation [data-page="settings"]').click()
+        page.locator('#headerSettings').click()
         page.locator('[data-settings="video"]').click()
         expect(page.locator("#adminVideoSetup")).to_be_enabled()
         page.locator("#adminVideoSetup").click()
@@ -1174,7 +1296,7 @@ class BrowserE2E(unittest.TestCase):
         marker.touch()
         try:
             self.login()
-            page.locator('#navigation [data-page="settings"]').click()
+            page.locator('#headerSettings').click()
             page.locator('[data-settings="updates"]').click()
             expect(page.locator("#adminUpdateCheck")).to_be_enabled()
             expect(page.locator("#adminUpdateInterval")).to_be_hidden()
@@ -1221,7 +1343,7 @@ class BrowserE2E(unittest.TestCase):
             expect(satellite).to_have_css("animation-name", "none")
             page.locator('#navigation [data-page="home"]').click()
             expect(tooltip).to_be_hidden()
-            page.locator("#quickPost").focus()
+            page.locator("#headerSettings").focus()
             page.keyboard.press("Tab")
             expect(notice).to_be_focused()
             expect(tooltip).to_be_visible()
@@ -1359,6 +1481,7 @@ class BrowserE2E(unittest.TestCase):
                 "index.html", "manifest.json", "media/attachment.txt",
             })
             self.assertIn(b"LATEST_BROWSER_ARCHIVE", zf.read("index.html"))
+            self.assertNotIn(b'id="plainText"', zf.read("index.html"))
             self.assertEqual(zf.read("media/attachment.txt"), b"MEDIA_LATEST_BROWSER_ARCHIVE")
             self.assertIn("PRIVATE_BROWSER_TIER", zf.read("manifest.json").decode())
             self.assertNotIn(b"RAW_BROWSER_CDN_SECRET", owner_zip.read_bytes())

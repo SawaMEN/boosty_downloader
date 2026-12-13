@@ -56,10 +56,12 @@
       <div class="masthead">
         <button id="mobileMenu" type="button" class="icon-btn mobile-only" aria-controls="sidebar" aria-expanded="false" aria-label="Меню"><span class="glyph menu" aria-hidden="true"></span></button>
         <button class="brand" data-go="home" type="button"><span>Boosty</span> <span>Downloader</span></button>
+        <form id="headerAuthorSearch" class="header-search" role="search">
+          <input id="headerAuthor" type="search" aria-label="Найти автора Boosty" placeholder="Поиск автора Boosty" maxlength="128" required>
+          <button class="icon-btn" type="submit" aria-label="Найти автора"><span class="glyph search" aria-hidden="true"></span></button>
+        </form>
         <div class="header-actions">
-          <button class="btn header-open-post" type="button" id="quickPost" aria-label="Открыть публикацию" title="Открыть публикацию">
-            <span class="glyph plus" aria-hidden="true"></span><span class="header-action-label">Открыть публикацию</span>
-          </button>
+          <button id="headerSettings" class="icon-btn" data-page="settings" type="button" aria-label="Настройки" title="Настройки"><span class="glyph gear" aria-hidden="true"></span></button>
           <button class="icon-btn update-notice" id="updateNotice" type="button" aria-label="Доступно обновление" hidden>
             <span class="update-notice-core" aria-hidden="true"></span>
             <span class="update-notice-orbit" aria-hidden="true"><span class="update-notice-satellite"></span></span>
@@ -83,55 +85,53 @@
             <strong>Меню</strong>
             <button id="closeSidebar" type="button" class="icon-btn" aria-label="Закрыть меню"><span class="glyph close" aria-hidden="true"></span></button>
           </div>
-          <nav id="navigation" aria-label="Разделы архива">
-            <button class="nav-item active" data-page="home" aria-current="page"><span class="glyph clock" aria-hidden="true"></span> Недавнее</button>
-            <button class="nav-item" data-page="downloads"><span class="glyph download" aria-hidden="true"></span> Загрузки</button>
-            <button class="nav-item" data-page="library"><span class="glyph archive" aria-hidden="true"></span> Мои архивы</button>
-            <button class="nav-item" data-page="browse"><span class="glyph post" aria-hidden="true"></span> Публикации</button>
-            <button class="nav-item" data-page="authors"><span class="glyph person" aria-hidden="true"></span> Авторы</button>
-            <button class="nav-item" data-page="shared"><span class="glyph share" aria-hidden="true"></span> Общий доступ</button>
-            <button class="nav-item nav-divider" data-page="boosty"><span class="glyph link" aria-hidden="true"></span> Аккаунт Boosty</button>
-            <button class="nav-item" data-page="events"><span class="glyph clock" aria-hidden="true"></span> Журнал событий</button>
-            <button class="nav-item" data-page="settings"><span class="glyph sliders" aria-hidden="true"></span> Настройки</button>
+          <nav id="navigation" aria-label="Разделы приложения">
+            <div class="nav-group">
+              <button type="button" class="nav-item active" data-page="home" aria-current="page"><span class="glyph home" aria-hidden="true"></span> Лента</button>
+              <button type="button" class="nav-item" data-page="browse"><span class="glyph search" aria-hidden="true"></span> Публикации</button>
+              <button type="button" class="nav-item" data-page="authors"><span class="glyph person" aria-hidden="true"></span> Авторы</button>
+            </div>
+            <div class="nav-group">
+              <button type="button" class="nav-item" data-page="library"><span class="glyph archive" aria-hidden="true"></span> Мои архивы</button>
+              <button type="button" class="nav-item" data-page="shared"><span class="glyph share" aria-hidden="true"></span> Общий доступ</button>
+              <button type="button" class="nav-item" data-page="downloads"><span class="glyph download" aria-hidden="true"></span> Загрузки</button>
+            </div>
+            <div class="nav-group">
+              <button type="button" class="nav-item" data-page="boosty"><span class="glyph link" aria-hidden="true"></span> Аккаунт Boosty</button>
+              <button type="button" class="nav-item" data-page="events"><span class="glyph clock" aria-hidden="true"></span> Журнал событий</button>
+            </div>
           </nav>
           <div class="sidebar-storage"><strong>Хранилище</strong><progress id="sidebarStorageBar" max="100" value="0" aria-label="Использование личной квоты"></progress><p id="sidebarStorageValue" class="muted small" role="status">Подсчёт места…</p><p id="sidebarStorageNote" class="muted small"></p></div>
         </aside>
         <main class="content" id="mainContent">
-          <section id="page-home" class="page active">
-            <header class="page-heading">
-              <h1>Недавние загрузки</h1><button id="stopHomeDownloads" class="btn danger-outline" type="button">Остановить все загрузки</button>
-            </header>
-            <section id="homeStats" class="stats-grid" aria-label="Сводка">
-              <button class="stat" type="button" data-go="library" data-library-filter="">
-                <span class="stat-label"><span class="glyph archive" aria-hidden="true"></span> Мои архивы <span class="glyph arrow-right tile-arrow" aria-hidden="true"></span></span>
-                <strong id="statArchives">—</strong><small>Сохранённые публикации</small>
-              </button>
-              <button class="stat" type="button" data-go="downloads">
-                <span class="stat-label"><span class="glyph download" aria-hidden="true"></span> Очередь <span class="glyph arrow-right tile-arrow" aria-hidden="true"></span></span>
-                <strong id="statQueued">—</strong><small>Ожидают или загружаются</small>
-              </button>
-              <button class="stat" type="button" data-go="boosty">
-                <span class="stat-label"><span class="glyph link" aria-hidden="true"></span> Аккаунт Boosty <span class="glyph arrow-right tile-arrow" aria-hidden="true"></span></span>
-                <strong id="statAccount">Проверяем…</strong>
-              </button>
-            </section>
-            <div id="recentJobs" class="job-list inventory"><p class="empty-state">Загрузка списка…</p></div>
-          </section>
-        <section id="page-downloads" class="page">
-          <div class="page-heading"><h1>Центр загрузок</h1><button id="downloadAddPost" class="btn primary" type="button">Добавить публикацию</button></div>
-          <div class="card download-workspace">
-            <div class="download-toolbar">
-              <button id="downloadBulkRetry" class="btn subtle" type="button" disabled>Запустить / повторить</button>
-              <button id="downloadBulkPause" class="btn subtle" type="button" disabled title="Приостановить выбранные задания">Пауза</button>
-              <button id="downloadBulkStop" class="btn subtle" type="button" disabled>Остановить</button>
-              <button id="downloadBulkLabels" class="btn subtle" type="button" disabled>Категории и теги</button>
-              <button id="downloadBulkDelete" class="btn danger-outline" type="button" disabled>В корзину</button>
-              <button id="stopDownloadQueue" class="btn danger-outline" type="button">Остановить все загрузки</button>
-              <button id="refreshDownloadCenter" class="btn subtle" type="button">Обновить</button>
-              <details id="downloadViewOptions" class="download-view-options"><summary>Вид</summary>
-                <div class="download-view-content"><label class="check"><input id="downloadCompact" type="checkbox" checked> Компактный режим</label><div id="downloadColumns"></div><button id="downloadResetView" class="btn subtle" type="button">Сбросить вид</button></div>
-              </details>
+        <section id="page-home" class="page active">
+          <header class="page-heading">
+            <h1>Лента подписок</h1>
+            <button type="button" class="btn subtle" id="homeFeedRefresh" hidden><span class="glyph refresh" aria-hidden="true"></span> Обновить</button>
+          </header>
+          <div id="homeFeedFilters" class="feed-filters" hidden>
+            <button type="button" class="feed-chip" id="homeFeedAll" aria-pressed="true">Все подписки</button>
+            <button type="button" class="feed-chip" id="homeFeedPick" aria-haspopup="dialog"><span class="glyph sliders" aria-hidden="true"></span> <span id="homeFeedPickLabel">Выбрать авторов</span></button>
+            <div id="homeFeedAuthors" class="feed-author-chips" aria-label="Быстрый выбор автора"></div>
+          </div>
+          <p id="homeFeedStatus" class="muted small feed-status" role="status">Проверяем подключение к Boosty…</p>
+          <div id="homeFeedEmpty" class="card feed-empty" hidden>
+            <span class="feed-empty-icon glyph home" aria-hidden="true"></span>
+            <div><h2 id="homeFeedEmptyTitle"></h2><p id="homeFeedEmptyText" class="muted"></p></div>
+            <div class="page-actions">
+              <button type="button" class="btn primary" data-go="boosty" id="homeFeedConnect">Аккаунт Boosty</button>
+              <button type="button" class="btn subtle" data-go="browse" id="homeFeedBrowse">Найти автора</button>
             </div>
+          </div>
+          <div id="homeFeedResults" class="feed-grid home-feed-grid"></div>
+          <button type="button" class="btn subtle feed-more" id="homeFeedMore" hidden>Показать ещё</button>
+        </section>
+        <section id="page-downloads" class="page">
+          <header class="page-heading"><h1>Центр загрузок</h1><div class="page-actions">
+            <button id="refreshDownloadCenter" class="btn subtle" type="button"><span class="glyph refresh" aria-hidden="true"></span> Обновить</button>
+            <button id="downloadAddPost" class="btn primary" type="button"><span class="glyph plus" aria-hidden="true"></span> Добавить публикацию</button>
+          </div></header>
+          <div class="card download-workspace">
             <p id="downloadCenterStatus" class="muted small"></p>
             <div class="download-filters">
               <label>Поиск<input id="downloadSearch" type="search" placeholder="Название, автор, ссылка"></label>
@@ -140,6 +140,17 @@
               <label>Сортировка<select id="downloadSort"><option value="new">Сначала новые</option><option value="old">Сначала старые</option><option value="name">Название А–Я</option><option value="speed">Скорость ↓</option><option value="progress">Прогресс ↓</option><option value="priority">Приоритет ↓</option></select></label>
             </div>
             <div class="download-selection"><label class="check"><input id="downloadSelectPage" type="checkbox"> Выбрать страницу</label><span id="downloadSelectedCount" class="muted small">Выбрано: 0</span><button id="downloadClearSelection" class="text-button" type="button">Снять выделение</button><label>Приоритет выбранных <select id="downloadBulkPriority" disabled><option value="">Не менять</option><option value="1">Высокий</option><option value="0">Обычный</option><option value="-1">Низкий</option></select></label></div>
+            <div class="download-toolbar download-operations">
+              <button id="downloadBulkRetry" class="btn subtle" type="button" disabled>Запустить / повторить</button>
+              <button id="downloadBulkPause" class="btn subtle" type="button" disabled title="Приостановить выбранные задания">Пауза</button>
+              <button id="downloadBulkStop" class="btn subtle" type="button" disabled>Остановить</button>
+              <button id="downloadBulkLabels" class="btn subtle" type="button" disabled>Категории и теги</button>
+              <button id="downloadBulkDelete" class="btn danger-outline" type="button" disabled>В корзину</button>
+              <button id="stopDownloadQueue" class="btn danger-outline" type="button">Остановить все загрузки</button>
+              <details id="downloadViewOptions" class="download-view-options"><summary>Вид</summary>
+                <div class="download-view-content"><label class="check"><input id="downloadCompact" type="checkbox" checked> Компактный режим</label><div id="downloadColumns"></div><button id="downloadResetView" class="btn subtle" type="button">Сбросить вид</button></div>
+              </details>
+            </div>
             <div class="download-table-scroll" id="downloadCenterJobs">
               <table class="download-table" aria-label="Задания загрузки">
                 <thead><tr id="downloadTableHead"></tr></thead>
@@ -159,26 +170,180 @@
             <div class="download-statusbar"><span id="downloadTotalSpeed">Скорость: —</span><span id="downloadTotalTraffic">Передано активными: —</span><span id="downloadTodayTraffic">Сегодня (UTC): —</span><span id="downloadLifetimeTraffic">Всего учтено: —</span><span id="downloadActiveCount">Активных: —</span><span id="downloadConnectionStatus" class="muted">Обновление данных…</span></div>
           </div>
         </section>
-        <section id="page-browse" class="page"><div class="page-heading"><h1>Публикации Boosty</h1></div>
-          <div class="card feed-panel"><div class="panel-head"><div><h2>Найти публикации автора</h2><p class="muted">Выберите автора Boosty или введите его имя</p></div><button class="btn subtle" id="pinFeedAuthor" hidden><span class="glyph star" aria-hidden="true"></span> Сохранить автора</button></div><form id="feedForm" class="search-inline"><div class="input-icon"><span class="glyph search" aria-hidden="true"></span><input id="feedAuthor" aria-label="Имя автора Boosty" placeholder="Имя автора" required></div><button class="btn primary" type="submit">Найти</button></form><div class="batch-toolbar"><label>С даты<input type="date" id="batchFrom"></label><label>По дату<input type="date" id="batchTo"></label><button id="batchSearch" class="btn subtle" type="button">Найти за период</button><button id="batchSelect" class="btn subtle" type="button">Выбрать доступные на загруженных страницах</button><button id="batchQueue" class="btn primary" type="button" disabled>Добавить выбранные</button><p id="batchStatus" class="muted small" role="status"></p></div><p id="feedStatus" class="muted small" role="status"></p><div id="feedResults" class="feed-grid"></div><button id="feedMore" class="btn subtle" hidden>Загрузить ещё</button></div>
-          <section id="postViewer" class="card post-viewer" hidden><div class="post-navigation"><button class="tiny-btn" id="backToFeed" type="button"><span class="glyph arrow-left" aria-hidden="true"></span> К публикациям</button><button class="tiny-btn" type="button" data-go="library">Мои архивы</button></div><div class="post-top"><span id="postAvatar" class="post-avatar" aria-hidden="true">B</span><div class="post-identity"><div class="eyebrow" id="postAuthor"></div><p class="muted small" id="postMeta"></p></div><button class="btn subtle" id="openOriginal">Оригинал <span class="glyph external" aria-hidden="true"></span></button></div><h2 id="postTitle" class="post-title"></h2><div id="postBlocks" class="post-blocks"></div><div class="post-actions"><button id="startArchive" class="btn primary"><span class="glyph download" aria-hidden="true"></span> Сохранить копию</button><button id="loadComments" class="btn subtle">Обновить комментарии</button><details class="post-options"><summary class="tiny-btn">Ещё</summary><div class="post-options-menu"><label class="post-format-control"><input id="postFormat" type="checkbox" checked> Форматирование текста</label><button id="exportPostText" class="tiny-btn" type="button" hidden>Скачать TXT</button><button id="exportPostMarkdown" class="tiny-btn" type="button" hidden>Скачать Markdown</button></div></details></div><div id="commentsArea" class="comments-area"></div></section>
+        <section id="page-browse" class="page">
+          <div id="browseListing">
+            <header class="page-heading"><h1>Публикации Boosty</h1></header>
+            <section class="card feed-panel" aria-label="Поиск публикаций по автору">
+              <div class="browse-search">
+                <form id="feedForm" class="search-inline" role="search">
+                  <div class="input-icon"><span class="glyph search" aria-hidden="true"></span><input id="feedAuthor" type="search" aria-label="Имя автора Boosty" placeholder="Имя автора Boosty" maxlength="128" required></div>
+                  <button class="btn primary" type="submit">Найти</button>
+                </form>
+                <button class="btn subtle" type="button" id="pinFeedAuthor" hidden><span class="glyph star" aria-hidden="true"></span> Сохранить автора</button>
+              </div>
+              <details id="browseBatchTools" class="browse-batch">
+                <summary>Период и массовая загрузка</summary>
+                <div class="batch-toolbar">
+                  <label>С даты<input type="date" id="batchFrom"></label>
+                  <label>По дату<input type="date" id="batchTo"></label>
+                  <button id="batchSearch" class="btn subtle" type="button">Найти за период</button>
+                  <button id="batchSelect" class="btn subtle" type="button">Выбрать доступные на загруженных страницах</button>
+                  <button id="batchQueue" class="btn primary" type="button" disabled>Добавить выбранные</button>
+                  <p id="batchStatus" class="muted small" role="status"></p>
+                </div>
+              </details>
+            </section>
+            <p id="feedStatus" class="muted small feed-status" role="status"></p>
+            <div id="feedResults" class="feed-grid"></div>
+            <button id="feedMore" class="btn subtle feed-more" type="button" hidden>Загрузить ещё</button>
+          </div>
+          <section id="postViewer" class="card post-viewer" hidden>
+            <div class="post-navigation"><button class="tiny-btn" id="backToFeed" type="button"><span class="glyph arrow-left" aria-hidden="true"></span> <span id="postBackLabel">К публикациям</span></button><button class="tiny-btn" type="button" data-go="library">Мои архивы</button></div>
+            <div class="post-top">
+              <span id="postAvatar" class="post-avatar" aria-hidden="true">B</span>
+              <div class="post-identity"><div class="eyebrow" id="postAuthor"></div><p class="muted small" id="postMeta"></p></div>
+              <button class="btn subtle" id="openOriginal" type="button">Оригинал <span class="glyph external" aria-hidden="true"></span></button>
+            </div>
+            <h1 id="postTitle" class="post-title" tabindex="-1"></h1>
+            <div id="postBlocks" class="post-blocks"></div>
+            <div class="post-actions">
+              <button id="startArchive" class="btn primary" type="button"><span class="glyph download" aria-hidden="true"></span> Сохранить копию</button>
+              <button id="loadComments" class="btn subtle" type="button">Обновить комментарии</button>
+              <details class="post-options" id="postExport" hidden><summary class="tiny-btn">Экспорт текста</summary>
+                <div class="post-options-menu"><button id="exportPostText" class="tiny-btn" type="button">Скачать TXT</button><button id="exportPostMarkdown" class="tiny-btn" type="button">Скачать Markdown</button></div>
+              </details>
+            </div>
+            <div id="commentsArea" class="comments-area"></div>
+          </section>
         </section>
-        <section id="page-authors" class="page"><div class="page-heading"><h1>Авторы Boosty</h1><button id="pickSubscriptions" class="btn primary">Выбрать из подписок Boosty</button></div><section class="card"><div class="panel-head"><h3>Избранное и сохранённые авторы</h3><button class="btn subtle" type="button" id="openAuthorEntry">Добавить автора</button></div><div id="savedAuthors" class="author-list"></div></section><div class="card settings-card"><div class="panel-head"><div><h2>Синхронизация авторов</h2><p class="muted small">Новые доступные посты и обновления сохранённых публикаций. Состояние загрузок — в центре загрузок.</p><div class="boosty-login-actions"><button id="syncAllAuthors" class="btn primary" type="button">Синхронизировать всё</button><button id="enableAllSync" class="btn subtle" type="button">Включить автосинхронизацию</button><button id="disableAllSync" class="btn subtle" type="button">Отключить автосинхронизацию</button></div><p id="syncSummary" class="muted small" role="status"></p></div><button id="refreshImports" class="btn subtle">Обновить</button></div><div id="authorImports" class="job-list"></div></div></section>
-        <section id="page-library" class="page"><div class="page-heading"><h1>Мои архивы</h1><button id="refreshJobs" class="btn subtle"><span class="glyph refresh" aria-hidden="true"></span> Обновить</button></div><div class="catalog-surface"><div class="catalog-controls"><div class="catalog-toolbar"><label>Поиск по названию или автору<input id="archiveTextSearch" type="search" placeholder="Название или автор" maxlength="128" autocomplete="off"></label><label>Автор <select id="archiveAuthorFilter"><option value="">Все авторы</option></select></label><label>Категория<input type="search" id="archiveCategoryFilter" list="archiveCategoryOptions" maxlength="48" placeholder="Все категории"></label><label>Тег<input type="search" id="archiveTagFilter" list="archiveTagOptions" maxlength="48" placeholder="Все теги"></label><label>Статус<select id="archiveStateFilter"><option value="">Все статусы</option><option value="active">Активные задачи</option><option value="done">Готово</option><option value="partial">Частично</option><option value="queued">В очереди</option><option value="running">Загружается</option><option value="failed">Ошибка</option></select></label><label>Сортировать<select id="archiveSort"><option value="updated">Дата обновления</option><option value="created">Дата добавления</option><option value="author">Автор</option><option value="title">Название</option></select></label></div></div><div class="catalog-meta"><button id="syncLibrary" class="btn primary" type="button">Синхронизировать</button><button id="stopLibraryDownloads" class="btn danger-outline" type="button">Остановить все загрузки</button><button id="deleteAllArchives" class="btn danger-outline" type="button">Удалить все публикации</button><button id="deleteAuthorArchives" class="btn danger-outline" hidden disabled>Удалить архивы автора</button><button id="exportAuthorMedia" class="btn subtle" type="button" disabled>Объединить медиа автора</button><p id="archiveSearchStatus" class="muted small" role="status"></p></div><div id="libraryJobs" class="job-list inventory"></div><div class="catalog-pagination" hidden><button id="archivePrev" class="btn subtle" type="button"><span class="glyph arrow-left" aria-hidden="true"></span> Назад</button><span id="archivePageInfo" class="muted small">Страница 1</span><button id="archiveNext" class="btn subtle" type="button">Вперёд <span class="glyph arrow-right" aria-hidden="true"></span></button></div></div><div class="card" id="trashPanel" hidden><div class="panel-head"><div><h2>Корзина архивов</h2><p class="muted small">Восстановленные публикации остаются закрытыми для других пользователей.</p></div><button class="btn subtle" type="button" id="refreshTrash">Обновить корзину</button></div><div class="boosty-login-actions"><label>Автор в корзине <select id="trashAuthorFilter"><option value="">Выберите автора</option></select></label><button id="purgeAuthorTrash" class="btn danger-outline" type="button" disabled>Удалить автора из корзины навсегда</button></div><div id="trashJobs" class="job-list"></div></div></section>
-        <section id="page-shared" class="page"><div class="page-heading"><div><h1>Общие архивы</h1><p class="muted">Публикации, открытые всем участникам, и копии, которыми поделились лично с вами.</p></div><button id="refreshShared" class="btn subtle"><span class="glyph refresh" aria-hidden="true"></span> Обновить</button></div><div class="catalog-surface"><div class="catalog-controls"><form id="sharedSearchForm" class="shared-search" role="search"><label>Поиск по автору<input id="sharedAuthorSearch" type="search" placeholder="Например, имя автора Boosty" maxlength="128" autocomplete="off"></label><label>Название поста или владелец<input id="sharedTextSearch" type="search" placeholder="Название, логин…" maxlength="128" autocomplete="off"></label><button class="btn primary" type="submit">Найти</button><button class="btn subtle" id="resetSharedSearch" type="button">Сбросить</button></form><div class="catalog-toolbar shared-options"><label>Сортировать<select id="sharedSort"><option value="updated">Дата обновления</option><option value="created">Дата добавления</option><option value="author">Автор</option><option value="title">Название</option></select></label></div></div><p id="sharedSearchStatus" class="muted small" role="status"></p><div id="sharedJobs" class="job-list inventory"></div><div class="catalog-pagination" hidden><button id="sharedPrev" class="btn subtle" type="button"><span class="glyph arrow-left" aria-hidden="true"></span> Назад</button><span id="sharedPageInfo" class="muted small">Страница 1</span><button id="sharedNext" class="btn subtle" type="button">Вперёд <span class="glyph arrow-right" aria-hidden="true"></span></button></div></div></section>
-        <section id="page-boosty" class="page"><div class="page-heading"><h1>Аккаунт Boosty</h1><button id="pickSubscriptionsFromBoosty" class="btn subtle">Создать архивы подписок</button></div>
-          <div class="card connection-card"><div class="connection-top"><div class="connection-mark"><span class="glyph link" aria-hidden="true"></span></div><div><h2 id="connectionText">Подключение к Boosty</h2><p class="muted" id="connectionDetail">Токены хранятся отдельно для каждого пользователя и шифруются.</p></div><button class="btn primary" type="button" id="openBoostyEntry">Подключить</button><button id="disconnectBoosty" class="btn danger-outline" hidden>Отключить</button></div><div class="boosty-connection-check"><button id="checkBoosty" type="button" class="btn subtle" hidden>Проверить подключение</button><p id="boostyCheckStatus" class="muted small" role="status" aria-live="polite"></p></div></div>
-
+        <section id="page-authors" class="page">
+          <header class="page-heading"><h1>Авторы Boosty</h1><div class="page-actions">
+            <button class="btn subtle" type="button" id="openAuthorEntry">Добавить автора</button>
+            <button id="pickSubscriptions" class="btn primary" type="button">Выбрать из подписок Boosty</button>
+          </div></header>
+          <section class="card author-panel">
+            <h2>Избранное и сохранённые авторы</h2>
+            <div id="savedAuthors" class="author-list"></div>
+          </section>
+          <section class="card author-panel">
+            <div class="panel-head"><h2>Синхронизация авторов</h2><button id="refreshImports" class="btn subtle" type="button">Обновить</button></div>
+            <div class="page-actions">
+              <button id="syncAllAuthors" class="btn primary" type="button">Синхронизировать всё</button>
+              <button id="enableAllSync" class="btn subtle" type="button">Включить автосинхронизацию</button>
+              <button id="disableAllSync" class="btn subtle" type="button">Отключить автосинхронизацию</button>
+            </div>
+            <p id="syncSummary" class="muted small" role="status"></p>
+            <div id="authorImports" class="job-list"></div>
+          </section>
         </section>
-        <section id="page-events" class="page"><div class="page-heading"><h1>Журнал событий</h1><div class="download-toolbar"><button id="refreshJobEvents" class="btn subtle" type="button">Обновить</button><a id="exportJobEvents" class="btn subtle" href="/api/events/export" download="job-events.csv">CSV</a></div></div><div class="card"><p class="muted small">До 500 последних событий вашего аккаунта (5000 на сервер). История сохраняется каждые 30 секунд и при штатной остановке. Это журнал работы, а не полный аудит.</p><div class="catalog-toolbar"><label>Событие<select id="jobEventKind"><option value="">Все события</option><option value="queued">В очереди</option><option value="running">Начало загрузки</option><option value="done">Завершено</option><option value="partial">Частично</option><option value="failed">Ошибка</option><option value="paused">Пауза</option><option value="stopped">Остановка</option><option value="trashed">В корзину</option><option value="restored">Из корзины</option><option value="labels">Изменены метки</option><option value="priority">Приоритет</option><option value="updated">Обновлён архив</option></select></label><label>Идентификатор задания<input id="jobEventID" type="search" maxlength="128" placeholder="Все задания"></label></div><p id="jobEventStatus" role="status" class="muted small"></p><div id="jobEventList" class="job-event-list"></div><div class="catalog-pagination"><button id="jobEventPrev" class="btn subtle" type="button">Назад</button><span id="jobEventPage" class="muted small"></span><button id="jobEventNext" class="btn subtle" type="button">Далее</button></div></div></section>
+        <section id="page-library" class="page">
+          <header class="page-heading"><h1>Мои архивы</h1><div class="page-actions">
+            <button id="refreshJobs" class="btn subtle" type="button"><span class="glyph refresh" aria-hidden="true"></span> Обновить</button>
+            <button id="syncLibrary" class="btn primary" type="button">Синхронизировать</button>
+          </div></header>
+          <div class="catalog-surface">
+            <div class="catalog-controls">
+              <div class="catalog-toolbar library-filters">
+                <label>Поиск<input id="archiveTextSearch" type="search" placeholder="Название или автор" maxlength="128" autocomplete="off"></label>
+                <label>Автор<select id="archiveAuthorFilter"><option value="">Все авторы</option></select></label>
+                <label>Категория<input type="search" id="archiveCategoryFilter" list="archiveCategoryOptions" maxlength="48" placeholder="Все категории"></label>
+                <label>Тег<input type="search" id="archiveTagFilter" list="archiveTagOptions" maxlength="48" placeholder="Все теги"></label>
+                <label>Статус<select id="archiveStateFilter"><option value="">Все статусы</option><option value="active">Активные задачи</option><option value="done">Готово</option><option value="partial">Частично</option><option value="queued">В очереди</option><option value="running">Загружается</option><option value="failed">Ошибка</option></select></label>
+                <label>Сортировка<select id="archiveSort"><option value="updated">Дата обновления</option><option value="created">Дата добавления</option><option value="author">Автор</option><option value="title">Название</option></select></label>
+              </div>
+              <details class="library-operations">
+                <summary>Управление архивами</summary>
+                <div class="page-actions">
+                  <button id="exportAuthorMedia" class="btn subtle" type="button" disabled>Объединить медиа автора</button>
+                  <button id="stopLibraryDownloads" class="btn subtle" type="button">Остановить все загрузки</button>
+                  <button id="deleteAuthorArchives" class="btn danger-outline" type="button" hidden disabled>Удалить архивы автора</button>
+                  <button id="deleteAllArchives" class="btn danger-outline" type="button">Удалить все публикации</button>
+                </div>
+              </details>
+            </div>
+            <p id="archiveSearchStatus" class="muted small feed-status" role="status"></p>
+            <div id="libraryJobs" class="job-list inventory"></div>
+            <div class="catalog-pagination" hidden>
+              <button id="archivePrev" class="btn subtle" type="button"><span class="glyph arrow-left" aria-hidden="true"></span> Назад</button>
+              <span id="archivePageInfo" class="muted small">Страница 1</span>
+              <button id="archiveNext" class="btn subtle" type="button">Вперёд <span class="glyph arrow-right" aria-hidden="true"></span></button>
+            </div>
+          </div>
+          <section class="card author-panel" id="trashPanel" hidden>
+            <div class="panel-head"><h2>Корзина архивов</h2><button class="btn subtle" type="button" id="refreshTrash">Обновить корзину</button></div>
+            <div class="page-actions">
+              <label>Автор в корзине <select id="trashAuthorFilter"><option value="">Выберите автора</option></select></label>
+              <button id="purgeAuthorTrash" class="btn danger-outline" type="button" disabled>Удалить автора из корзины навсегда</button>
+            </div>
+            <div id="trashJobs" class="job-list"></div>
+          </section>
+        </section>
+        <section id="page-shared" class="page">
+          <header class="page-heading"><h1>Общие архивы</h1><button id="refreshShared" class="btn subtle" type="button"><span class="glyph refresh" aria-hidden="true"></span> Обновить</button></header>
+          <div class="catalog-surface">
+            <div class="catalog-controls">
+              <form id="sharedSearchForm" class="shared-search" role="search">
+                <label>Автор<input id="sharedAuthorSearch" type="search" placeholder="Имя на Boosty" maxlength="128" autocomplete="off"></label>
+                <label>Название или владелец<input id="sharedTextSearch" type="search" placeholder="Название поста или логин" maxlength="128" autocomplete="off"></label>
+                <label>Сортировка<select id="sharedSort"><option value="updated">Дата обновления</option><option value="created">Дата добавления</option><option value="author">Автор</option><option value="title">Название</option></select></label>
+                <div class="page-actions"><button class="btn primary" type="submit">Найти</button><button class="btn subtle" id="resetSharedSearch" type="button">Сбросить</button></div>
+              </form>
+            </div>
+            <p id="sharedSearchStatus" class="muted small feed-status" role="status"></p>
+            <div id="sharedJobs" class="job-list inventory"></div>
+            <div class="catalog-pagination" hidden>
+              <button id="sharedPrev" class="btn subtle" type="button"><span class="glyph arrow-left" aria-hidden="true"></span> Назад</button>
+              <span id="sharedPageInfo" class="muted small">Страница 1</span>
+              <button id="sharedNext" class="btn subtle" type="button">Вперёд <span class="glyph arrow-right" aria-hidden="true"></span></button>
+            </div>
+          </div>
+        </section>
+        <section id="page-boosty" class="page">
+          <header class="page-heading"><h1>Аккаунт Boosty</h1></header>
+          <section class="card connection-card">
+            <div class="connection-top">
+              <div class="connection-mark"><span class="glyph link" aria-hidden="true"></span></div>
+              <div><h2 id="connectionText">Подключение к Boosty</h2><p class="muted" id="connectionDetail"></p></div>
+            </div>
+            <div class="boosty-connection-check">
+              <div class="page-actions">
+                <button class="btn primary" type="button" id="openBoostyEntry">Подключить</button>
+                <button id="checkBoosty" type="button" class="btn subtle" hidden>Проверить подключение</button>
+                <button id="disconnectBoosty" class="btn danger-outline" type="button" hidden>Отключить</button>
+              </div>
+              <p id="boostyCheckStatus" class="muted small" role="status" aria-live="polite"></p>
+            </div>
+          </section>
+          <div class="page-actions">
+            <button class="btn subtle" type="button" data-go="home">К ленте подписок</button>
+            <button id="pickSubscriptionsFromBoosty" class="btn subtle" type="button">Создать архивы подписок</button>
+          </div>
+        </section>
+        <section id="page-events" class="page">
+          <header class="page-heading"><h1>Журнал событий</h1><div class="page-actions">
+            <button id="refreshJobEvents" class="btn subtle" type="button">Обновить</button>
+            <a id="exportJobEvents" class="btn subtle" href="/api/events/export" download="job-events.csv">CSV</a>
+          </div></header>
+          <div class="catalog-controls">
+            <div class="catalog-toolbar event-filters">
+              <label>Событие<select id="jobEventKind"><option value="">Все события</option><option value="queued">В очереди</option><option value="running">Начало загрузки</option><option value="done">Завершено</option><option value="partial">Частично</option><option value="failed">Ошибка</option><option value="paused">Пауза</option><option value="stopped">Остановка</option><option value="trashed">В корзину</option><option value="restored">Из корзины</option><option value="labels">Изменены метки</option><option value="priority">Приоритет</option><option value="updated">Обновлён архив</option></select></label>
+              <label>Идентификатор задания<input id="jobEventID" type="search" maxlength="128" placeholder="Все задания"></label>
+            </div>
+          </div>
+          <div class="card event-history">
+            <p id="jobEventStatus" role="status" class="muted small"></p>
+            <div id="jobEventList" class="job-event-list"></div>
+            <div class="catalog-pagination"><button id="jobEventPrev" class="btn subtle" type="button">Назад</button><span id="jobEventPage" class="muted small"></span><button id="jobEventNext" class="btn subtle" type="button">Далее</button></div>
+          </div>
+        </section>
         <section id="page-settings" class="page"><div class="page-heading"><h1>Настройки</h1></div>
-          <div class="card" id="adminControlPanel">
+          <div id="adminControlPanel">
             <div id="adminPolicyFeedback" class="inline-status" hidden>
               <p id="adminPolicyStatus" class="muted" role="status">Загрузка настроек…</p>
               <button id="adminRetryPolicy" type="button" class="btn subtle" hidden>Повторить</button>
             </div>
             <div id="adminSettingsLayout" class="settings-layout">
-              <nav class="settings-nav" aria-label="Разделы настроек">
+              <nav class="settings-nav card" aria-label="Разделы настроек">
                 <button type="button" data-settings="profile" aria-controls="settingsProfile">Мой профиль</button>
                 <button type="button" data-settings="automation" aria-current="true" aria-controls="settingsAutomation">Автоматизация</button>
                 <button type="button" data-settings="storage" data-admin-only hidden aria-controls="settingsStorage">Хранилище</button>
@@ -188,7 +353,7 @@
                 <button type="button" data-settings="users" data-admin-only hidden aria-controls="settingsUsers">Пользователи</button>
                 <button type="button" data-settings="access" aria-controls="settingsAccess">Доступ</button>
               </nav>
-              <div class="settings-content">
+              <div class="settings-content card">
                 <section class="settings-section" id="settingsProfile" data-settings-panel="profile" aria-labelledby="profileTitle" hidden>
                   <h3 id="profileTitle" tabindex="-1">Мой профиль</h3>
                   <div class="theme-settings"><label for="appTheme">Тема оформления</label><select id="appTheme"><option value="dark">Тёмная</option><option value="light">Светлая</option><option value="system">Как в системе</option></select><p class="muted small">Применяется сразу и сохраняется в этом браузере.</p></div>
@@ -208,7 +373,6 @@
                 </section>
                 <section class="settings-section" id="settingsAutomation" data-settings-panel="automation" aria-labelledby="automationTitle">
                   <h3 id="automationTitle">Архивация по умолчанию</h3>
-                  <label class="check"><input id="preserveTextFormatting" type="checkbox" checked><span><strong>Сохранять форматирование текста при просмотре</strong><small>Заголовки, списки, жирный шрифт, курсив, подчёркивание, зачёркивание и код. В HTML-архиве доступен отдельный переключатель.</small></span></label>
                   <div id="archivePreferences"><p class="muted">Вы сможете изменить эти параметры перед каждой загрузкой.</p><div class="check-grid"><label class="check"><input id="optionComments" type="checkbox" checked><span><strong>Комментарии и ответы</strong><small>Сохранить всю доступную историю обсуждений</small></span></label><label class="check"><input id="optionFiles" type="checkbox" checked><span><strong>Прикреплённые файлы</strong><small>Документы, архивы и другие вложения</small></span></label><label class="check"><input id="optionVideo" type="checkbox" checked><span><strong>Видео</strong><small>Скачать доступные видеофайлы</small></span></label><label class="check"><input id="optionAudio" type="checkbox" checked><span><strong>Аудио</strong><small>Сохранить аудиозаписи</small></span></label><label class="check"><input id="optionSync" type="checkbox"><span><strong>Автосинхронизация</strong><small>Обновлять копии и находить новые посты по расписанию сервера</small></span></label></div><p class="muted small">Личные параметры сохраняются автоматически в этом браузере.</p></div>
                   <div id="adminAutomationControls" class="settings-admin-group" hidden>
                   <h3>Расписание и импорт</h3>
@@ -384,11 +548,20 @@
       <button id="confirmUpdateAction" class="btn primary" type="button"></button>
     </div>
   </dialog>
+  <dialog id="homeFeedDialog" class="modal card" aria-labelledby="homeFeedDialogTitle">
+    <div class="panel-head"><h2 id="homeFeedDialogTitle">Авторы в ленте</h2><button id="homeFeedClose" class="icon-btn" type="button" aria-label="Закрыть"><span class="glyph close" aria-hidden="true"></span></button></div>
+    <input id="homeFeedAuthorSearch" type="search" placeholder="Найти подписку" aria-label="Поиск по подпискам" autofocus>
+    <div id="homeFeedChoices" class="subscription-list"></div>
+    <div class="page-actions">
+      <button id="homeFeedClear" class="btn subtle" type="button">Снять выбор</button>
+      <button id="homeFeedApply" class="btn primary" type="button">Показать выбранных</button>
+    </div>
+  </dialog>
   <dialog id="postEntryDialog" class="modal card drawer" aria-labelledby="postEntryTitle">
-    <div class="panel-head"><h2 id="postEntryTitle">Открыть публикацию</h2><button class="icon-btn" id="closePostEntry" type="button" aria-label="Закрыть"><span class="glyph close" aria-hidden="true"></span></button></div>
+    <div class="panel-head"><h2 id="postEntryTitle">Добавить публикацию по ссылке</h2><button class="icon-btn" id="closePostEntry" type="button" aria-label="Закрыть"><span class="glyph close" aria-hidden="true"></span></button></div>
     <form id="openForm" class="form-grid">
       <label>Ссылка на публикацию Boosty<input id="postUrl" type="url" placeholder="https://boosty.to/author/posts/…" required autocomplete="off" autofocus></label>
-      <button class="btn primary" type="submit">Открыть публикацию</button>
+      <button class="btn primary" type="submit">Перейти к публикации</button>
     </form>
   </dialog>
   <dialog id="authorEntryDialog" class="modal card drawer" aria-labelledby="authorEntryTitle">
@@ -453,6 +626,8 @@
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
   <script src="/ui/startup.js"></script>
   <script src="/ui/app.js" defer></script>
+  <script src="/ui/feed.js" defer></script>
+  <script src="/ui/player.js" defer></script>
   <script src="/ui/library.js" defer></script>
   <script src="/ui/subscriptions.js" defer></script>
   <script src="/ui/admin.js" defer></script>

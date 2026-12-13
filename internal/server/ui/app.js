@@ -5,6 +5,8 @@ let jobsRequest;
 let jobsETag='', jobsETagOwner='', jobsPollTimer=0, jobsPollFailures=0;
 let importsUpdatedAt=0;
 let postRequest = 0;
+let postReturnPage = 'browse';
+let postReturnFocus;
 let feedRequest = 0;
 let sessionCheckPending = false;
 let activeSettings = 'automation';
@@ -142,8 +144,6 @@ function enterApp({focus = false, page = 'home'} = {}) {
   $('userName').textContent = state.user.username;
   $('userInitial').textContent = state.user.username.slice(0,1).toUpperCase();
   $('userRole').textContent = state.user.admin ? 'Администратор' : 'Участник';
-  $('preserveTextFormatting').checked = preferenceGet('text-format:'+state.user.id)!=='false';
-  applyTextFormatting();
   updatePermissionUI();
   if (location.hash === '#settingsProfile') page = 'profile';
   else if (location.hash === '#library') page = 'library';
@@ -177,12 +177,14 @@ function toggleSidebar(open) {
     sidebar.removeAttribute('aria-modal');
   }
 }
-function nav(page, {focus = true} = {}) {
+function nav(page, {focus = true, showPost = false} = {}) {
   const legacyProfile = page === 'profile' || (page === 'settings' && location.hash === '#settingsProfile');
   if (legacyProfile) page = 'settings';
-  const button = [...$('navigation').querySelectorAll('[data-page]')].find(node => node.dataset.page === page);
+  const buttons = [...document.querySelectorAll('#navigation [data-page], #headerSettings')];
+  const button = buttons.find(node => node.dataset.page === page);
   if (!button || button.hidden) return;
   const previous = state.page;
+  if (!showPost) closePostView();
   if (previous === 'settings' && page !== 'settings') {
     resetProfileForm();
   }
@@ -194,7 +196,7 @@ function nav(page, {focus = true} = {}) {
     // Navigation works even without session storage.
   }
   document.querySelectorAll('.page').forEach(node => node.classList.toggle('active', node.id === `page-${page}`));
-  document.querySelectorAll('#navigation [data-page]').forEach(node => {
+  buttons.forEach(node => {
     node.classList.toggle('active', node === button);
     if (node === button) node.setAttribute('aria-current', 'page');
     else node.removeAttribute('aria-current');
@@ -210,6 +212,7 @@ function nav(page, {focus = true} = {}) {
       title.scrollIntoView({block:'start'});
     }
   }
+  if (page === 'home') syncHomeFeed();
   if (page === 'downloads') { renderDownloadCenter(); refreshJobs(); }
   if (page !== previous) scheduleJobsPoll();
   if (page === 'library') { refreshLibraryCatalog(); loadAuthors(); refreshTrash(); }
@@ -386,7 +389,7 @@ function buildJob(job, shared, compact) {
   return row;
 }
 function jobsPollDelay(page,active,failures=0){
-  if(!['home','library','downloads'].includes(page))return 0;
+  if(!['library','downloads'].includes(page))return 0;
   const normal=page==='downloads'?(active?3000:15000):(active?15000:30000);
   return Math.min(60000,normal*Math.pow(2,Math.min(failures,4)));
 }
@@ -417,12 +420,6 @@ function refreshJobs({poll = false} = {}) {
         if(state.user?.id!==user.id)return;
         if(state.page==='downloads')renderDownloadCenter();
       }
-      if(changed||!poll){
-        renderInventory($('recentJobs'),jobs.slice(0,8),'Загрузок пока нет',
-          'Откройте публикацию по ссылке и сохраните её в медиатеку.',{compact:true});
-        setDownloadText($('statArchives'),jobs.filter(job=>['done','partial'].includes(job.state)).length);
-        setDownloadText($('statQueued'),jobs.filter(job=>['queued','running'].includes(job.state)).length);
-      }
       if(state.page==='library'&&(changed||!poll)){
         await Promise.all([refreshLibraryCatalog(),loadAuthors()]);
       }
@@ -441,10 +438,14 @@ function refreshJobs({poll = false} = {}) {
 async function refreshBoosty() {
   if (!state.user) return;
   const user = state.user;
+  const revision = boostyConnectionRevision;
   try {
-    const {connected} = await api('/api/auth');
-    if (state.user?.id !== user.id) return;
+    const {connected} = await api('/api/auth', {signal:AbortSignal.timeout(12000)});
+    if (state.user?.id !== user.id || revision !== boostyConnectionRevision) return;
+    if (state.boosty !== connected || state.boostyRevision !== revision) resetHomeFeed();
     state.boosty = connected;
+    state.boostyRevision = revision;
+    state.boostyError = '';
     if (!connected) boostyVerifiedOwner = '';
     const verified = connected && boostyVerifiedOwner === user.id;
     $('connectionText').textContent = verified ? 'Аккаунт Boosty подключён' : connected ? 'Данные подключения сохранены' : 'Подключите аккаунт Boosty';
@@ -453,54 +454,183 @@ async function refreshBoosty() {
     $('disconnectBoosty').hidden = !connected || !permissionValue('connectBoosty');
     $('openBoostyEntry').hidden = !permissionValue('connectBoosty');
     $('openBoostyEntry').textContent = connected ? 'Обновить подключение' : 'Подключить';
-    $('statAccount').textContent = verified ? 'Подключён' : connected ? 'Данные сохранены' : 'Не подключён';
-  } catch (error) { toast(error.message, true); }
+    if (state.page === 'home') syncHomeFeed();
+  } catch (error) {
+    if (state.user?.id !== user.id || revision !== boostyConnectionRevision) return;
+    state.boostyError = error.message;
+    if (state.page === 'home') syncHomeFeed();
+    else toast(error.message, true);
+  }
 }
 function urlParams(url){return encodeURIComponent(url)}
 function streamUrl(url,index,inline=false,quality=''){return `/api/stream?url=${urlParams(url)}&index=${index}${inline?'&inline=1':''}${quality?'&quality='+encodeURIComponent(quality):''}`}
-function renderMedia(p,m){const wrap=el('div','post-media');const title=text('strong',m.title||({'ok_video':'Видео','audio_file':'Аудио','image':'Изображение','file':'Файл'}[m.type]||'Медиа'));wrap.append(title);
- const actions=el('div','media-tools');let mediaNode;
- if(m.type==='ok_video'){
-   mediaNode=el('video');mediaNode.controls=true;mediaNode.preload='metadata';mediaNode.playsInline=true;mediaNode.src=streamUrl(p.source,m.index,true);
-   const qualityOptions=Array.isArray(m.qualities)?m.qualities:[];
-   if(qualityOptions.length>1){const selector=el('select');selector.setAttribute('aria-label','Качество видео');for(const quality of qualityOptions){const option=el('option');option.value=quality;option.textContent=quality.replaceAll('_',' ').toUpperCase();selector.append(option)}selector.onchange=()=>{const wasPlaying=!mediaNode.paused,time=mediaNode.currentTime;mediaNode.src=streamUrl(p.source,m.index,true,selector.value);mediaNode.addEventListener('loadedmetadata',()=>{if(Number.isFinite(time)&&time>0)mediaNode.currentTime=time;if(wasPlaying)mediaNode.play().catch(()=>{})},{once:true})};actions.append(selector)}
-   const storageKey=`boosty-watch:${state.user.id}:${p.author}:${p.postId}:${m.index}`;
-   mediaNode.addEventListener('loadedmetadata',()=>{const saved=Number(preferenceGet(storageKey));if(saved>0&&saved<mediaNode.duration-7)mediaNode.currentTime=saved});
-   mediaNode.addEventListener('timeupdate',()=>{if(Number.isFinite(mediaNode.currentTime))preferenceSet(storageKey,String(Math.floor(mediaNode.currentTime)))});
-   mediaNode.addEventListener('ended',()=>preferenceRemove(storageKey));
-   mediaNode.addEventListener('error',()=>{const warning=wrap.querySelector('.play-error');if(!warning){const msg=text('p','Поток не поддерживается браузером или CDN отклонил запрос. Попробуйте скачать файл либо сохранить пост. HLS/DASH пока поддерживаются не всеми браузерами.','muted small play-error');wrap.append(msg)}});
- } else if(m.type==='audio_file') {mediaNode=el('audio');mediaNode.controls=true;mediaNode.preload='none';mediaNode.src=streamUrl(p.source,m.index,true)}
- else if(m.type==='image'){mediaNode=el('img');mediaNode.loading='lazy';mediaNode.src=streamUrl(p.source,m.index,true);mediaNode.alt=m.title||'Изображение'}
- if(mediaNode && permissionValue('streamMedia'))wrap.append(mediaNode);
- if(permissionValue('streamMedia')){
-   const download = safeLink('Скачать на компьютер',streamUrl(p.source,m.index),true);
-   download.prepend(glyph('download'));
-   actions.append(download);
- }
- wrap.append(actions);return wrap;
+function previewImageURL(url, index) {
+  return streamUrl(url, index, true) + '&preview=1';
 }
-async function openPost(url){if(!url)throw new Error('Укажите ссылку на публикацию');if(!permissionValue('browsePosts'))return;
- const request=++postRequest;
- state.post=null;
- $('postAvatar').textContent='B';
- $('exportPostText').hidden=true;$('exportPostMarkdown').hidden=true;
- nav('browse');const viewer=$('postViewer');viewer.hidden=false;$('postTitle').textContent='Загрузка публикации…';$('postAuthor').textContent='';$('postMeta').textContent='';$('postBlocks').replaceChildren();$('commentsArea').replaceChildren();$('loadComments').hidden=true;$('loadComments').disabled=false;$('commentsArea').removeAttribute('aria-busy');$('openOriginal').hidden=true;$('startArchive').hidden=true;
- viewer.scrollIntoView({block:'start'});
- let p;
- try{p=await api('/api/post?url='+urlParams(url))}
- catch(error){
-   if(request!==postRequest)return;
-   $('postTitle').textContent='Публикация не открылась';
-   $('postBlocks').append(text('p',error.message,'error'));
-   return;
- }
- if(request!==postRequest)return;
- state.post=p;$('openOriginal').hidden=false;$('loadComments').hidden=!p.hasAccess;$('startArchive').hidden=!p.hasAccess||!permissionValue('createArchives');$('postTitle').textContent=p.title||'Без названия';$('postAuthor').textContent=p.author;$('postAvatar').textContent=Array.from(p.author||'B')[0].toUpperCase();$('postMeta').textContent=`${p.hasAccess?'Доступно для просмотра':'Доступ ограничен подпиской'} · ${p.media.length} медиа · ${p.comments} комментариев`;$('openOriginal').onclick=()=>window.open(p.source,'_blank','noopener,noreferrer');
- if(!p.hasAccess){$('postBlocks').append(empty('Требуется доступ Boosty','Подключите аккаунт с подпиской на автора, чтобы прочитать закрытый пост.'));return}
- $('exportPostText').hidden=false;$('exportPostMarkdown').hidden=false;
- for(const block of p.blocks||[]){if(['text','header','list','link'].includes(block.type)){if(block.text){const tag=block.type==='header'?'h2':block.type==='list'?'li':'p';const node=text(tag,block.text,'post-paragraph');renderInlineRuns(node,block);if(tag==='li'){const list=el('ul');list.append(node);$('postBlocks').append(list)}else $('postBlocks').append(node)}}else if(block.type==='unsupported'){$('postBlocks').append(text('p','Неподдерживаемый блок Boosty: исходные данные доступны только в архиве, содержимое не отображено.','post-paragraph muted'))}else{const m=p.media.find(x=>x.index===block.index);if(m)$('postBlocks').append(renderMedia(p,m))}}
- if(!(p.blocks||[]).length)$('postBlocks').append(empty('Нет содержимого','Публикация может быть ограничена Boosty'));
- loadComments();
+
+function renderPostVideo(post, media, download) {
+  const root = el('div', 'video-player', {'data-video-index':media.index});
+  root.dataset.watchKey = `boosty-watch:${state.user.id}:${post.author}:${post.postId}:${media.index}`;
+  const video = el('video', '', {controls:'', playsinline:'', preload:'metadata',
+    'aria-label':media.title || 'Видео'});
+  if (media.preview) video.poster = previewImageURL(post.source, media.index);
+  root.append(video);
+  const toolbar = el('div', 'video-toolbar');
+  const qualities = Array.isArray(media.qualities) ? media.qualities : [];
+  if (qualities.length > 1) {
+    const label = text('label', 'Качество', 'video-setting');
+    const select = el('select', '', {'aria-label':'Качество видео', 'data-video-quality':''});
+    for (const quality of qualities) {
+      const option = text('option', videoQualityLabels[quality] || quality);
+      option.value = streamUrl(post.source, media.index, true, quality);
+      select.append(option);
+    }
+    label.append(select);
+    toolbar.append(label);
+  } else if (qualities[0]) {
+    toolbar.append(text('span', videoQualityLabels[qualities[0]] || qualities[0], 'video-quality-label'));
+  }
+  const speedLabel = text('label', 'Скорость', 'video-setting');
+  const speed = el('select', '', {'aria-label':'Скорость видео', 'data-video-rate':''});
+  for (const value of [.5, .75, 1, 1.25, 1.5, 1.75, 2]) {
+    const option = text('option', value === 1 ? 'Обычная' : value + '×');
+    option.value = value;
+    option.selected = value === 1;
+    speed.append(option);
+  }
+  speedLabel.append(speed);
+  toolbar.append(speedLabel, download);
+  root.append(toolbar);
+  const warning = text('p', 'Видео не воспроизводится. Попробуйте другое качество или скачайте файл.', 'error small');
+  warning.dataset.videoError = '';
+  warning.hidden = true;
+  root.append(warning);
+  if (media.chapters?.length) {
+    const chapters = el('details', 'video-chapters', {open:''});
+    chapters.append(text('summary', 'Таймкоды'));
+    const list = el('div', 'video-chapter-list');
+    for (const chapter of media.chapters) {
+      const button = el('button', 'video-chapter', {type:'button',
+        'data-seek-index':media.index, 'data-seek-time':chapter.seconds});
+      button.append(text('span', formatVideoTime(chapter.seconds), 'video-time'));
+      if (chapter.title) button.append(text('span', chapter.title));
+      list.append(button);
+    }
+    chapters.append(list);
+    root.append(chapters);
+  }
+  bindVideoPlayer(root);
+  video.src = streamUrl(post.source, media.index, true, qualities[0]);
+  return root;
+}
+
+function renderMedia(post, media) {
+  const wrap = el('div', 'post-media');
+  const names = {ok_video:'Видео', audio_file:'Аудио', image:'Изображение', file:'Файл'};
+  wrap.append(text('strong', media.title || names[media.type] || 'Медиа', 'media-title'));
+  if (!permissionValue('streamMedia')) return wrap;
+  const download = safeLink('Скачать на компьютер', streamUrl(post.source, media.index), true);
+  download.prepend(glyph('download'));
+  if (media.type === 'ok_video') {
+    wrap.classList.add('post-video');
+    wrap.append(renderPostVideo(post, media, download));
+    return wrap;
+  }
+  if (media.type === 'audio_file') {
+    wrap.append(el('audio', '', {controls:'', preload:'none', src:streamUrl(post.source, media.index, true)}));
+  } else if (media.type === 'image') {
+    wrap.append(el('img', '', {loading:'lazy', src:streamUrl(post.source, media.index, true), alt:media.title || 'Изображение'}));
+  }
+  const actions = el('div', 'media-tools');
+  actions.append(download);
+  wrap.append(actions);
+  return wrap;
+}
+
+function closePostView() {
+  if ($('postViewer').hidden) return;
+  postRequest++;
+  commentsRequest++;
+  state.post = null;
+  $('postViewer').hidden = true;
+  $('postBlocks').replaceChildren();
+  $('commentsArea').replaceChildren();
+  $('browseListing').hidden = false;
+  postReturnFocus = null;
+}
+
+async function openPost(url) {
+  if (!url) throw new Error('Укажите ссылку на публикацию');
+  if (!permissionValue('browsePosts')) return;
+  const request = ++postRequest;
+  if ($('postViewer').hidden) {
+    postReturnPage = state.page;
+    postReturnFocus = document.activeElement;
+  }
+  state.post = null;
+  nav('browse', {focus:false, showPost:true});
+  $('postBackLabel').textContent = {home:'К ленте', downloads:'К загрузкам'}[postReturnPage] || 'К публикациям';
+  $('browseListing').hidden = true;
+  $('postViewer').hidden = false;
+  $('postAvatar').textContent = 'B';
+  $('postTitle').textContent = 'Загрузка публикации…';
+  $('postTitle').focus({preventScroll:true});
+  $('postViewer').scrollIntoView({block:'start'});
+  $('postAuthor').textContent = '';
+  $('postMeta').textContent = '';
+  $('postBlocks').replaceChildren();
+  $('commentsArea').replaceChildren();
+  $('loadComments').hidden = true;
+  $('loadComments').disabled = false;
+  $('commentsArea').removeAttribute('aria-busy');
+  $('openOriginal').hidden = true;
+  $('startArchive').hidden = true;
+  $('postExport').hidden = true;
+  $('postExport').open = false;
+  let p;
+  try { p = await api('/api/post?url=' + urlParams(url)); }
+  catch (error) {
+    if (request !== postRequest) return;
+    $('postTitle').textContent = 'Публикация не открылась';
+    $('postBlocks').append(text('p', error.message, 'error'));
+    return;
+  }
+  if (request !== postRequest) return;
+  state.post = p;
+  $('openOriginal').hidden = false;
+  $('loadComments').hidden = !p.hasAccess;
+  $('startArchive').hidden = !p.hasAccess || !permissionValue('createArchives');
+  $('postTitle').textContent = p.title || 'Без названия';
+  $('postAuthor').textContent = p.author;
+  $('postAvatar').textContent = authorInitial(p.author);
+  $('postMeta').textContent = [feedDate(p.publishTime), p.hasAccess ? '' : 'Доступ ограничен подпиской'].filter(Boolean).join(' · ');
+  $('openOriginal').onclick = () => window.open(p.source, '_blank', 'noopener,noreferrer');
+  if (!p.hasAccess) {
+    $('postBlocks').append(empty('Требуется доступ Boosty', 'Подключите аккаунт с подпиской на автора, чтобы прочитать закрытый пост.'));
+    return;
+  }
+  $('postExport').hidden = false;
+  for (const block of p.blocks || []) {
+    if (['text','header','list','link'].includes(block.type)) {
+      if (!block.text) continue;
+      const tag = block.type === 'header' ? 'h2' : block.type === 'list' ? 'li' : 'p';
+      const node = text(tag, block.text, 'post-paragraph');
+      renderInlineRuns(node, block);
+      if (tag === 'li') {
+        const list = el('ul');
+        list.append(node);
+        $('postBlocks').append(list);
+      } else $('postBlocks').append(node);
+    } else if(block.type==='unsupported') {
+      $('postBlocks').append(text('p', 'Неподдерживаемый блок Boosty: исходные данные доступны только в архиве, содержимое не отображено.', 'post-paragraph muted'));
+    } else {
+      const m = p.media.find(item => item.index === block.index);
+      if (m) $('postBlocks').append(renderMedia(p, m));
+    }
+  }
+  if (!p.blocks?.length) $('postBlocks').append(empty('Нет содержимого', 'Публикация может быть ограничена Boosty'));
+  if (p.seek) seekPostVideo($('postViewer'), p.seek.index, p.seek.seconds, false)?.scrollIntoView({block:'nearest'});
+  loadComments();
 }
 function showComment(c,depth=0){
   const author=c.author||'Пользователь';
@@ -574,13 +704,7 @@ async function loadFeed(reset = false, batchScan = false) {
       target.append(empty('Публикации не найдены', 'Проверьте имя автора Boosty.'));
     }
     for (const post of result.posts || []) {
-      const item = el('button', 'feed-card', {type:'button'});
-      const access = text('span', post.hasAccess ? 'Доступен' : 'Закрытый',
-        'status-badge ' + (post.hasAccess ? 'done' : 'queued'));
-      item.append(access, text('strong', post.title || 'Публикация', 'feed-title'));
-      const date = new Date(post.publishTime * 1000).toLocaleDateString('ru-RU');
-      item.append(text('span', `${date} · ${post.mediaCount} медиа · ${post.comments} комментариев`, 'meta'));
-      item.onclick = () => openPost(post.url).catch(error => toast(error.message, true));
+      const item = feedCard(post, author);
       const wrap = el('div','feed-selectable');
       if(post.hasAccess && permissionValue('createArchives')) {
         const check = el('input','',{type:'checkbox','aria-label':'Выбрать '+(post.title||'публикацию')});
@@ -676,7 +800,6 @@ async function connectBoostyValue() {
     $('boostyCheckStatus').textContent = 'Подключение подтверждено.';
     $('connectionText').textContent = 'Аккаунт Boosty подключён';
     $('connectionDetail').textContent = 'Доступ подтверждён. Можно открывать доступные публикации.';
-    $('statAccount').textContent = 'Подключён';
     toast('Аккаунт Boosty подключён');
   } catch (e) {
     error.textContent = e.message;
@@ -699,7 +822,6 @@ async function checkBoostyConnection() {
     status.textContent = 'Подключение подтверждено: Boosty ответил на запрос.';
     $('connectionText').textContent = 'Аккаунт Boosty подключён';
     $('connectionDetail').textContent = 'Доступ подтверждён. Можно открывать доступные публикации.';
-    $('statAccount').textContent = 'Подключён';
   } catch (error) {
     if (revision !== boostyConnectionRevision) return;
     boostyVerifiedOwner = '';
@@ -821,11 +943,11 @@ function events(){
    heading.scrollIntoView({block:'nearest'});
    confirmAdminUpdate('apply');
  };
- $('quickPost').onclick=()=>openDialog('postEntryDialog');
  $('closePostEntry').onclick=()=>$('postEntryDialog').close();
  $('openForm').addEventListener('submit', async event=>{
    event.preventDefault();
    $('postEntryDialog').close();
+   $('downloadAddPost').focus();
    try { await openPost($('postUrl').value.trim()); }
    catch(error) { toast(error.message, true); }
  });
@@ -845,12 +967,6 @@ function events(){
  $('batchQueue').onclick = queueSelectedPosts;
  $('refreshDownloadCenter').onclick = () => refreshJobs();
  $('stopDownloadQueue').onclick = () => stopDownload('');
- $('preserveTextFormatting').onchange=()=>{
-   if(!state.user)return;
-   preferenceSet('text-format:'+state.user.id,String($('preserveTextFormatting').checked));
-   applyTextFormatting();
- };
- $('stopHomeDownloads').onclick = () => stopDownload('');
  $('stopLibraryDownloads').onclick = () => stopDownload('');
  $('syncLibrary').onclick = () => synchronizeArchives($('archiveAuthorFilter').value);
  $('syncAllAuthors').onclick = () => synchronizeArchives('');
@@ -868,10 +984,14 @@ function events(){
    const link=safeLink('ZIP','/api/authors/'+encodeURIComponent(author)+'/media.zip?types='+encodeURIComponent(types.join(',')),true);link.click();$('authorMediaDialog').close();
  };
  $('loadComments').onclick=loadComments;
- $('backToFeed').onclick=()=>{postRequest++;commentsRequest++;state.post=null;$('postViewer').hidden=true;$('postBlocks').replaceChildren();$('commentsArea').replaceChildren();$('feedAuthor').focus();};
- $('postFormat').onchange=()=>{
-   $('preserveTextFormatting').checked=$('postFormat').checked;
-   $('preserveTextFormatting').dispatchEvent(new Event('change'));
+ $('backToFeed').onclick = () => {
+   const previousControl = postReturnFocus;
+   nav(postReturnPage, {focus:false});
+   const target = previousControl?.getClientRects().length ? previousControl
+     : $(`page-${postReturnPage}`).querySelector('.page-heading h1');
+   if (target instanceof HTMLHeadingElement) target.tabIndex = -1;
+   target.focus({preventScroll:true});
+   target.scrollIntoView({block:'nearest'});
  };
  $('startArchive').onclick=showArchiveDialog;
  $('closeArchive').onclick=()=>$('archiveDialog').close();
@@ -904,12 +1024,13 @@ function events(){
  
  for(const key of optionNames){const control=$('option'+key);const saved=preferenceGet('option'+key);control.checked=saved==='true'||(saved===null&&key!=='Sync');control.onchange=()=>preferenceSet('option'+key,String(control.checked))}
  libraryEvents();
+ homeFeedEvents();
  jobEventControls();
  subscriptionEvents();
  adminEvents();
  document.addEventListener('visibilitychange',()=>{
    scheduleJobsPoll();
-   if(state.user&&document.visibilityState==='visible'&&['home','library','downloads'].includes(state.page))refreshJobs({poll:true});
+   if(state.user&&document.visibilityState==='visible'&&['library','downloads'].includes(state.page))refreshJobs({poll:true});
  });
  setInterval(()=>{if(state.user&&document.visibilityState==='visible')refreshOwnStorage()},60000);
 }
@@ -1597,10 +1718,6 @@ async function scanFeedDateRange() {
   }
 }
 
-function applyTextFormatting() {
-  $('postViewer').classList.toggle('plain-post-text',!$('preserveTextFormatting').checked);
-  $('postFormat').checked=$('preserveTextFormatting').checked;
-}
 function renderInlineRuns(node,block) {
   if(!Array.isArray(block.runs)||!block.runs.length||block.runs.map(run=>run.text).join('')!==block.text)return;
   node.replaceChildren();
@@ -1608,6 +1725,12 @@ function renderInlineRuns(node,block) {
     let part=document.createTextNode(run.text||'');
     for(const [key,tag] of [['code','code'],['strike','s'],['underline','u'],['italic','em'],['bold','strong']]){
       if(run[key]){const wrapper=el(tag);wrapper.append(part);part=wrapper}
+    }
+    if (run.seek && permissionValue('streamMedia')) {
+      const button = el('button', 'video-time-link', {type:'button',
+        'data-seek-index':run.seek.index, 'data-seek-time':run.seek.seconds});
+      button.append(part);
+      part = button;
     }
     node.append(part);
   }

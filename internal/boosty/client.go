@@ -81,12 +81,15 @@ type Tokens struct {
 	ExpiresAt    int64  `json:"expiresAt,omitempty"`
 }
 type Media struct {
-	ID         string      `json:"id"`
-	Type       string      `json:"type"`
-	Title      string      `json:"title"`
-	URL        string      `json:"url"`
-	Size       int64       `json:"size"`
-	PlayerURLs []PlayerURL `json:"playerUrls"`
+	ID             string          `json:"id"`
+	Type           string          `json:"type"`
+	Title          string          `json:"title"`
+	URL            string          `json:"url"`
+	Size           int64           `json:"size"`
+	PlayerURLs     []PlayerURL     `json:"playerUrls"`
+	Duration       json.RawMessage `json:"duration"`
+	Preview        json.RawMessage `json:"preview"`
+	DefaultPreview json.RawMessage `json:"defaultPreview"`
 }
 type PlayerURL struct {
 	Type string `json:"type"`
@@ -386,6 +389,9 @@ func (c *Client) Post(ctx context.Context, author, id string) (*Post, error) {
 	if p.HasAccess && p.Data == nil {
 		return nil, errors.New("Boosty не вернул содержимое доступной публикации")
 	}
+	if p.User.BlogURL == "" {
+		p.User.BlogURL = author
+	}
 	p.Raw = raw
 	return &p, nil
 }
@@ -560,6 +566,9 @@ type FeedPost struct {
 	PublishTime int64  `json:"publishTime"`
 	Comments    int    `json:"comments"`
 	MediaCount  int    `json:"mediaCount"`
+	MediaKind   string `json:"mediaKind,omitempty"`
+	CoverIndex  *int   `json:"coverIndex,omitempty"`
+	Duration    int64  `json:"duration,omitempty"`
 	URL         string `json:"url"`
 }
 type FeedResult struct {
@@ -611,7 +620,23 @@ func (c *Client) Feed(ctx context.Context, blog, offset string) (FeedResult, err
 			return FeedResult{}, errors.New("Boosty вернул повторяющуюся публикацию")
 		}
 		seen[p.ID] = true
-		out.Posts = append(out.Posts, FeedPost{ID: p.ID, Title: p.Title, HasAccess: p.HasAccess, PublishTime: p.PublishTime, Comments: p.Count.Comments, MediaCount: len(ExtractMedia(&p)), URL: "https://boosty.to/" + url.PathEscape(blog) + "/posts/" + url.PathEscape(p.ID)})
+		media := ExtractMedia(&p)
+		item := FeedPost{ID: p.ID, Title: p.Title, HasAccess: p.HasAccess, PublishTime: p.PublishTime,
+			Comments: p.Count.Comments, MediaCount: len(media), URL: PostURLFor(blog, p.ID)}
+		if p.HasAccess {
+			for i, m := range media {
+				if item.MediaKind == "" || m.Type == "ok_video" && item.MediaKind != "ok_video" {
+					item.MediaKind = m.Type
+					item.Duration = VideoDuration(m)
+				}
+				if MediaPreviewURL(m) != "" && (item.CoverIndex == nil ||
+					(m.Type == "ok_video" && media[*item.CoverIndex].Type != "ok_video")) {
+					index := i
+					item.CoverIndex = &index
+				}
+			}
+		}
+		out.Posts = append(out.Posts, item)
 	}
 	return out, nil
 }

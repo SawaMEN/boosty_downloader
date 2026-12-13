@@ -76,6 +76,9 @@ func readReloadPost(ctx context.Context, base string, job Job) (*boosty.Post, er
 		(post.User.BlogURL != "" && !strings.EqualFold(post.User.BlogURL, job.Author)) {
 		return nil, errors.New("исходная публикация отсутствует или повреждена")
 	}
+	if post.User.BlogURL == "" {
+		post.User.BlogURL = job.Author
+	}
 	post.Raw = raw
 	return &post, nil
 }

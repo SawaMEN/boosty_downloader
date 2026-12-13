@@ -28,6 +28,13 @@ func unsupportedSourceBlock(raw json.RawMessage) sourceBlock {
 }
 
 func postContentBlocks(post *boosty.Post) []sourceBlock {
+	return postBlocksWithMedia(post, boosty.ExtractMedia(post), nil)
+}
+
+func postBlocksWithMedia(post *boosty.Post, media []boosty.Media, videoByID map[string]int) []sourceBlock {
+	if videoByID == nil {
+		videoByID = postVideoIDs(media)
+	}
 	out := make([]sourceBlock, 0, len(post.Data))
 	mediaIndex := 0
 	var paragraph strings.Builder
@@ -43,6 +50,7 @@ func postContentBlocks(post *boosty.Post) []sourceBlock {
 		var header struct {
 			Type        string `json:"type"`
 			Modificator string `json:"modificator"`
+			URL         string `json:"url"`
 		}
 		if json.Unmarshal(raw, &header) != nil {
 			flushParagraph()
@@ -56,6 +64,9 @@ func postContentBlocks(post *boosty.Post) []sourceBlock {
 			// the author's text; BLOCK_END terminates the visual paragraph.
 			run := draftInlineRun(raw)
 			if run.Text != "" {
+				if header.Type == "link" {
+					run.Seek = postVideoSeek(header.URL, post, media, videoByID)
+				}
 				paragraph.WriteString(run.Text)
 				styled = appendInlineRun(styled, run)
 			}
@@ -101,29 +112,41 @@ func archiveMediaConflicts(media []boosty.Media) map[string]bool {
 }
 
 type archiveBlock struct {
-	Type    string
-	Text    string
-	Runs    []inlineRun
-	Digest  string
-	Asset   *ArchiveAsset
-	Missing bool
+	Type          string
+	Text          string
+	Runs          []inlineRun
+	Digest        string
+	Asset         *ArchiveAsset
+	Missing       bool
+	VideoIndex    int                   `json:",omitempty"`
+	VideoVariants []archiveVideoVariant `json:",omitempty"`
+	Chapters      []videoChapter        `json:",omitempty"`
+}
+
+type archiveVideoVariant struct {
+	Filename string
+	Label    string
+	Selected bool
 }
 
 // Archive pages reference only files in the snapshot manifest, never signed CDN URLs.
 // Missing or excluded media are explicitly shown as unavailable.
 func archiveContentBlocks(post *boosty.Post, captured []ArchiveAsset) []archiveBlock {
 	available := make(map[string]ArchiveAsset, len(captured))
-	derived := make(map[string]ArchiveAsset)
+	derived := make(map[string][]ArchiveAsset)
 	for _, a := range captured {
 		available[a.Filename] = a
-		if a.Type == "transcoded_video" && a.SourceFile != "" && a.SourceSHA256 != "" {
-			derived[a.SourceFile] = a
+		if a.Type == "transcoded_video" && a.SourceFile != "" && a.SourceSHA256 != "" && safeArchivePart(a.Filename) {
+			derived[a.SourceFile] = append(derived[a.SourceFile], a)
 		}
 	}
 	media := boosty.ExtractMedia(post)
 	conflicts := archiveMediaConflicts(media)
-	out := make([]archiveBlock, 0, len(post.Data))
-	for _, b := range postContentBlocks(post) {
+	source := postBlocksWithMedia(post, media, nil)
+	chapters := postVideoChapters(source, media)
+	videoAvailable := make(map[int]bool)
+	out := make([]archiveBlock, 0, len(source))
+	for _, b := range source {
 		block := archiveBlock{Type: b.Type, Text: b.Text, Runs: b.Runs, Digest: b.Digest}
 		switch b.Type {
 		case "ok_video", "audio_file", "image", "file":
@@ -136,8 +159,24 @@ func archiveContentBlocks(post *boosty.Post, captured []ArchiveAsset) []archiveB
 			if a, ok := available[name]; ok && a.Type == b.Type && !conflicts[name] {
 				copied := a
 				if b.Type == "ok_video" {
-					if alt, ok := derived[name]; ok && alt.SourceSHA256 == a.SHA256 {
-						copied = alt
+					block.VideoIndex = b.Index
+					block.Chapters = chapters[b.Index]
+					videoAvailable[b.Index] = true
+					for _, alt := range derived[name] {
+						if alt.SourceSHA256 == a.SHA256 && alt.Filename != name {
+							copied = alt
+							label := "Перекодированное"
+							for _, codec := range []string{"h264", "hevc", "av1"} {
+								if strings.HasSuffix(alt.Filename, "."+codec+".mp4") {
+									label += " · " + strings.ToUpper(codec)
+								}
+							}
+							block.VideoVariants = append(block.VideoVariants, archiveVideoVariant{Filename: alt.Filename, Label: label})
+						}
+					}
+					if len(block.VideoVariants) > 0 {
+						block.VideoVariants[len(block.VideoVariants)-1].Selected = true
+						block.VideoVariants = append([]archiveVideoVariant{{Filename: name, Label: "Исходное"}}, block.VideoVariants...)
 					}
 				}
 				block.Asset = &copied
@@ -147,6 +186,14 @@ func archiveContentBlocks(post *boosty.Post, captured []ArchiveAsset) []archiveB
 			}
 		}
 		out = append(out, block)
+	}
+	for i := range out {
+		for j := range out[i].Runs {
+			run := &out[i].Runs[j]
+			if run.Seek != nil && !videoAvailable[run.Seek.Index] {
+				run.Seek = nil
+			}
+		}
 	}
 	return out
 }

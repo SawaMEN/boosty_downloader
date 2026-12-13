@@ -108,14 +108,15 @@ func serveArchiveRegular(w http.ResponseWriter, r *http.Request, base, relative 
 		documentNotFound(w, r)
 		return
 	}
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; media-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
-	w.Header().Set("X-Content-Type-Options", "nosniff")
-	w.Header().Set("Cache-Control", "private, no-store")
-	if relative != "index.html" {
-		// Uploaded attachments are not trusted HTML, even if their names
-		// look like ordinary media. Never allow MIME sniffing to promote them.
-		setIsolatedMediaHeaders(w.Header(), filepath.Base(relative),
-			mime.TypeByExtension(strings.ToLower(filepath.Ext(relative))), "", true)
+	if relative == "index.html" {
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src "+archivePlaybackCSP+"; style-src 'unsafe-inline'; img-src 'self' data:; media-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Cache-Control", "private, no-store")
+		http.ServeContent(w, r, "index.html", info.ModTime(), archiveIndexView(file, info.Size()))
+		return
 	}
-	http.ServeContent(w, r, filepath.Base(relative), info.ModTime(), file)
+	// Uploaded attachments cannot be promoted to active documents.
+	name := filepath.Base(relative)
+	setIsolatedMediaHeaders(w.Header(), name, mime.TypeByExtension(strings.ToLower(filepath.Ext(name))), "", true)
+	http.ServeContent(w, r, name, info.ModTime(), file)
 }

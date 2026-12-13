@@ -10,7 +10,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/SawaMEN/boosty_downloader/internal/boosty"
@@ -99,18 +98,14 @@ func (a *App) removeArchiveMedia(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, err.Error())
 		return
 	}
-	raw, err := boundedPostPayload(ctx, base)
-	var post boosty.Post
-	if err != nil || len(raw) > maxExportTextBytes || json.Unmarshal(raw, &post) != nil ||
-		post.ID != job.PostID || !post.HasAccess ||
-		(post.User.BlogURL != "" && !strings.EqualFold(post.User.BlogURL, job.Author)) {
+	post, err := readReloadPost(ctx, base, job)
+	if err != nil {
 		fail(w, 409, "исходные данные публикации отсутствуют или повреждены")
 		return
 	}
-	post.Raw = raw
 	excludedCount := 0
 	if input.Exclude {
-		keys, err := archiveMediaExclusionKeys(&post, removed)
+		keys, err := archiveMediaExclusionKeys(post, removed)
 		if err != nil {
 			fail(w, 409, err.Error())
 			return
@@ -170,7 +165,7 @@ func (a *App) removeArchiveMedia(w http.ResponseWriter, r *http.Request) {
 	if originalCount > 0 && !input.Exclude {
 		man.Failures = append(man.Failures, fmt.Sprintf("Удалено пользователем из текущей копии файлов: %d", originalCount))
 	}
-	blocks := archiveContentBlocks(&post, man.Assets)
+	blocks := archiveContentBlocks(post, man.Assets)
 	man.ContentSHA256, err = archiveContentFingerprint(man, blocks, cv)
 	if err != nil {
 		fail(w, 409, "не удалось сформировать контрольную сумму архива")

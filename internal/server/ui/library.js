@@ -131,8 +131,8 @@ async function unpin(name) {
   catch(e) { toast(e.message,true); }
 }
 async function chooseAuthor(name) {
+  if (!nav('browse')) return;
   $('feedAuthor').value = name;
-  nav('browse');
   await loadFeed(true);
 }
 async function verifyArchiveUI(job) {

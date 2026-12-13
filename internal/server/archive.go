@@ -103,9 +103,21 @@ a { color: var(--accent); overflow-wrap: anywhere; }
 .post-author strong { display: block; overflow-wrap: anywhere; }
 .post-author small { display: block; }
 small, .dim { color: var(--muted); font-size: .86rem; }
-.archive-format-toggle { width: 17px; height: 17px; margin: 0 6px 14px 0; accent-color: var(--accent); vertical-align: middle; }
-.archive-format-label { color: var(--muted); font-size: .88rem; cursor: pointer; }
+[hidden] { display: none !important; }
 .post-content { min-width: 0; }
+.video-player { overflow: hidden; border: 1px solid var(--stroke); border-radius: 12px; background: #101a2b; }
+.video-player video { border-radius: 0; background: #050912; max-height: 65vh; }
+.video-toolbar { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: end; padding: 10px 12px; }
+.video-setting { display: grid; gap: 3px; color: var(--muted); font-size: .85rem; }
+.video-setting select { color: var(--text); background: var(--panel); border: 1px solid var(--stroke); border-radius: 7px; padding: 7px; font: inherit; max-width: 100%; }
+.video-chapters { border-top: 1px solid var(--stroke); padding: 10px 12px; }
+.video-chapters summary { cursor: pointer; color: var(--accent); }
+.video-chapter-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(200px, 100%), 1fr)); gap: 5px; max-height: 11rem; overflow: auto; margin: 8px 0 0; padding: 3px; }
+.video-chapter { display: flex; align-items: baseline; gap: 8px; padding: 6px 9px; border: 1px solid var(--stroke); border-radius: 7px; background: var(--panel); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.video-chapter:is(:hover,[aria-current]) { background: #263a59; }
+.video-time { color: var(--accent); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.video-time-link { padding: 0; border: 0; color: var(--accent); background: transparent; text-decoration: underline; font: inherit; cursor: pointer; }
+.media-block [data-video-error] { padding-inline: 12px; }
 .body-block, .comment-body { white-space: pre-wrap; overflow-wrap: anywhere; }
 .body-block { margin-block: 0 14px; }
 .body-block:last-child { margin-bottom: 0; }
@@ -126,14 +138,10 @@ article .avatar { width: 34px; height: 34px; font-size: .8rem; }
 .comment-author { color: var(--blue, #b8cdf4); font-size: .94rem; }
 .comment-body { margin: 3px 0 4px; }
 .comment-date { display: block; }
-#plainText:checked ~ .post-card .body-block, #plainText:checked ~ .panel .comment-body { font-size: 1rem; font-weight: 400; }
-#plainText:checked ~ .post-card .body-block :is(strong,em,u,s,code), #plainText:checked ~ .panel .comment-body :is(strong,em,u,s,code) { font-family: inherit; font-size: inherit; font-weight: 400; font-style: normal; text-decoration: none; background: none; }
-#plainText:checked ~ .post-card ul.body-block { list-style: none; padding-inline-start: 0; }
 .unavailable { border: 1px dashed var(--stroke); padding: 10px 12px; border-radius: 8px; }
 @media (max-width: 520px) { .post-header { gap: 8px; } .post-header .archive-source { font-size: .82rem; } article { margin-inline-start: calc(min(var(--level), 3) * 8px); } }
 </style></head>
 <body><main><nav class="archive-nav" aria-label="Навигация архива"><span class="archive-brand">Boosty Downloader</span><a class="archive-back" href="/#library">← Мои архивы</a></nav>
-<input id="plainText" class="archive-format-toggle" type="checkbox"><label for="plainText" class="archive-format-label">Обычный текст (без оформления)</label>
 <section class="post-card" aria-label="Публикация"><header class="post-header"><span class="avatar" aria-hidden="true">B</span><div class="post-author"><strong>{{.Author}}</strong><small>Сохранено {{.CapturedAt.Format "02.01.2006 15:04"}} UTC</small></div><a class="archive-source" href="{{.Source}}" target="_blank" rel="noreferrer noopener">Оригинал Boosty</a></header>
 <h1>{{.Title}}</h1>{{if or .Failures (eq .CommentsStatus "частично") (eq .CommentsStatus "ошибка получения")}}<p class="dim unavailable">Архив частичный. Подробности ниже.</p>{{end}}
 <div class="post-content">{{range .Blocks}}
@@ -143,7 +151,16 @@ article .avatar { width: 34px; height: 34px; font-size: .8rem; }
 {{else if eq .Type "link"}}<p class="body-block">{{template "inline" .}}</p>
 {{else if eq .Type "unsupported"}}<p class="dim unavailable body-block">Неподдерживаемый блок публикации: исходные данные сохранены, но не отображены в этой копии.</p>
 {{else if .Asset}}<div class="media-block">{{if .Asset.Title}}<p>{{.Asset.Title}}</p>{{end}}
-{{if eq .Type "ok_video"}}<video controls playsinline preload="metadata" src="media/{{.Asset.Filename}}"></video>
+{{if eq .Type "ok_video"}}<div class="video-player archive-player" data-video-index="{{.VideoIndex}}">
+<video controls playsinline preload="metadata" src="media/{{.Asset.Filename}}"></video>
+<div class="video-toolbar">
+{{if .VideoVariants}}<label class="video-setting">Версия видео<select data-video-quality>{{range .VideoVariants}}<option value="media/{{.Filename}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}</select></label>{{end}}
+<label class="video-setting">Скорость<select data-video-rate><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>Обычная</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="1.75">1.75×</option><option value="2">2×</option></select></label>
+</div>
+<p data-video-error hidden>Видео не воспроизводится в этом браузере.</p>
+{{if .Chapters}}<details class="video-chapters" open><summary>Таймкоды</summary><div class="video-chapter-list">
+{{$index := .VideoIndex}}{{range .Chapters}}<button class="video-chapter" type="button" data-seek-index="{{$index}}" data-seek-time="{{.Seconds}}"><span class="video-time">{{videoTime .Seconds}}</span>{{if .Title}}<span>{{.Title}}</span>{{end}}</button>{{end}}
+</div></details>{{end}}</div>
 {{else if eq .Type "audio_file"}}<audio controls preload="none" src="media/{{.Asset.Filename}}"></audio>
 {{else if eq .Type "image"}}<img loading="lazy" src="media/{{.Asset.Filename}}" alt="{{.Asset.Title}}">
 {{else if eq .Type "file"}}<a href="media/{{.Asset.Filename}}" download>Скачать: {{.Asset.Title}}</a>{{end}}
@@ -152,10 +169,10 @@ article .avatar { width: 34px; height: 34px; font-size: .8rem; }
 <footer class="post-footer"><a href="#comments">Комментарии · {{.CommentCount}}</a><span class="dim">Вложений: {{len .Assets}}</span></footer></section>
 <section class="panel" id="comments" aria-label="Комментарии"><div class="comments-heading"><h2>Комментарии · {{.CommentCount}}</h2><small>{{.CommentsStatus}}{{if .CommentExpected}} · В посте: {{.CommentExpected}}{{end}}</small></div>{{if .CommentsNote}}<p class="comments-note">{{.CommentsNote}}</p>{{end}}{{range .Comments}}<article style="--level:{{.Level}}"><span class="avatar" aria-hidden="true">•</span><div><strong class="comment-author">{{.Author}}</strong><p class="comment-body">{{template "inline" .}}</p>{{if .Date}}<small class="comment-date">{{.Date}} UTC</small>{{end}}</div></article>{{else}}<p class="dim">Комментарии не включены или отсутствуют.</p>{{end}}</section>
 {{if .Failures}}<section class="panel"><h2>Не удалось сохранить</h2><ul>{{range .Failures}}<li>{{.}}</li>{{end}}</ul></section>{{end}}
-</main></body></html>
-{{define "inline"}}{{if .Runs}}{{range .Runs}}{{if .Bold}}<strong>{{end}}{{if .Italic}}<em>{{end}}{{if .Underline}}<u>{{end}}{{if .Strike}}<s>{{end}}{{if .Code}}<code>{{end}}{{.Text}}{{if .Code}}</code>{{end}}{{if .Strike}}</s>{{end}}{{if .Underline}}</u>{{end}}{{if .Italic}}</em>{{end}}{{if .Bold}}</strong>{{end}}{{end}}{{else}}{{.Text}}{{end}}{{end}}`
+</main>{{if hasVideo .Blocks}}<script>{{videoScript}}</script>{{end}}</body></html>
+{{define "inline"}}{{if .Runs}}{{range .Runs}}{{if .Seek}}<button class="video-time-link" type="button" data-seek-index="{{.Seek.Index}}" data-seek-time="{{.Seek.Seconds}}">{{end}}{{if .Bold}}<strong>{{end}}{{if .Italic}}<em>{{end}}{{if .Underline}}<u>{{end}}{{if .Strike}}<s>{{end}}{{if .Code}}<code>{{end}}{{.Text}}{{if .Code}}</code>{{end}}{{if .Strike}}</s>{{end}}{{if .Underline}}</u>{{end}}{{if .Italic}}</em>{{end}}{{if .Bold}}</strong>{{end}}{{if .Seek}}</button>{{end}}{{end}}{{else}}{{.Text}}{{end}}{{end}}`
 
-var pageTemplate = template.Must(template.New("post").Parse(postHTML))
+var pageTemplate = template.Must(template.New("post").Funcs(archiveTemplateFunctions).Parse(postHTML))
 
 func extractText(raw json.RawMessage) string {
 	var m struct {

@@ -30,7 +30,7 @@ function updatePermissionUI(){
     const navButton=document.querySelector(`[data-page="${page}"]`);
     if(navButton)navButton.hidden=!can(key);
   }
-  $('quickPost').hidden=!can('browsePosts');
+  $('headerAuthorSearch').hidden = $('downloadAddPost').hidden = !can('browsePosts');
   const pick=can('importAuthors');
   $('pickSubscriptions').hidden=!pick;
   $('pickSubscriptionsFromBoosty').hidden=!pick;
