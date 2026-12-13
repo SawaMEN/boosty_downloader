@@ -75,7 +75,11 @@ func (s *Storage) commitImportPage(current AuthorImport, feed boosty.FeedResult,
 			if old := retry[post.ID]; old != nil && (old.DeletedAt != nil || old.State == "failed") {
 				requested := Job{IncludeComments: next.IncludeComments, IncludeFiles: next.IncludeFiles,
 					IncludeVideos: next.IncludeVideos, IncludeAudio: next.IncludeAudio, AutoSync: next.AutoSync}
-				created = append(created, manualArchiveRetry(*old, requested, now))
+				retried := manualArchiveRetry(*old, requested, now)
+				if post.PublishTime > 0 {
+					retried.PublishTime = post.PublishTime
+				}
+				created = append(created, retried)
 				ids = append(ids, old.ID)
 				next.Queued++
 				delete(retry, post.ID)
@@ -98,7 +102,7 @@ func (s *Storage) commitImportPage(current AuthorImport, feed boosty.FeedResult,
 		known[post.ID] = importPostKnown
 		created = append(created, Job{
 			ID: id, OwnerID: next.OwnerID, Author: next.Author, PostID: post.ID,
-			URL: boosty.PostURLFor(next.Author, post.ID), Title: post.Title,
+			URL: boosty.PostURLFor(next.Author, post.ID), Title: post.Title, PublishTime: post.PublishTime,
 			State: "queued", CreatedAt: now, UpdatedAt: now,
 			IncludeComments: next.IncludeComments, IncludeFiles: next.IncludeFiles,
 			IncludeVideos: next.IncludeVideos, IncludeAudio: next.IncludeAudio,

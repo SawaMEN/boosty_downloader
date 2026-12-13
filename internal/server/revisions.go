@@ -656,6 +656,9 @@ func revisionRestoreManifestDigest(dir, author, post string) (string, error) {
 
 func restoredArchiveJob(current Job, man ArchiveManifest) Job {
 	current.Title = man.Title
+	if man.PublishTime > 0 {
+		current.PublishTime = man.PublishTime
+	}
 	current.ArchiveUpdatedAt = man.CapturedAt
 	current.Subscription = man.Subscription
 	current.RequiredTier = man.RequiredTier

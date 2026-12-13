@@ -108,10 +108,7 @@ func (s *Storage) ownerJobSnapshot(owner string) (encodedJobSnapshot, bool, erro
 		}
 	}
 	sort.Slice(selected, func(i, j int) bool {
-		if selected[i].CreatedAt.Equal(selected[j].CreatedAt) {
-			return selected[i].ID < selected[j].ID
-		}
-		return selected[i].CreatedAt.After(selected[j].CreatedAt)
+		return jobPublicationBefore(selected[i], selected[j])
 	})
 	snapshot, err := encodeJobSnapshot(owner, selected)
 	if err != nil {

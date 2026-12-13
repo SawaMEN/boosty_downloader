@@ -74,10 +74,10 @@ func (a *App) catalog(w http.ResponseWriter, r *http.Request) {
 	}
 	orderBy := args.Get("sort")
 	if orderBy == "" {
-		orderBy = "updated"
+		orderBy = "published"
 	}
 	switch orderBy {
-	case "updated", "created", "title", "author":
+	case "published", "updated", "created", "title", "author":
 	default:
 		fail(w, 400, "неизвестная сортировка")
 		return

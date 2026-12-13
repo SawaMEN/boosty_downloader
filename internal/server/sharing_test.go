@@ -181,6 +181,12 @@ func TestArchiveTimestampMigration(t *testing.T) {
 	if err = writeJSON(filepath.Join(folder, "manifest.json"), ArchiveManifest{CapturedAt: captured}); err != nil {
 		t.Fatal(err)
 	}
+	published := captured.Add(-24 * time.Hour).UnixMilli()
+	if err = writeArchiveJSON(filepath.Join(folder, "post.json"), map[string]any{
+		"id": job.PostID, "hasAccess": true, "publishTime": published, "title": strings.Repeat("слово ", 512),
+	}, 3); err != nil {
+		t.Fatal(err)
+	}
 	restored, err := newStorage(dir, key)
 	if err != nil {
 		t.Fatal(err)
@@ -189,7 +195,7 @@ func TestArchiveTimestampMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 	item, _ := restored.get(job.ID)
-	if !item.ArchiveUpdatedAt.Equal(captured) {
-		t.Fatalf("want %s got %s", captured, item.ArchiveUpdatedAt)
+	if !item.ArchiveUpdatedAt.Equal(captured) || item.PublishTime != published {
+		t.Fatalf("wrong dates after migration: %+v", item)
 	}
 }

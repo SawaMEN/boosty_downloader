@@ -62,10 +62,16 @@ func (a *App) lookupSubscriptions(ctx context.Context, owner string) (boosty.Sub
 func (a *App) subscribedAuthors(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 50*time.Second)
 	defer cancel()
-	result, err := a.lookupSubscriptions(ctx, principal(r).ID)
+	owner := principal(r).ID
+	result, err := a.lookupSubscriptions(ctx, owner)
 	if err != nil {
 		fail(w, 502, "не удалось получить подписки Boosty: "+err.Error())
 		return
+	}
+	result.Authors = append([]boosty.SubscriptionAuthor{}, result.Authors...)
+	for i := range result.Authors {
+		author := &result.Authors[i]
+		author.Avatar = a.authorAvatars.address(owner, author.Blog, author.AvatarURL)
 	}
 	reply(w, 200, result)
 }

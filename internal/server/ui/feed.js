@@ -8,12 +8,31 @@ let homeFeedRun;
 let homeAuthorDraft = new Set();
 
 function authorInitial(author) {
-  return (Array.from(author || 'B')[0]).toLocaleUpperCase('ru-RU');
+  return (Array.from(author?.trim() || '')[0] || '').toLocaleUpperCase('ru-RU');
 }
 
-function feedDate(seconds) {
-  return Number.isFinite(seconds) && seconds > 0
-    ? new Date(seconds * 1000).toLocaleDateString('ru-RU', {day:'numeric', month:'short', year:'numeric'})
+function renderAuthorAvatar(node, nickname, source) {
+  const initial = text('span', authorInitial(nickname));
+  node.replaceChildren(initial);
+  node.setAttribute('aria-hidden', 'true');
+  if (typeof source !== 'string' || !source.startsWith('/api/author-avatar/')) return node;
+  const image = el('img', 'author-avatar-photo', {alt:'', loading:'lazy', decoding:'async'});
+  image.addEventListener('load', () => { initial.hidden = true; }, {once:true});
+  image.addEventListener('error', () => image.remove(), {once:true});
+  image.src = source;
+  node.append(image);
+  return node;
+}
+
+function publicationMillis(stamp) {
+  if (!Number.isFinite(stamp) || stamp <= 0 || stamp > 253402300799999) return 0;
+  return stamp >= 100_000_000_000 ? stamp : stamp * 1000;
+}
+
+function feedDate(stamp) {
+  const millis = publicationMillis(stamp);
+  return millis
+    ? new Date(millis).toLocaleDateString('ru-RU', {day:'numeric', month:'short', year:'numeric'})
     : '';
 }
 
@@ -33,11 +52,10 @@ function feedCard(post, author) {
   }
   if (!post.hasAccess) cover.append(text('span', 'По подписке', 'feed-duration'));
   const details = el('span', 'feed-card-details');
-  details.append(text('span', authorInitial(author), 'feed-avatar'));
-  details.firstChild.setAttribute('aria-hidden', 'true');
+  details.append(renderAuthorAvatar(el('span', 'feed-avatar'), author.blog, author.avatar));
   const label = el('span', 'feed-card-label');
   label.append(text('strong', post.title || 'Публикация', 'feed-title'));
-  label.append(text('span', author, 'feed-author'));
+  label.append(text('span', author.title || author.blog, 'feed-author'));
   const meta = [feedDate(post.publishTime), post.comments > 0 ? `Комментарии: ${post.comments}` : ''].filter(Boolean);
   if (meta.length) label.append(text('span', meta.join(' · '), 'meta'));
   details.append(label);
@@ -162,7 +180,7 @@ function startHomeFeed(selection) {
 }
 
 function newestFeedFirst(a, b) {
-  return (b.publishTime || 0) - (a.publishTime || 0) || a.url.localeCompare(b.url);
+  return publicationMillis(b.publishTime) - publicationMillis(a.publishTime) || a.url.localeCompare(b.url);
 }
 
 async function loadHomeFeedPage(run) {
@@ -189,6 +207,7 @@ async function loadHomeFeedPage(run) {
       if (signal.aborted) return;
       if (!Array.isArray(data.posts)) throw new Error('Некорректный список публикаций');
       source.failed = false;
+      source.avatar = data.avatar || source.avatar || source.author.avatar;
       source.posts = data.posts.filter(post => typeof post.url === 'string').sort(newestFeedFirst);
       source.offset = data.nextOffset || '';
       source.more = Boolean(data.hasMore && source.offset && !source.pages.has(source.offset));
@@ -220,11 +239,10 @@ async function loadHomeFeedPage(run) {
       const post = next.posts.shift();
       if (!run.seen.has(post.url)) {
         run.seen.add(post.url);
-        const author = next.author.title || next.author.blog;
         const before = run.shown.findIndex(item => newestFeedFirst(post, item) < 0);
         const position = before === -1 ? run.shown.length : before;
         run.shown.splice(position, 0, post);
-        result.insertBefore(feedCard(post, author), result.children[position] || null);
+        result.insertBefore(feedCard(post, {...next.author, avatar:next.avatar}), result.children[position] || null);
         added++;
       }
       if (!next.posts.length && next.more && !next.failed && added < homeFeedPageSize) {
@@ -267,8 +285,7 @@ function renderHomeFeedChoices() {
       updateHomeFeedApply();
     };
     const title = author.title || author.blog;
-    const avatar = text('span', authorInitial(title), 'feed-avatar');
-    avatar.setAttribute('aria-hidden', 'true');
+    const avatar = renderAuthorAvatar(el('span', 'feed-avatar'), author.blog, author.avatar);
     const info = el('span', 'subscription-info');
     info.append(text('strong', title), text('small', 'boosty.to/' + author.blog));
     label.append(control, avatar, info);

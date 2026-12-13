@@ -700,7 +700,9 @@ type videoArchiveRow struct {
 
 func (a *App) videoArchives() []videoArchiveRow {
 	out := make([]videoArchiveRow, 0)
-	for _, j := range a.store.all() {
+	jobs := a.store.all()
+	sort.Slice(jobs, func(i, j int) bool { return jobPublicationBefore(jobs[i], jobs[j]) })
+	for _, j := range jobs {
 		if len(out) >= 100 {
 			break
 		}
@@ -725,6 +727,5 @@ func (a *App) videoArchives() []videoArchiveRow {
 			out = append(out, row)
 		}
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Title < out[j].Title })
 	return out
 }

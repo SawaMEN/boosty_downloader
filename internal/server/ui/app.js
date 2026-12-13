@@ -317,11 +317,9 @@ function buildJob(job, shared, compact) {
     fileCount.append(progress);
     if (job.totalFiles > 0) fileCount.append(text('small', Math.floor(100 * job.doneFiles / job.totalFiles) + '% · осталось файлов: ' + Math.max(0, job.totalFiles-job.doneFiles)));
   }
-  const updated = job.archiveUpdatedAt && !job.archiveUpdatedAt.startsWith('0001-01-01');
-  const stamp = new Date(updated ? job.archiveUpdatedAt : job.createdAt);
   const date = el('div', 'job-date');
-  date.append(text('span', updated ? 'Обновлено' : 'Добавлено', 'mobile-label'));
-  date.append(text('span', Number.isNaN(stamp.getTime()) ? 'Дата неизвестна' : stamp.toLocaleDateString('ru-RU'), 'small'));
+  date.append(text('span', 'Опубликовано', 'mobile-label'));
+  date.append(text('span', feedDate(job.publishTime) || 'Дата неизвестна', 'small'));
   const actions = el('div', 'inventory-actions');
   const archived = ['done', 'partial'].includes(job.state);
   if (!shared && ['queued','running'].includes(job.state)) actions.append(libraryAction('Остановить', () => stopDownload(job.id)));
@@ -479,7 +477,7 @@ function renderPostVideo(post, media, download) {
   const qualities = Array.isArray(media.qualities) ? media.qualities : [];
   const playlist = media.hls ? streamUrl(post.source, media.index, true) + '&playlist=1' : '';
   if (playlist) root.dataset.videoHls = playlist;
-  if (qualities.length > 1 || (qualities.length && playlist)) {
+  if (qualities.length) {
     const label = text('label', 'Качество', 'video-setting');
     const select = el('select', '', {'aria-label':'Качество видео', 'data-video-quality':''});
     for (const quality of qualities) {
@@ -494,8 +492,6 @@ function renderPostVideo(post, media, download) {
     }
     label.append(select);
     toolbar.append(label);
-  } else if (qualities[0]) {
-    toolbar.append(text('span', videoQualityLabels[qualities[0]] || qualities[0], 'video-quality-label'));
   }
   const speedLabel = text('label', 'Скорость', 'video-setting');
   const speed = el('select', '', {'aria-label':'Скорость видео', 'data-video-rate':''});
@@ -583,7 +579,7 @@ async function openPost(url) {
   $('postBackLabel').textContent = {home:'К ленте', downloads:'К загрузкам'}[postReturnPage] || 'К публикациям';
   $('browseListing').hidden = true;
   $('postViewer').hidden = false;
-  $('postAvatar').textContent = 'B';
+  $('postAvatar').replaceChildren();
   $('postTitle').textContent = 'Загрузка публикации…';
   $('postTitle').focus({preventScroll:true});
   $('postViewer').scrollIntoView({block:'start'});
@@ -613,7 +609,7 @@ async function openPost(url) {
   $('startArchive').hidden = !p.hasAccess || !permissionValue('createArchives');
   $('postTitle').textContent = p.title || 'Без названия';
   $('postAuthor').textContent = p.author;
-  $('postAvatar').textContent = authorInitial(p.author);
+  renderAuthorAvatar($('postAvatar'), p.author, p.avatar);
   $('postMeta').textContent = [feedDate(p.publishTime), p.hasAccess ? '' : 'Доступ ограничен подпиской'].filter(Boolean).join(' · ');
   $('openOriginal').onclick = () => window.open(p.source, '_blank', 'noopener,noreferrer');
   if (!p.hasAccess) {
@@ -714,9 +710,16 @@ async function loadFeed(reset = false, batchScan = false) {
     if (!result.posts?.length && !target.children.length) {
       target.append(empty('Публикации не найдены', 'Проверьте имя автора Boosty.'));
     }
+    const shown = new Set(Array.from(target.children, row => row.dataset.postUrl));
     for (const post of result.posts || []) {
-      const item = feedCard(post, author);
+      if (typeof post.url !== 'string' || shown.has(post.url)) continue;
+      shown.add(post.url);
+      const position = Array.from(target.children).find(row =>
+        row.dataset.postUrl && newestFeedFirst(post, {url:row.dataset.postUrl, publishTime:Number(row.dataset.publishTime)}) < 0);
+      const item = feedCard(post, {blog:author, avatar:result.avatar});
       const wrap = el('div','feed-selectable');
+      wrap.dataset.postUrl = post.url;
+      wrap.dataset.publishTime = post.publishTime || 0;
       if(post.hasAccess && permissionValue('createArchives')) {
         const check = el('input','',{type:'checkbox','aria-label':'Выбрать '+(post.title||'публикацию')});
         check.dataset.batchUrl = post.url;
@@ -725,7 +728,7 @@ async function loadFeed(reset = false, batchScan = false) {
         check.onchange = () => {if(check.checked)feedSelection.set(post.url, true);else feedSelection.delete(post.url);updateBatchSelection()};
         wrap.append(check);
       }
-      wrap.append(item);target.append(wrap);
+      wrap.append(item);target.insertBefore(wrap, position || null);
     }
     return true;
   } catch (error) {
@@ -1085,7 +1088,7 @@ else init();
 // The list keeps keyed row elements so refreshes do not replace focus or checkboxes.
 const downloadColumns = [
   ['name','Публикация'],['status','Статус'],['progress','Файлы'],['speed','Скорость'],
-  ['eta','Осталось (файл)'],['bytes','Текущий файл'],['author','Автор'],['date','Добавлено'],['priority','Приоритет']
+  ['eta','Осталось (файл)'],['bytes','Текущий файл'],['author','Автор'],['date','Опубликовано'],['priority','Приоритет']
 ];
 const downloadDefaultColumns = ['name','status','progress','speed','eta','bytes','priority'];
 let downloadOwner='', downloadVisibleColumns=new Set(downloadDefaultColumns);
@@ -1180,8 +1183,7 @@ function updateDownloadRow(item,j){
   setDownloadText(item.cells.bytes,f?.total>0?formatDownloadBytes(f.received)+' / '+formatDownloadBytes(f.total):f?.received>0?formatDownloadBytes(f.received)+' / ?':'—');
   setDownloadText(item.cells.author,j.author);
   setDownloadText(item.cells.priority,downloadPriorityLabel(j));
-  const date=new Date(j.createdAt);
-  setDownloadText(item.cells.date,Number.isFinite(date.getTime())?date.toLocaleDateString('ru-RU'):'—');
+  setDownloadText(item.cells.date,feedDate(j.publishTime)||'—');
 }
 function selectedDownloadJobs(){return state.jobs.filter(j=>!j.deletedAt&&downloadSelected.has(j.id))}
 function downloadEligible(job,action){
@@ -1235,9 +1237,13 @@ function renderDownloadCenter(){
     return matches&&(!authorPicker.value||j.author===authorPicker.value)&&(!q||[j.title,j.author,j.url,j.postId].join(' ').toLocaleLowerCase().includes(q));
   });
   const sort=$('downloadSort').value;
-  const byTime=(a,b)=>(Date.parse(b.createdAt)||0)-(Date.parse(a.createdAt)||0)||String(a.id).localeCompare(String(b.id));
+  const byTime=(a,b)=>{
+    const left=publicationMillis(a.publishTime),right=publicationMillis(b.publishTime);
+    if((left===0)!==(right===0))return left?-1:1;
+    const order=(right-left)||(!left?(Date.parse(b.createdAt)||0)-(Date.parse(a.createdAt)||0):0);
+    return (sort==='old'?-order:order)||a.id.localeCompare(b.id);
+  };
   visible.sort((a,b)=>{
-    if(sort==='old')return -byTime(a,b);
     if(sort==='name')return (a.title||a.postId||'').localeCompare(b.title||b.postId||'','ru')||byTime(a,b);
     if(sort==='priority')return (b.priority||0)-(a.priority||0)||(Date.parse(a.updatedAt)||0)-(Date.parse(b.updatedAt)||0)||byTime(a,b);
     if(sort==='speed')return (downloadMetrics[b.id]?.rate||0)-(downloadMetrics[a.id]?.rate||0)||byTime(a,b);
@@ -1604,8 +1610,9 @@ function selectFeedRange() {
   const from=$('batchFrom').value,to=$('batchTo').value;
   if(from&&to&&from>to){toast('Начальная дата позже конечной',true);return}
   for(const check of document.querySelectorAll('[data-batch-url]')){
-    const date=new Date(Number(check.dataset.batchTime)*1000);
-    const valid=Number.isFinite(date.getTime());
+    const stamp=publicationMillis(Number(check.dataset.batchTime));
+    const date=new Date(stamp);
+    const valid=stamp>0;
     const day=valid?date.getFullYear()+'-'+String(date.getMonth()+1).padStart(2,'0')+'-'+String(date.getDate()).padStart(2,'0'):'';
     check.checked=(!from&&!to)||(valid&&(!from||day>=from)&&(!to||day<=to));
     if(check.checked)feedSelection.set(check.dataset.batchUrl,true);else feedSelection.delete(check.dataset.batchUrl);

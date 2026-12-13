@@ -63,6 +63,7 @@ func renderIndexPages() (string, string) {
 		}
 		return strings.NewReplacer(
 			"/ui/style.css", "/ui/style.css?v="+uiVersion,
+			"/ui/player.css", "/ui/player.css?v="+uiVersion,
 			"/ui/startup.js", "/ui/startup.js?v="+uiVersion,
 			"/ui/theme.js", "/ui/theme.js?v="+uiVersion,
 			"/ui/app.js", "/ui/app.js?v="+uiVersion,
@@ -92,6 +93,7 @@ type App struct {
 	store              *Storage
 	archiveGates       *archiveGates
 	mediaOwnerGates    mediaOwnerGates
+	authorAvatars      authorAvatarCache
 	catalogSQLReads    bool
 	accounts           *Accounts
 	clients            map[string]*boosty.Client
@@ -258,12 +260,12 @@ func newAppMode(cfg Config, sqlPrimary bool) (*App, error) {
 		if err = s.migrateLegacyJobs(); err != nil {
 			return nil, err
 		}
-		if err = s.migrateArchiveTimestamps(); err != nil {
-			return nil, err
-		}
 	}
 	if err := s.recoverDownloadCheckpoints(); err != nil {
 		return nil, fmt.Errorf("download checkpoint recovery: %w", err)
+	}
+	if err = s.migrateArchiveTimestamps(); err != nil {
+		return nil, err
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	if os.Getenv("BD_SQLITE_SHADOW") == "1" {
@@ -506,7 +508,7 @@ func (a *App) Handler() http.Handler {
 		case "orbita-player.js":
 			serveOrbitaPlayer(w, r)
 			return
-		case "style.css", "orbita-player.css":
+		case "style.css", "player.css", "orbita-player.css":
 			w.Header().Set("Content-Type", "text/css; charset=utf-8")
 		case "manifest.webmanifest":
 			w.Header().Set("Content-Type", "application/manifest+json; charset=utf-8")
@@ -575,6 +577,7 @@ func (a *App) Handler() http.Handler {
 	private.HandleFunc("GET /api/comments", a.require("browsePosts", a.postComments))
 	private.HandleFunc("GET /api/feed/subscriptions", a.require("browsePosts", a.subscribedAuthors))
 	private.HandleFunc("GET /api/feed", a.require("browsePosts", a.feed))
+	private.HandleFunc("GET /api/author-avatar/{author}", a.require("browsePosts", a.authorAvatar))
 	private.HandleFunc("GET /api/settings", a.settings)
 	private.HandleFunc("GET /api/stream", a.require("streamMedia", a.stream))
 	private.HandleFunc("GET "+playbackResourcePath+"{token}", a.require("streamMedia", a.playbackHLSResource))
@@ -614,10 +617,7 @@ func (a *App) Handler() http.Handler {
 			}
 		}
 		sort.Slice(selected, func(i, j int) bool {
-			if selected[i].CreatedAt.Equal(selected[j].CreatedAt) {
-				return selected[i].ID < selected[j].ID
-			}
-			return selected[i].CreatedAt.After(selected[j].CreatedAt)
+			return jobPublicationBefore(selected[i], selected[j])
 		})
 		replyJobSnapshot(w, r, owner, selected)
 	})

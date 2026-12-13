@@ -1,0 +1,62 @@
+.native-video-surface {
+  position: relative;
+}
+
+.native-video-surface > video {
+  display: block;
+  width: 100%;
+  margin: 0;
+  border-radius: 0;
+  background: #050912;
+}
+
+.native-video-settings {
+  position: absolute;
+  inset: 8px 8px auto auto;
+  z-index: 1;
+  color: #fff;
+  font: 14px/1.3 system-ui, sans-serif;
+}
+
+.native-video-settings > summary {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  margin-inline-start: auto;
+  border-radius: 50%;
+  background: #101725e8;
+  font-size: 21px;
+  list-style: none;
+  cursor: pointer;
+}
+
+.native-video-settings > summary::-webkit-details-marker {
+  display: none;
+}
+
+.native-video-settings-panel {
+  display: grid;
+  gap: 8px;
+  max-width: min(230px, calc(100vw - 64px));
+  margin-top: 5px;
+  padding: 10px;
+  border-radius: 8px;
+  background: #101725f5;
+}
+
+.native-video-settings-panel label {
+  display: grid;
+  gap: 3px;
+}
+
+.native-video-settings select {
+  max-width: 100%;
+  min-height: 34px;
+  padding: 5px 8px;
+  border: 1px solid #53617b;
+  border-radius: 6px;
+  background: #202a3d;
+  color: inherit;
+  font: inherit;
+}

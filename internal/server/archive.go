@@ -38,6 +38,7 @@ type ArchiveManifest struct {
 	Author          string                  `json:"author"`
 	PostID          string                  `json:"postId"`
 	Source          string                  `json:"source"`
+	PublishTime     int64                   `json:"publishTime,omitempty"`
 	CapturedAt      time.Time               `json:"capturedAt"`
 	ContentSHA256   string                  `json:"contentSha256,omitempty"`
 	Assets          []ArchiveAsset          `json:"assets"`
@@ -114,7 +115,7 @@ small, .dim { color: var(--muted); font-size: .86rem; }
 [hidden] { display: none !important; }
 .post-content { min-width: 0; }
 .video-player { overflow: hidden; border: 1px solid var(--stroke); border-radius: 12px; background: #101a2b; }
-.video-player > video { border-radius: 0; background: #050912; max-height: 65vh; }
+.video-player > video, .native-video-surface > video { max-height: 65vh; }
 .orbita-player-view video { border-radius: 0; }
 .video-toolbar { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: end; padding: 10px 12px; }
 .video-setting { display: grid; gap: 3px; color: var(--muted); font-size: .85rem; }
@@ -149,9 +150,9 @@ article .avatar { width: 34px; height: 34px; font-size: .8rem; }
 .comment-date { display: block; }
 .unavailable { border: 1px dashed var(--stroke); padding: 10px 12px; border-radius: 8px; }
 @media (max-width: 520px) { .post-header { gap: 8px; } .post-header .archive-source { font-size: .82rem; } article { margin-inline-start: calc(min(var(--level), 3) * 8px); } }
-</style></head>
+</style>{{if hasVideo .Blocks}}<style data-native-video-style>{{videoStyles}}</style>{{end}}</head>
 <body><main><nav class="archive-nav" aria-label="Навигация архива"><span class="archive-brand">Boosty Downloader</span><a class="archive-back" href="/#library">← Мои архивы</a></nav>
-<section class="post-card" aria-label="Публикация"><header class="post-header"><span class="avatar" aria-hidden="true">B</span><div class="post-author"><strong>{{.Author}}</strong><small>Сохранено {{.CapturedAt.Format "02.01.2006 15:04"}} UTC</small></div><a class="archive-source" href="{{.Source}}" target="_blank" rel="noreferrer noopener">Оригинал Boosty</a></header>
+<section class="post-card" aria-label="Публикация"><header class="post-header"><span class="avatar" aria-hidden="true">{{authorInitial .Author}}</span><div class="post-author"><strong>{{.Author}}</strong>{{with publishedDate .PublishTime}}<small>Опубликовано {{.}} UTC</small>{{end}}<small>Сохранено {{.CapturedAt.Format "02.01.2006 15:04"}} UTC</small></div><a class="archive-source" href="{{.Source}}" target="_blank" rel="noreferrer noopener">Оригинал Boosty</a></header>
 <h1>{{.Title}}</h1>{{if or .Failures (eq .CommentsStatus "частично") (eq .CommentsStatus "ошибка получения")}}<p class="dim unavailable">Архив частичный. Подробности ниже.</p>{{end}}
 <div class="post-content">{{range .Blocks}}
 {{if eq .Type "header"}}<h2 class="body-block">{{template "inline" .}}</h2>
@@ -160,10 +161,10 @@ article .avatar { width: 34px; height: 34px; font-size: .8rem; }
 {{else if eq .Type "link"}}<p class="body-block">{{template "inline" .}}</p>
 {{else if eq .Type "unsupported"}}<p class="dim unavailable body-block">Неподдерживаемый блок публикации: исходные данные сохранены, но не отображены в этой копии.</p>
 {{else if .Asset}}<div class="media-block">{{if .Asset.Title}}<p>{{.Asset.Title}}</p>{{end}}
-{{if eq .Type "ok_video"}}<div class="video-player archive-player" data-video-index="{{.VideoIndex}}">
+{{if eq .Type "ok_video"}}<div class="video-player archive-player" data-video-index="{{.VideoIndex}}" data-video-quality="{{.Asset.SourceQuality}}">
 <video controls playsinline preload="metadata" src="media/{{.Asset.Filename}}"></video>
 <div class="video-toolbar">
-{{if .VideoVariants}}<label class="video-setting">Версия видео<select data-video-quality>{{range .VideoVariants}}<option value="media/{{.Filename}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}</select></label>{{end}}
+{{if .VideoVariants}}<label class="video-setting">Качество<select data-video-quality>{{range .VideoVariants}}<option value="media/{{.Filename}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}</select></label>{{end}}
 <label class="video-setting">Скорость<select data-video-rate><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>Обычная</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="1.75">1.75×</option><option value="2">2×</option></select></label>
 </div>
 <p data-video-error hidden>Видео не воспроизводится в этом браузере.</p>
@@ -589,6 +590,9 @@ func (a *App) archive(ctx context.Context, j *Job) error {
 		}
 	}
 	j.Title = p.Title
+	if !boosty.PublicationDate(p.PublishTime).IsZero() {
+		j.PublishTime = p.PublishTime
+	}
 	j.RequiredTier = boosty.ParsePostRequirement(p.Raw)
 	// Capture the previous complete copy before staging the new archive.
 	// Failed downloads will not affect the still-published directory.
@@ -625,7 +629,7 @@ func (a *App) archive(ctx context.Context, j *Job) error {
 		return fmt.Errorf("квота перед записью метаданных: %w", err)
 	}
 	compressionPolicy := a.accounts.policy()
-	man := ArchiveManifest{Title: p.Title, Author: j.Author, PostID: j.PostID, Source: j.URL, CapturedAt: time.Now().UTC(), CommentsStatus: "не запрашивались", CommentExpected: p.Count.Comments, Subscription: j.Subscription, RequiredTier: j.RequiredTier}
+	man := ArchiveManifest{Title: p.Title, Author: j.Author, PostID: j.PostID, Source: j.URL, PublishTime: p.PublishTime, CapturedAt: time.Now().UTC(), CommentsStatus: "не запрашивались", CommentExpected: p.Count.Comments, Subscription: j.Subscription, RequiredTier: j.RequiredTier}
 	if e = writeArchiveJSONWithBudget(ctx, filepath.Join(folder, "post.json"), json.RawMessage(p.Raw), compressionPolicy.CompressionLevel); e != nil {
 		return e
 	}

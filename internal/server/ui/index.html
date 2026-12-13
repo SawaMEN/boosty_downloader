@@ -5,6 +5,7 @@
   <meta name="theme-color" content="#090e1c"><title>Boosty Downloader</title>
   <script src="/ui/theme.js"></script>
   <link rel="stylesheet" href="/ui/style.css">
+  <link rel="stylesheet" href="/ui/player.css" data-native-video-style>
   <link rel="manifest" href="/ui/manifest.webmanifest">
   <link rel="icon" type="image/png" sizes="192x192" href="/ui/icon-192.png">
   <link rel="apple-touch-icon" href="/ui/icon-192.png">
@@ -200,7 +201,7 @@
           <section id="postViewer" class="card post-viewer" hidden>
             <div class="post-navigation"><button class="tiny-btn" id="backToFeed" type="button"><span class="glyph arrow-left" aria-hidden="true"></span> <span id="postBackLabel">К публикациям</span></button><button class="tiny-btn" type="button" data-go="library">Мои архивы</button></div>
             <div class="post-top">
-              <span id="postAvatar" class="post-avatar" aria-hidden="true">B</span>
+              <span id="postAvatar" class="post-avatar" aria-hidden="true"></span>
               <div class="post-identity"><div class="eyebrow" id="postAuthor"></div><p class="muted small" id="postMeta"></p></div>
               <button class="btn subtle" id="openOriginal" type="button">Оригинал <span class="glyph external" aria-hidden="true"></span></button>
             </div>
@@ -249,7 +250,7 @@
                 <label>Категория<input type="search" id="archiveCategoryFilter" list="archiveCategoryOptions" maxlength="48" placeholder="Все категории"></label>
                 <label>Тег<input type="search" id="archiveTagFilter" list="archiveTagOptions" maxlength="48" placeholder="Все теги"></label>
                 <label>Статус<select id="archiveStateFilter"><option value="">Все статусы</option><option value="active">Активные задачи</option><option value="done">Готово</option><option value="partial">Частично</option><option value="queued">В очереди</option><option value="running">Загружается</option><option value="failed">Ошибка</option></select></label>
-                <label>Сортировка<select id="archiveSort"><option value="updated">Дата обновления</option><option value="created">Дата добавления</option><option value="author">Автор</option><option value="title">Название</option></select></label>
+                <label>Дата публикации<select id="archiveSort"><option value="newest">Сначала новые</option><option value="oldest">Сначала старые</option></select></label>
               </div>
               <details class="library-operations">
                 <summary>Управление архивами</summary>
@@ -285,7 +286,7 @@
               <form id="sharedSearchForm" class="shared-search" role="search">
                 <label>Автор<input id="sharedAuthorSearch" type="search" placeholder="Имя на Boosty" maxlength="128" autocomplete="off"></label>
                 <label>Название или владелец<input id="sharedTextSearch" type="search" placeholder="Название поста или логин" maxlength="128" autocomplete="off"></label>
-                <label>Сортировка<select id="sharedSort"><option value="updated">Дата обновления</option><option value="created">Дата добавления</option><option value="author">Автор</option><option value="title">Название</option></select></label>
+                <label>Дата публикации<select id="sharedSort"><option value="newest">Сначала новые</option><option value="oldest">Сначала старые</option></select></label>
                 <div class="page-actions"><button class="btn primary" type="submit">Найти</button><button class="btn subtle" id="resetSharedSearch" type="button">Сбросить</button></div>
               </form>
             </div>

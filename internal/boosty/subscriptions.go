@@ -14,13 +14,15 @@ import (
 // SubscriptionAuthor is a safe-to-expose subset of the account's Boosty subscriptions.
 // The Boosty API is unofficial; no signed media or authentication URLs are returned.
 type SubscriptionAuthor struct {
-	Blog    string `json:"blog"`
-	Title   string `json:"title"`
-	Level   string `json:"level,omitempty"`
-	LevelID string `json:"levelId,omitempty"`
-	Price   int64  `json:"price,omitempty"`
-	Paid    bool   `json:"paid"`
-	Paused  bool   `json:"paused"`
+	Avatar    string `json:"avatar,omitempty"`
+	AvatarURL string `json:"-"`
+	Blog      string `json:"blog"`
+	Title     string `json:"title"`
+	Level     string `json:"level,omitempty"`
+	LevelID   string `json:"levelId,omitempty"`
+	Price     int64  `json:"price,omitempty"`
+	Paid      bool   `json:"paid"`
+	Paused    bool   `json:"paused"`
 }
 
 type SubscriptionList struct {
@@ -49,8 +51,14 @@ func (c *Client) Subscriptions(ctx context.Context) (SubscriptionList, error) {
 		var result struct {
 			Data []struct {
 				Blog struct {
-					BlogURL string `json:"blogUrl"`
-					Title   string `json:"title"`
+					BlogURL   string          `json:"blogUrl"`
+					Title     string          `json:"title"`
+					AvatarURL json.RawMessage `json:"avatarUrl"`
+					HasAvatar *bool           `json:"hasAvatar"`
+					Owner     struct {
+						AvatarURL json.RawMessage `json:"avatarUrl"`
+						HasAvatar *bool           `json:"hasAvatar"`
+					} `json:"owner"`
 				} `json:"blog"`
 				Level struct {
 					Name string          `json:"name"`
@@ -151,9 +159,14 @@ func (c *Client) Subscriptions(ctx context.Context) (SubscriptionList, error) {
 			if price < 0 {
 				price = 0
 			}
+			avatar := avatarURL(item.Blog.Owner.AvatarURL, item.Blog.Owner.HasAvatar)
+			if avatar == "" && item.Blog.Owner.HasAvatar == nil {
+				avatar = avatarURL(item.Blog.AvatarURL, item.Blog.HasAvatar)
+			}
 			found[slug] = SubscriptionAuthor{
 				Blog: slug, Title: title, Level: string(levelName),
-				LevelID: levelID, Price: price,
+				AvatarURL: avatar,
+				LevelID:   levelID, Price: price,
 				Paid: price > 0, Paused: item.IsPause,
 			}
 		}

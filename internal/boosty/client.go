@@ -157,12 +157,16 @@ type Post struct {
 		Comments int `json:"comments"`
 	} `json:"count"`
 	User struct {
-		Name    string `json:"name"`
-		BlogURL string `json:"blogUrl"`
+		Name      string          `json:"name"`
+		BlogURL   string          `json:"blogUrl"`
+		AvatarURL json.RawMessage `json:"avatarUrl"`
+		HasAvatar *bool           `json:"hasAvatar"`
 	} `json:"user"`
 }
 type Comment struct {
 	ID         string            `json:"id"`
+	IntID      int64             `json:"intId,omitempty"`
+	ParentID   int64             `json:"parentId,omitempty"`
 	Content    json.RawMessage   `json:"content"`
 	Data       []json.RawMessage `json:"data"`
 	ReplyCount int               `json:"replyCount"`
@@ -423,6 +427,11 @@ func commentPageHasMore(extra commentPageExtra) bool {
 }
 
 func countComments(arr []Comment) (n int, truncated bool) {
+	n, truncated, _ = inspectComments(arr, true)
+	return
+}
+
+func inspectComments(arr []Comment, checkReplyCounts bool) (n int, truncated bool, threads int) {
 	// Use the same traversal limits as the offline and live renderers.
 	// Counting nodes that cannot be displayed would falsely report a fully
 	// preserved discussion. Deleted stubs still preserve their reply trees.
@@ -438,11 +447,11 @@ func countComments(arr []Comment) (n int, truncated bool) {
 		if !x.IsDeleted && !duplicate {
 			n++ // Boosty does not include deleted stubs in published counts.
 		}
-		if commentReplyIncomplete(x) {
-			truncated = true
+		if commentRepliesUnverified(x) || checkReplyCounts && commentReplyIncomplete(x) {
+			threads++
 		}
 	})
-	return n, truncated || limited
+	return n, truncated || limited || threads > 0, threads
 }
 
 // ParseMediaBlock is shared by the downloader and ordered content renderer.
@@ -575,6 +584,8 @@ type FeedResult struct {
 	Posts      []FeedPost `json:"posts"`
 	NextOffset string     `json:"nextOffset,omitempty"`
 	HasMore    bool       `json:"hasMore"`
+	Avatar     string     `json:"avatar,omitempty"`
+	AvatarURL  string     `json:"-"`
 }
 
 func ValidBlog(name string) bool { return safeSegment(name) }
@@ -620,6 +631,9 @@ func (c *Client) Feed(ctx context.Context, blog, offset string) (FeedResult, err
 			return FeedResult{}, errors.New("Boosty вернул повторяющуюся публикацию")
 		}
 		seen[p.ID] = true
+		if out.AvatarURL == "" {
+			out.AvatarURL = p.AvatarURL()
+		}
 		media := ExtractMedia(&p)
 		item := FeedPost{ID: p.ID, Title: p.Title, HasAccess: p.HasAccess, PublishTime: p.PublishTime,
 			Comments: p.Count.Comments, MediaCount: len(media), URL: PostURLFor(blog, p.ID)}

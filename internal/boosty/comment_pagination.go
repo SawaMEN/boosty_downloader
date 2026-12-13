@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 )
 
 const (
@@ -19,15 +20,30 @@ const (
 
 // Bound extra reply requests independently of the total page/request budget.
 const maxCommentReplyExpansions = 4
+const maxCommentReplyPages = 32
 
 type commentPage struct {
 	Data  []Comment        `json:"data"`
 	Extra commentPageExtra `json:"extra"`
 }
 
+func (page commentPage) nextCursor() string {
+	if len(page.Data) == 0 {
+		return ""
+	}
+	next := page.Extra.Offset
+	if last := page.Data[len(page.Data)-1]; next == "" && last.IntID > 0 {
+		next = strconv.FormatInt(last.IntID, 10)
+	}
+	if len(next) > maxCommentCursorLen || strings.ContainsAny(next, "\r\n") {
+		return ""
+	}
+	return next
+}
+
 // Follow only explicit continuation hints on the same post endpoint. Some
 // Boosty responses ignore offset; a duplicate or nonadvancing page must not
-// be counted as new comments. Reply pagination remains unverified.
+// be counted as new comments.
 func (c *Client) Comments(ctx context.Context, author, id string, expected int) (CommentResult, error) {
 	if !safeSegment(author) || !safeSegment(id) {
 		return CommentResult{}, errors.New("недопустимый путь")
@@ -51,8 +67,8 @@ func (c *Client) Comments(ctx context.Context, author, id string, expected int) 
 	} else if expected >= limit {
 		limit = expected + 1
 	}
-	route := "/v1/blog/" + url.PathEscape(author) + "/post/" + url.PathEscape(id) +
-		"/comment/?limit=" + strconv.Itoa(limit) + "&reply_limit=100"
+	postRoute := "/v1/blog/" + url.PathEscape(author) + "/post/" + url.PathEscape(id) + "/comment/"
+	route := postRoute + "?limit=" + strconv.Itoa(limit) + "&reply_limit=100"
 	var result CommentResult
 	result.Expected = expected
 	var pages []json.RawMessage
@@ -160,9 +176,8 @@ func (c *Client) Comments(ctx context.Context, author, id string, expected int) 
 			}
 			break
 		}
-		next := page.Extra.Offset
-		if len(page.Data) == 0 || next == "" || len(next) > maxCommentCursorLen ||
-			strings.ContainsAny(next, "\r\n") || seenCursors[next] {
+		next := page.nextCursor()
+		if next == "" || seenCursors[next] {
 			reason = "Boosty не подтвердил последнюю страницу комментариев"
 			break
 		}
@@ -182,17 +197,61 @@ func (c *Client) Comments(ctx context.Context, author, id string, expected int) 
 	if result.Comments == nil {
 		result.Comments = []Comment{}
 	}
-	result.Received, result.Partial = countComments(result.Comments)
+	replyPages := 0
+	if reason == "" && needsCommentReplyExpansion(result.Comments) {
+		replyCtx, cancel := context.WithTimeout(ctx, 25*time.Second)
+		received, _ := countComments(result.Comments)
+		matchesPostCount := expected > 0 && received == expected
+		WalkCommentTree(result.Comments, func(node *Comment, depth int) {
+			// A total matching the post is sufficient for estimated counts,
+			// but still fetch threads with explicit or missing pagination data.
+			if node.IntID <= 0 || replyCtx.Err() != nil ||
+				!commentRepliesUnverified(node) && (matchesPostCount || !commentReplyIncomplete(node)) {
+				return
+			}
+			query := postRoute + "?limit=" + strconv.Itoa(maxCommentPage) + "&parent_id=" + strconv.FormatInt(node.IntID, 10)
+			loadCommentReplies(node, depth, seenIDs, func(cursor string) (commentPage, bool) {
+				var page commentPage
+				if replyPages >= maxCommentReplyPages || rawBytes >= maxCommentRawBytes || checkGeneration() != nil {
+					return page, false
+				}
+				endpoint := query
+				if cursor != "" {
+					endpoint += "&offset=" + url.QueryEscape(cursor)
+				}
+				replyPages++
+				var raw json.RawMessage
+				pageCtx, stopPage := context.WithTimeout(replyCtx, 5*time.Second)
+				err := c.doJSON(pageCtx, endpoint, &raw)
+				stopPage()
+				if err != nil || len(raw) > maxCommentRawBytes-rawBytes ||
+					json.Unmarshal(raw, &page) != nil || page.Data == nil {
+					return page, false
+				}
+				pages = append(pages, raw)
+				rawBytes += len(raw)
+				return page, true
+			})
+		})
+		cancel()
+		if err := checkGeneration(); err != nil {
+			return CommentResult{}, err
+		}
+		if err := ctx.Err(); err != nil {
+			return CommentResult{}, err
+		}
+	}
+	var threads int
+	result.Received, result.Partial, threads = inspectComments(result.Comments, true)
+	if reason == "" && result.Partial && expected > 0 && result.Received == expected {
+		// Boosty can retain stale per-thread counts. A matching live post count
+		// supersedes those estimates, while explicit reply cursors still count.
+		_, result.Partial, threads = inspectComments(result.Comments, false)
+	}
 	switch {
 	case reason != "":
 		result.Partial, result.Reason = true, reason
 	case result.Partial:
-		threads := 0
-		WalkCommentTree(result.Comments, func(node *Comment, _ int) {
-			if commentReplyIncomplete(node) {
-				threads++
-			}
-		})
 		if threads > 0 {
 			result.Reason = fmt.Sprintf("Boosty не подтвердил полноту ответов: веток с неполными ответами — %d", threads)
 			if expected > 0 && result.Received == expected {
@@ -205,7 +264,7 @@ func (c *Client) Comments(ctx context.Context, author, id string, expected int) 
 		result.Partial = true
 		result.Reason = "Boosty вернул меньше комментариев, чем указано в посте"
 	}
-	if result.Partial && reason == "" && replyExpansions >= maxCommentReplyExpansions {
+	if result.Partial && reason == "" && (replyExpansions >= maxCommentReplyExpansions || replyPages >= maxCommentReplyPages) {
 		result.Reason += "; достигнут предел дополнительных запросов ответов"
 	}
 	// Preserve the historical single-page raw format. Multiple pages

@@ -419,6 +419,9 @@ func recoverArchiveUpdateJournal(root string) (bool, error) {
 // autosync and user options come from the current job, never a stale worker.
 func archiveUpdateFinalJob(current, worker Job, man ArchiveManifest) Job {
 	current.Title = man.Title
+	if man.PublishTime > 0 {
+		current.PublishTime = man.PublishTime
+	}
 	current.Subscription = man.Subscription
 	current.RequiredTier = man.RequiredTier
 	current.ArchiveUpdatedAt = man.CapturedAt

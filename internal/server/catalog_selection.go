@@ -5,6 +5,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/SawaMEN/boosty_downloader/internal/boosty"
 )
 
 // For shallow pages retain only the requested sorted prefix. Deep pages use
@@ -14,8 +16,38 @@ const catalogHeapLimit = 4096
 
 type catalogRankedItem struct {
 	item catalogItem
-	text string
-	date time.Time
+	key  catalogSortKey
+}
+
+type catalogSortKey struct {
+	text               string
+	date               time.Time
+	missingPublication bool
+}
+
+func publicationSortKey(job Job, fallback time.Time) catalogSortKey {
+	date := boosty.PublicationDate(job.PublishTime)
+	if date.IsZero() {
+		return catalogSortKey{date: fallback, missingPublication: true}
+	}
+	return catalogSortKey{date: date}
+}
+
+func jobPublicationBefore(a, b Job) bool {
+	return catalogKeyBefore(false, false, publicationSortKey(a, a.CreatedAt), publicationSortKey(b, b.CreatedAt), a.ID, b.ID)
+}
+
+func archiveCatalogSortKey(job Job, orderBy, text string) catalogSortKey {
+	switch orderBy {
+	case "title", "author":
+		return catalogSortKey{text: text}
+	case "created":
+		return catalogSortKey{date: job.CreatedAt}
+	case "published":
+		return publicationSortKey(job, catalogDate(job))
+	default:
+		return catalogSortKey{date: catalogDate(job)}
+	}
 }
 
 type catalogRankHeap struct {
@@ -25,15 +57,18 @@ type catalogRankHeap struct {
 }
 
 func (h catalogRankHeap) before(a, b catalogRankedItem) bool {
-	return catalogKeyBefore(h.text, h.asc, a.text, b.text, a.date, b.date, a.item.ID, b.item.ID)
+	return catalogKeyBefore(h.text, h.asc, a.key, b.key, a.item.ID, b.item.ID)
 }
 
-func catalogKeyBefore(textOrder, asc bool, leftText, rightText string, leftDate, rightDate time.Time, leftID, rightID string) bool {
+func catalogKeyBefore(textOrder, asc bool, left, right catalogSortKey, leftID, rightID string) bool {
+	if left.missingPublication != right.missingPublication {
+		return !left.missingPublication
+	}
 	var cmp int
 	if textOrder {
-		cmp = strings.Compare(leftText, rightText)
+		cmp = strings.Compare(left.text, right.text)
 	} else {
-		cmp = leftDate.Compare(rightDate)
+		cmp = left.date.Compare(right.date)
 	}
 	if cmp == 0 {
 		return leftID < rightID
@@ -93,14 +128,7 @@ func (s *catalogSelection) add(item catalogItem) {
 
 func (s *catalogSelection) addWithText(item catalogItem, key string) {
 	s.total++
-	r := catalogRankedItem{item: item, text: key}
-	switch s.orderBy {
-	case "title", "author":
-	case "created":
-		r.date = item.CreatedAt
-	default:
-		r.date = catalogDate(item.Job)
-	}
+	r := catalogRankedItem{item: item, key: archiveCatalogSortKey(item.Job, s.orderBy, key)}
 	if s.limit == 0 {
 		s.rank.values = append(s.rank.values, r)
 		return

@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -88,6 +89,15 @@ func TestPostVideoChaptersAndArchivePlayback(t *testing.T) {
 	}
 	if snapshot, err := os.ReadFile(index); err != nil || !bytes.Equal(snapshot, html.Bytes()) {
 		t.Fatalf("the portable snapshot was modified: %v", err)
+	}
+	file, err := os.Open(index)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	exported, err := io.ReadAll(portableArchiveIndex(file, int64(html.Len())))
+	if err != nil || !bytes.Equal(exported, html.Bytes()) || !bytes.Contains(exported, []byte(`<style data-native-video-style>`)) {
+		t.Fatal("export must retain the inline script and settings styles")
 	}
 
 	post.Data = append(post.Data, json.RawMessage(`{"type":"ok_video","id":"second","duration":90}`))

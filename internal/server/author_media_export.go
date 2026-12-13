@@ -37,7 +37,7 @@ func (a *App) exportAuthorMedia(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	jobs, _ := a.store.catalogJobs(r.Context(), owner, "mine", a.catalogSQLReads)
-	sort.Slice(jobs, func(i, j int) bool { return jobs[i].PostID < jobs[j].PostID })
+	sort.Slice(jobs, func(i, j int) bool { return jobPublicationBefore(jobs[i], jobs[j]) })
 	entries := make([]authorExportEntry, 0)
 	digests := make(map[string]bool)
 	var unlocks []func()

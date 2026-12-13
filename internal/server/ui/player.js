@@ -40,6 +40,53 @@ function loadOrbitaPlayer() {
   return orbitaAssets;
 }
 
+function mountNativeVideoSettings(root, video, quality, rate) {
+  const surface = document.createElement('div');
+  surface.className = 'native-video-surface';
+  video.before(surface);
+  surface.append(video);
+  const toolbar = root.querySelector('.video-toolbar');
+  const oldBadge = toolbar?.querySelector('.video-quality-label');
+
+  const settings = document.createElement('details');
+  settings.className = 'native-video-settings';
+  const trigger = document.createElement('summary');
+  trigger.setAttribute('aria-label', 'Настройки видео');
+  trigger.textContent = '⚙';
+  const panel = document.createElement('div');
+  panel.className = 'native-video-settings-panel';
+  settings.append(trigger, panel);
+
+  const savedQuality = videoQualityLabels[root.dataset.videoQuality] || oldBadge?.textContent ||
+    (root.dataset.videoHls ? 'Авто' : 'Исходное');
+  for (const [select, label, fallback] of [[quality, 'Качество', savedQuality], [rate, 'Скорость', 'Обычная']]) {
+    const field = document.createElement('label');
+    const previousLabel = select?.closest('label');
+    const caption = document.createElement('span');
+    caption.textContent = label;
+    field.append(caption);
+    if (select && select.options.length > 1) field.append(select);
+    else {
+      const current = document.createElement('span');
+      current.textContent = select?.selectedOptions[0]?.textContent || fallback;
+      field.append(current);
+    }
+    panel.append(field);
+    previousLabel?.remove();
+  }
+  oldBadge?.remove();
+  if (toolbar && !toolbar.childElementCount) toolbar.remove();
+  surface.append(settings);
+  if (orbitaAssetVersion && !document.querySelector('[data-native-video-style]')) {
+    const style = document.createElement('link');
+    style.rel = 'stylesheet';
+    style.href = '/ui/player.css' + orbitaAssetVersion;
+    style.dataset.nativeVideoStyle = '';
+    document.head.append(style);
+  }
+  return surface;
+}
+
 function bindVideoPlayer(root) {
   const video = root.querySelector('video');
   const quality = root.querySelector('[data-video-quality]');
@@ -47,6 +94,7 @@ function bindVideoPlayer(root) {
   const warning = root.querySelector('[data-video-error]');
   const chapters = [...root.querySelectorAll('.video-chapter')];
   const watchKey = root.dataset.watchKey;
+  const nativeSurface = mountNativeVideoSettings(root, video, quality, rate);
   function preference(suffix, defaultValue) {
     if (watchKey) {
       try {
@@ -110,7 +158,14 @@ function bindVideoPlayer(root) {
   });
   video.addEventListener('ended', ended);
   video.addEventListener('error', error);
-  if (rate) rate.onchange = () => { video.playbackRate = Number(rate.value); };
+  if (rate) {
+    const savedRate = String(preference(':rate', 1));
+    if (Array.from(rate.options).some(option => option.value === savedRate)) rate.value = savedRate;
+    rate.onchange = () => {
+      video.playbackRate = Number(rate.value);
+      save(':rate', video.playbackRate);
+    };
+  }
   if (quality) quality.onchange = () => {
     if (!quality.value || new URL(quality.value, document.baseURI).href === video.src) return;
     pending = pending || {time:video.readyState >= 1 ? video.currentTime : saved, resume:!video.paused};
@@ -139,7 +194,7 @@ function bindVideoPlayer(root) {
     const target = document.createElement('div');
     target.className = 'orbita-player-view';
     const controller = await globalThis.BoostyOrbita.create(target, {
-      direct, hls, fileOptions, archive:root.classList.contains('archive-player'),
+      direct, hls, fileOptions, qualityLabel:videoQualityLabels[root.dataset.videoQuality],
       poster:video.poster, title:video.getAttribute('aria-label') || 'Видео',
       chapters:chapters.map(button => ({
         startTime:Number(button.dataset.seekTime),
@@ -159,12 +214,8 @@ function bindVideoPlayer(root) {
     if (pending || !video.paused) controller.seek(pending?.time ?? (video.currentTime || saved), pending?.resume ?? !video.paused);
     if (warning) warning.hidden = true;
     bdPlayers.set(root, controller.seek);
-    rate?.closest('label')?.remove();
-    quality?.closest('label')?.remove();
-    const toolbar = root.querySelector('.video-toolbar');
-    if (toolbar && !toolbar.childElementCount) toolbar.remove();
     video.removeEventListener('error', error);
-    video.replaceWith(target);
+    nativeSurface.replaceWith(target);
     video.removeAttribute('src');
     video.load();
   }).catch(() => {});

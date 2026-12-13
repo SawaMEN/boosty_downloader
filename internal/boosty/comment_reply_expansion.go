@@ -16,6 +16,9 @@ func needsCommentReplyExpansion(comments []Comment) bool {
 
 // Count live direct replies consistently with countComments.
 func commentReplyIncomplete(node *Comment) bool {
+	if node.Replies.Extra.IsLast != nil && *node.Replies.Extra.IsLast {
+		return false
+	}
 	live := 0
 	for _, reply := range node.Replies.Data {
 		if !reply.IsDeleted {
@@ -23,6 +26,11 @@ func commentReplyIncomplete(node *Comment) bool {
 		}
 	}
 	return node.ReplyCount > live || commentPageHasMore(node.Replies.Extra)
+}
+
+func commentRepliesUnverified(node *Comment) bool {
+	return commentPageHasMore(node.Replies.Extra) ||
+		node.ReplyCount > 0 && node.Replies.Data == nil && node.Replies.Extra.IsLast == nil
 }
 
 // Only replace a page when it adds consistent replies or explicitly

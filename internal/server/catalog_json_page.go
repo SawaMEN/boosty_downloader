@@ -3,7 +3,6 @@ package server
 import (
 	"slices"
 	"strings"
-	"time"
 )
 
 type catalogFilter struct {
@@ -148,9 +147,8 @@ func (s *Storage) catalogJSONPage(filter catalogFilter, selection *catalogSelect
 // and its grants. Keep only compact keys and borrowed pointers, then clone
 // the selected rows. The caller holds Storage.mu until the result is detached.
 type compactCatalogRank struct {
-	job  *Job
-	text string
-	date time.Time
+	job *Job
+	key catalogSortKey
 }
 
 func compactCatalogPage(jobs map[string]*Job, filter catalogFilter, selection *catalogSelection) catalogPage {
@@ -167,15 +165,7 @@ func compactCatalogPage(jobs map[string]*Job, filter catalogFilter, selection *c
 			if start >= len(jobs) {
 				continue
 			}
-			rank := compactCatalogRank{job: job, text: key}
-			switch selection.orderBy {
-			case "title", "author":
-			case "created":
-				rank.date = job.CreatedAt
-			default:
-				rank.date = catalogDate(*job)
-			}
-			ranks = append(ranks, rank)
+			ranks = append(ranks, compactCatalogRank{job: job, key: archiveCatalogSortKey(*job, selection.orderBy, key)})
 		}
 	}
 	page := catalogPage{
@@ -187,10 +177,10 @@ func compactCatalogPage(jobs map[string]*Job, filter catalogFilter, selection *c
 		return page
 	}
 	slices.SortFunc(ranks, func(a, b compactCatalogRank) int {
-		if catalogKeyBefore(selection.rank.text, selection.rank.asc, a.text, b.text, a.date, b.date, a.job.ID, b.job.ID) {
+		if catalogKeyBefore(selection.rank.text, selection.rank.asc, a.key, b.key, a.job.ID, b.job.ID) {
 			return -1
 		}
-		if catalogKeyBefore(selection.rank.text, selection.rank.asc, b.text, a.text, b.date, a.date, b.job.ID, a.job.ID) {
+		if catalogKeyBefore(selection.rank.text, selection.rank.asc, b.key, a.key, b.job.ID, a.job.ID) {
 			return 1
 		}
 		return 0

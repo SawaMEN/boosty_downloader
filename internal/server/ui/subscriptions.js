@@ -75,8 +75,7 @@ function renderSubscriptions() {
       author.selected = checkbox.checked;
       updateSubscriptionSelection();
     };
-    const avatar = text('span', title.slice(0, 1).toUpperCase(), 'subscription-avatar');
-    avatar.setAttribute('aria-hidden', 'true');
+    const avatar = renderAuthorAvatar(el('span', 'subscription-avatar'), author.blog, author.avatar);
     const body = el('span', 'subscription-info');
     const level = author.level || (author.paid ? 'Платная подписка' : 'Подписка');
     body.append(text('strong', title),

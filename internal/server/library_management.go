@@ -90,10 +90,7 @@ func (a *App) sharedJobs(w http.ResponseWriter, r *http.Request) {
 		results = append(results, sharedEntry{Job: j, OwnerName: ownerName})
 	}
 	sort.Slice(results, func(i, j int) bool {
-		if results[i].ArchiveUpdatedAt.Equal(results[j].ArchiveUpdatedAt) {
-			return results[i].ID < results[j].ID
-		}
-		return results[i].ArchiveUpdatedAt.After(results[j].ArchiveUpdatedAt)
+		return jobPublicationBefore(results[i].Job, results[j].Job)
 	})
 	reply(w, 200, results)
 }
@@ -444,7 +441,7 @@ func (s *Storage) trashed(owner string) []Job {
 		}
 	}
 	sort.Slice(out, func(i, j int) bool {
-		return out[i].DeletedAt.After(*out[j].DeletedAt)
+		return jobPublicationBefore(out[i], out[j])
 	})
 	return out
 }

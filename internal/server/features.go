@@ -75,7 +75,8 @@ func (a *App) postDetails(w http.ResponseWriter, r *http.Request) {
 	reply(w, 200, map[string]any{
 		"title": post.Title, "author": author, "postId": id, "source": r.URL.Query().Get("url"),
 		"hasAccess": post.HasAccess, "publishTime": post.PublishTime,
-		"media": items, "blocks": blocks, "comments": post.Count.Comments, "seek": seek,
+		"avatar": a.authorAvatars.address(principal(r).ID, author, post.AvatarURL()),
+		"media":  items, "blocks": blocks, "comments": post.Count.Comments, "seek": seek,
 	})
 }
 
@@ -331,7 +332,7 @@ func (a *App) zipJob(w http.ResponseWriter, r *http.Request) {
 				var info os.FileInfo
 				info, err = file.Stat()
 				if err == nil {
-					_, err = copyPortableZIPEntry(r.Context(), entry, archiveIndexView(file, info.Size()), buffer[:archiveTransferChunk])
+					_, err = copyPortableZIPEntry(r.Context(), entry, portableArchiveIndex(file, info.Size()), buffer[:archiveTransferChunk])
 				}
 			} else if expectedHash, known := declaredHashes[name]; known {
 				// Hash exactly the bytes copied into the ZIP, without a second
@@ -483,6 +484,14 @@ func (a *App) feed(w http.ResponseWriter, r *http.Request) {
 		fail(w, 502, err.Error())
 		return
 	}
+	out.Avatar = a.authorAvatars.address(principal(r).ID, author, out.AvatarURL)
+	sort.Slice(out.Posts, func(i, j int) bool {
+		left, right := out.Posts[i], out.Posts[j]
+		if cmp := boosty.PublicationDate(left.PublishTime).Compare(boosty.PublicationDate(right.PublishTime)); cmp != 0 {
+			return cmp > 0
+		}
+		return left.URL < right.URL
+	})
 	reply(w, 200, out)
 }
 

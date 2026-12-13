@@ -5,16 +5,11 @@ import 'vidstack/player/styles/default/layouts/video.css';
 import './controls.css';
 import translations from './ru.js';
 
-function fileOptionsSection(options, label, initialSource, selectSource) {
+function fileOptionsGroup(options, initialSource, selectSource) {
   if (options.length < 2) return null;
-  const section = document.createElement('section');
-  section.className = 'vds-menu-section';
-  const heading = document.createElement('div');
-  heading.className = 'vds-menu-section-title';
-  heading.textContent = label;
   const group = document.createElement('media-radio-group');
-  group.className = 'vds-radio-group vds-menu-section-body';
-  group.setAttribute('aria-label', label);
+  group.className = 'vds-radio-group';
+  group.setAttribute('aria-label', translations.Quality);
   for (const {src, label} of options) {
     const radio = document.createElement('media-radio');
     radio.className = 'vds-radio orbita-file-option';
@@ -30,11 +25,10 @@ function fileOptionsSection(options, label, initialSource, selectSource) {
   group.addEventListener('change', event => {
     if (event.trigger) selectSource(event.detail);
   });
-  section.append(heading, group);
-  return {section, group};
+  return group;
 }
 
-function sliderSection(label, tag, attributes = {}) {
+function menuSection(label) {
   const section = document.createElement('section');
   section.className = 'vds-menu-section';
   const title = document.createElement('div');
@@ -45,6 +39,11 @@ function sliderSection(label, tag, attributes = {}) {
 
   const body = document.createElement('div');
   body.className = 'vds-menu-section-body';
+  section.append(title, body);
+  return {section, body, value};
+}
+
+function menuSlider(label, tag, attributes = {}) {
   const row = document.createElement('div');
   row.className = 'vds-menu-item vds-menu-slider-item';
   const slider = document.createElement(tag);
@@ -57,12 +56,10 @@ function sliderSection(label, tag, attributes = {}) {
     slider.append(part);
   }
   row.append(slider);
-  body.append(row);
-  section.append(title, body);
-  return {section, body, value};
+  return row;
 }
 
-function mountPlaybackMenu(player, {adaptive, choices, fileLabel, initialSource}, selectSource) {
+function mountPlaybackMenu(player, {adaptive, choices, qualityLabel, initialSource}, selectSource) {
   const qualities = player.qualities;
   let currentSource = initialSource;
   let controls;
@@ -72,13 +69,19 @@ function mountPlaybackMenu(player, {adaptive, choices, fileLabel, initialSource}
     controls.speed.value.textContent = rate === 1 ? translations.Normal : rate + '×';
   }
   function syncQuality() {
-    const quality = controls?.quality;
-    if (!quality) return;
-    quality.section.hidden = qualities.readonly || qualities.length < 2;
+    if (!controls) return;
+    const {quality, hlsControls, auto} = controls;
     const selected = qualities.selected;
-    quality.value.textContent = selected?.height ? selected.height + 'p' : '';
-    quality.auto.checked = qualities.auto;
-    quality.auto.disabled = !selected;
+    if (adaptive && currentSource === adaptive.src) {
+      hlsControls.hidden = qualities.readonly || qualities.length < 2;
+      auto.checked = qualities.auto;
+      auto.disabled = !selected;
+      const height = selected?.height ? selected.height + 'p' : '';
+      quality.value.textContent = [qualities.auto || !height ? translations.Auto : '', height].filter(Boolean).join(' · ');
+    } else {
+      if (hlsControls) hlsControls.hidden = true;
+      quality.value.textContent = choices.find(option => option.src === currentSource)?.label || qualityLabel || 'Исходное';
+    }
   }
   player.addEventListener('rate-change', syncRate);
   if (adaptive) {
@@ -94,40 +97,44 @@ function mountPlaybackMenu(player, {adaptive, choices, fileLabel, initialSource}
     const items = menu.contentElement;
     if (!items || controls?.speed.section.parentElement === items) return;
 
-    const speed = sliderSection(translations.Speed, 'media-speed-slider',
-      {min:0.25, max:3, step:0.25, 'key-step':0.25});
-    let quality;
+    const speed = menuSection(translations.Speed);
+    speed.body.append(menuSlider(translations.Speed, 'media-speed-slider',
+      {min:0.25, max:3, step:0.25, 'key-step':0.25}));
+    const quality = menuSection(translations.Quality);
+    let hlsControls, auto;
     if (adaptive) {
-      quality = sliderSection(translations.Quality, 'media-quality-slider');
+      hlsControls = document.createElement('div');
       const label = document.createElement('label');
       label.className = 'orbita-auto-quality';
-      const auto = document.createElement('input');
+      auto = document.createElement('input');
       auto.type = 'checkbox';
       label.append(auto, translations.Auto);
-      quality.body.append(label);
-      quality.auto = auto;
+      hlsControls.append(menuSlider(translations.Quality, 'media-quality-slider'), label);
+      quality.body.append(hlsControls);
       auto.addEventListener('change', event => {
         if (auto.checked) qualities.autoSelect(event);
         else if (qualities.selected) qualities.selected.selected = true;
         syncQuality();
       });
     }
-    const files = fileOptionsSection(choices, fileLabel, currentSource, selectSource);
-    controls = {speed, quality, files};
+    const files = fileOptionsGroup(choices, currentSource, selectSource);
+    if (files) quality.body.append(files);
+    controls = {speed, quality, files, hlsControls, auto};
     syncRate();
     syncQuality();
-    items.append(...[speed, quality, files].filter(Boolean).map(control => control.section));
+    items.append(speed.section, quality.section);
   }, true);
   return src => {
     currentSource = src;
-    controls?.files?.group.setAttribute('value', src);
+    controls?.files?.setAttribute('value', src);
+    syncQuality();
   };
 }
 
 // The layout and HLS provider settings follow Orbita's initVideoPlayer.
 async function create(target, options) {
   const {
-    direct, hls, fileOptions, archive, poster, title, chapters, currentTime,
+    direct, hls, fileOptions, qualityLabel, poster, title, chapters, currentTime,
     volume, playbackRate, onError, onSourceChange, onTime, onRate, onVolume, onEnded
   } = options;
   const jsHLS = HLS.isSupported();
@@ -188,8 +195,7 @@ async function create(target, options) {
   let chaptersAdded = false;
   const choices = fileOptions.filter(option => option.src !== hls);
   if (adaptive && choices.length) choices.unshift({src:adaptive.src, label:'Авто (HLS)'});
-  const fileLabel = archive ? 'Версия видео' : adaptive ? 'Источник видео' : translations.Quality;
-  const markSource = mountPlaybackMenu(player, {adaptive, choices, fileLabel, initialSource:source?.src}, selectSource);
+  const markSource = mountPlaybackMenu(player, {adaptive, choices, qualityLabel, initialSource:source?.src}, selectSource);
   function selectSource(src) {
     if (src === adaptive?.src) changeSource(adaptive);
     else {

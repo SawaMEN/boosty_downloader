@@ -20,8 +20,8 @@ func TestCatalogProtectsSharedPostsAndPages(t *testing.T) {
 	base := time.Date(2026, 11, 10, 10, 0, 0, 0, time.UTC)
 	user, _ := app.accounts.userByName("memberalice")
 	jobs := []Job{
-		{ID: "000000000000000000000001", OwnerID: "admin", Title: "First", Author: "artist", State: "done", CreatedAt: base, ArchiveUpdatedAt: base, SharedForAll: true, Error: "private worker error"},
-		{ID: "000000000000000000000002", OwnerID: "admin", Title: "Second", Author: "artist", State: "partial", CreatedAt: base.Add(time.Hour), ArchiveUpdatedAt: base.Add(time.Hour), SharedWith: []string{user.ID}},
+		{ID: "000000000000000000000001", OwnerID: "admin", Title: "First", Author: "artist", State: "done", CreatedAt: base, ArchiveUpdatedAt: base.Add(2 * time.Hour), PublishTime: base.Add(-time.Hour).UnixMilli(), SharedForAll: true, Error: "private worker error"},
+		{ID: "000000000000000000000002", OwnerID: "admin", Title: "Second", Author: "artist", State: "partial", CreatedAt: base.Add(time.Hour), ArchiveUpdatedAt: base.Add(time.Hour), PublishTime: base.Unix(), SharedWith: []string{user.ID}},
 		{ID: "000000000000000000000003", OwnerID: "admin", Title: "Secret", Author: "private", State: "done", CreatedAt: base.Add(2 * time.Hour)},
 	}
 	for _, job := range jobs {
@@ -65,6 +65,9 @@ func TestCatalogProtectsSharedPostsAndPages(t *testing.T) {
 	}
 	if p = request(owner, "/api/catalog?scope=mine&author=ART&sort=title&order=asc", 200); p.Total != 2 || p.Items[0].Title != "First" {
 		t.Fatalf("incorrect filtering/sorting: %+v", p)
+	}
+	if p = request(owner, "/api/catalog?order=asc", 200); p.Total != 3 || p.Items[0].Title != "First" || p.Items[2].Title != "Secret" {
+		t.Fatalf("oldest publications should precede unknown dates: %+v", p)
 	}
 	for _, bad := range []string{"scope=invalid", "page=0", "perPage=101", "sort=bad", "order=bad", "status=bogus"} {
 		request(alice, "/api/catalog?"+bad, 400)

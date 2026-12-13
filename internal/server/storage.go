@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/rand"
@@ -69,6 +70,7 @@ type Job struct {
 	Author           string                  `json:"author"`
 	PostID           string                  `json:"postId"`
 	Title            string                  `json:"title"`
+	PublishTime      int64                   `json:"publishTime,omitempty"`
 	State            string                  `json:"state"`
 	Priority         int                     `json:"priority,omitempty"`
 	Error            string                  `json:"error,omitempty"`
@@ -509,40 +511,53 @@ func (s *Storage) migrateLegacyAuth() error {
 	return os.Remove(old)
 }
 
-// migrateArchiveTimestamps backfills the last completed snapshot date, not
-// the timestamp of unrelated job-status or access-control changes.
+// Backfill capture and publication dates from existing local snapshots.
 func (s *Storage) migrateArchiveTimestamps() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := s.sqlitePrimaryGuardMutationLocked(); err != nil {
 		return err
 	}
-	changed := false
+	var changed []Job
 	for _, j := range s.jobs {
-		if !j.ArchiveUpdatedAt.IsZero() || (j.State != "done" && j.State != "partial") {
+		if !j.ArchiveUpdatedAt.IsZero() && j.PublishTime > 0 {
+			continue
+		}
+		if j.ArchiveUpdatedAt.IsZero() && j.State != "done" && j.State != "partial" {
 			continue
 		}
 		if !safeArchivePart(j.OwnerID) || !safeArchivePart(j.Author) || !safeArchivePart(j.PostID) {
 			continue
 		}
 		base := s.archiveDir(j.OwnerID, j.Author, j.PostID)
-		var man struct {
-			CapturedAt time.Time `json:"capturedAt"`
+		_, man, _ := readArchiveManifestNoFollow(base)
+		next := *j
+		if next.ArchiveUpdatedAt.IsZero() {
+			next.ArchiveUpdatedAt = man.CapturedAt
+			if next.ArchiveUpdatedAt.IsZero() {
+				if file, err := openArchiveRegular(base, "index.html"); err == nil {
+					if stat, err := file.Stat(); err == nil {
+						next.ArchiveUpdatedAt = stat.ModTime().UTC()
+					}
+					_ = file.Close()
+				}
+			}
 		}
-		if data, err := os.ReadFile(filepath.Join(base, "manifest.json")); err == nil {
-			_ = json.Unmarshal(data, &man)
+		if next.PublishTime == 0 {
+			if man.Author == j.Author && man.PostID == j.PostID && !boosty.PublicationDate(man.PublishTime).IsZero() {
+				next.PublishTime = man.PublishTime
+			}
+			if next.PublishTime == 0 {
+				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				if post, err := readReloadPost(ctx, base, *j); err == nil && !boosty.PublicationDate(post.PublishTime).IsZero() {
+					next.PublishTime = post.PublishTime
+				}
+				cancel()
+			}
 		}
-		if !man.CapturedAt.IsZero() {
-			j.ArchiveUpdatedAt = man.CapturedAt
-		} else if stat, err := os.Stat(filepath.Join(base, "index.html")); err == nil {
-			j.ArchiveUpdatedAt = stat.ModTime().UTC()
-		} else {
-			continue
+		if next.PublishTime != j.PublishTime || next.ArchiveUpdatedAt != j.ArchiveUpdatedAt {
+			changed = append(changed, next)
 		}
-		changed = true
 	}
-	if changed {
-		return s.saveJobsLocked()
-	}
-	return nil
+	return s.replaceStorageBatchLocked(changed, nil)
 }

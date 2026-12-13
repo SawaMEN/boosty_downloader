@@ -28,8 +28,7 @@ function openLibrary(status) {
   nav('library');
 }
 function catalogSort(id) {
-  const sort=$(id)?.value||'updated';
-  return {sort,order:sort==='author'||sort==='title'?'asc':'desc'};
+  return {sort:'published',order:$(id)?.value==='oldest'?'asc':'desc'};
 }
 function catalogPageControls(prefix,page,pages) {
   $(prefix+'Prev').disabled=page<=1;
@@ -293,7 +292,7 @@ async function refreshTrash() {
       const row=el('article','job-item trash-item');
       const body=el('div','job-main');
       body.append(text('div',job.title||job.postId,'job-title'));
-      body.append(text('div',job.author+' · удалён '+new Date(job.deletedAt).toLocaleString('ru-RU'),'job-sub'));
+      body.append(text('div',[job.author,feedDate(job.publishTime),'удалён '+new Date(job.deletedAt).toLocaleString('ru-RU')].filter(Boolean).join(' · '),'job-sub'));
       const actions=el('div','job-buttons');
       actions.append(libraryAction('Восстановить',async()=>{
         try {await api('/api/trash/'+encodeURIComponent(job.id)+'/restore',{method:'POST'});toast('Архив восстановлен; прежний общий доступ не возвращён.');await refreshTrash();await refreshJobs();await loadAuthors();}

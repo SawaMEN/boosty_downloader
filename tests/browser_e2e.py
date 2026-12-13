@@ -715,7 +715,8 @@ class BrowserE2E(unittest.TestCase):
 
         def result(title, *, has_more=False):
             return {"hasMore": has_more, "nextOffset": "next" if has_more else "",
-                    "posts": [{"title": title, "publishTime": 1700000000, "mediaCount": 0,
+                    "posts": [{"title": title, "url": "https://boosty.to/current/posts/" + title.lower().replace(" ", "-"),
+                               "publishTime": 1700000000 if has_more else 1700000001000, "mediaCount": 0,
                                "comments": 0, "hasAccess": True}]}
 
         def respond(route):
@@ -743,21 +744,24 @@ class BrowserE2E(unittest.TestCase):
         author.fill("draft")
         page.locator("#feedMore").click()
         expect(page.locator("#feedResults .feed-title")).to_have_text(
-            ["Current results", "Following page"])
+            ["Following page", "Current results"])
         self.assertEqual(queries[-1], {"author": ["current"], "offset": ["next"]})
 
     def test_home_feed_merges_pages_and_remembers_selected_authors(self):
         page = self.page
         page.route("**/api/auth", lambda route: route.fulfill(json={"connected": True}))
         page.route("**/api/feed/subscriptions", lambda route: route.fulfill(json={"authors": [
-            {"title": "Первый автор", "blog": "first"},
+            {"title": "Первый автор", "blog": "first", "avatar": "/api/author-avatar/first?v=fixture"},
             {"title": "Второй автор", "blog": "second"},
             {"title": "Третий автор", "blog": "third"},
         ]}))
+        avatar = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jA0kAAAAASUVORK5CYII=")
+        page.route("**/api/author-avatar/first?*", lambda route: route.fulfill(content_type="image/png", body=avatar))
 
         def post(author, number, title):
             return {"url": f"https://boosty.to/{author}/posts/{number}", "title": title,
-                    "publishTime": 1700000000 + number, "hasAccess": True, "comments": 0}
+                    "publishTime": (1700000000 + number) * (1000 if author == "second" else 1),
+                    "hasAccess": True, "comments": 0}
 
         def feed(route):
             query = parse_qs(urlsplit(route.request.url).query)
@@ -783,6 +787,11 @@ class BrowserE2E(unittest.TestCase):
         expect(titles).to_have_count(24)
         expect(titles.first).to_have_text("Третий 28")
         expect(titles.last).to_have_text("Первый 4")
+        expect(cards.first.locator(".feed-avatar")).to_have_text("T")
+        expect(cards.nth(1).locator(".feed-avatar")).to_have_text("S")
+        first_photo = cards.nth(2).locator(".feed-avatar img")
+        expect(first_photo).to_have_js_property("naturalWidth", 1)
+        expect(cards.nth(2).locator(".feed-avatar span")).to_be_hidden()
         page.locator("#homeFeedMore").click()
         expect(titles).to_have_count(26)
         expect(titles.last).to_have_text("Второй 1")
@@ -840,9 +849,11 @@ class BrowserE2E(unittest.TestCase):
             "source": source, "hasAccess": True, "comments": 0,
             "media": [{"index": 0, "title": "Тестовое видео", "type": "ok_video",
                        "qualities": ["full_hd", "medium"],
-                       "chapters": [{"seconds": 0, "title": "Начало"}, {"seconds": 5, "title": "Середина"}]}],
+                       "chapters": [{"seconds": 0, "title": "Начало"}, {"seconds": 5, "title": "Середина"}]},
+                      {"index": 1, "type": "ok_video", "qualities": ["high"]}],
             "blocks": [{"type": "ok_video", "index": 0}, {"type": "text", "text": "Перейти к 0:05",
-                        "runs": [{"text": "Перейти к "}, {"text": "0:05", "seek": {"index": 0, "seconds": 5}}]}],
+                        "runs": [{"text": "Перейти к "}, {"text": "0:05", "seek": {"index": 0, "seconds": 5}}]},
+                       {"type": "ok_video", "index": 1}],
         }))
         page.route(re.compile(r"/api/comments[?]"), lambda route: route.fulfill(json={"comments": [], "received": 0}))
         self.login()
@@ -850,7 +861,7 @@ class BrowserE2E(unittest.TestCase):
         page.locator("#downloadAddPost").click()
         page.locator("#postUrl").fill(source)
         page.locator("#openForm button[type=submit]").click()
-        player = page.locator("#postBlocks media-player")
+        player = page.locator('#postBlocks [data-video-index="0"] media-player')
         expect(player).to_be_visible()
         video = player.locator("video")
         page.wait_for_function("() => document.querySelector('#postBlocks media-player video')?.readyState >= 1")
@@ -899,6 +910,11 @@ class BrowserE2E(unittest.TestCase):
         expect(quality).to_have_attribute("aria-checked", "true")
         speed.press("ArrowRight")
         expect(video).to_have_js_property("playbackRate", 1.75)
+        settings.click()
+        single = page.locator('#postBlocks [data-video-index="1"] media-player')
+        single.get_by_role("button", name="Настройки", exact=True).click()
+        expect(page.locator(".vds-menu-section-value").get_by_text("720p", exact=True)).to_be_visible()
+        expect(page.locator("#postBlocks .video-toolbar .video-quality-label")).to_have_count(0)
 
     def test_subscription_filter_preserves_details_and_respects_batch_limit(self):
         page = self.page
