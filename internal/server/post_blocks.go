@@ -15,7 +15,7 @@ type sourceBlock struct {
 	Type   string      `json:"type"`
 	Text   string      `json:"text,omitempty"`
 	Runs   []inlineRun `json:"runs,omitempty"`
-	Index  int         `json:"index,omitempty"`
+	Index  int         `json:"index"`
 	Digest string      `json:"-"`
 }
 

@@ -471,19 +471,26 @@ function previewImageURL(url, index) {
 function renderPostVideo(post, media, download) {
   const root = el('div', 'video-player', {'data-video-index':media.index});
   root.dataset.watchKey = `boosty-watch:${state.user.id}:${post.author}:${post.postId}:${media.index}`;
-  const video = el('video', '', {controls:'', playsinline:'', preload:'metadata',
+  const video = el('video', '', {controls:'', playsinline:'', preload:'none',
     'aria-label':media.title || 'Видео'});
   if (media.preview) video.poster = previewImageURL(post.source, media.index);
   root.append(video);
   const toolbar = el('div', 'video-toolbar');
   const qualities = Array.isArray(media.qualities) ? media.qualities : [];
-  if (qualities.length > 1) {
+  const playlist = media.hls ? streamUrl(post.source, media.index, true) + '&playlist=1' : '';
+  if (playlist) root.dataset.videoHls = playlist;
+  if (qualities.length > 1 || (qualities.length && playlist)) {
     const label = text('label', 'Качество', 'video-setting');
     const select = el('select', '', {'aria-label':'Качество видео', 'data-video-quality':''});
     for (const quality of qualities) {
       const option = text('option', videoQualityLabels[quality] || quality);
       option.value = streamUrl(post.source, media.index, true, quality);
       select.append(option);
+    }
+    if (playlist) {
+      const automatic = text('option', 'Авто (HLS)');
+      automatic.value = playlist;
+      select.append(automatic);
     }
     label.append(select);
     toolbar.append(label);
@@ -519,8 +526,9 @@ function renderPostVideo(post, media, download) {
     chapters.append(list);
     root.append(chapters);
   }
+  video.src = qualities.length || !playlist
+    ? streamUrl(post.source, media.index, true, qualities[0]) : playlist;
   bindVideoPlayer(root);
-  video.src = streamUrl(post.source, media.index, true, qualities[0]);
   return root;
 }
 
@@ -528,7 +536,10 @@ function renderMedia(post, media) {
   const wrap = el('div', 'post-media');
   const names = {ok_video:'Видео', audio_file:'Аудио', image:'Изображение', file:'Файл'};
   wrap.append(text('strong', media.title || names[media.type] || 'Медиа', 'media-title'));
-  if (!permissionValue('streamMedia')) return wrap;
+  if (!permissionValue('streamMedia')) {
+    if (media.type === 'ok_video') wrap.append(text('p', 'Воспроизведение отключено в настройках доступа.', 'muted small'));
+    return wrap;
+  }
   const download = safeLink('Скачать на компьютер', streamUrl(post.source, media.index), true);
   download.prepend(glyph('download'));
   if (media.type === 'ok_video') {

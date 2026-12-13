@@ -26,6 +26,17 @@ func VideoURL(m Media, quality string) string {
 	return ""
 }
 
+// Prefer an on-demand rendition. The playback proxy validates that
+// the final media playlist is finite before handing it to the player.
+func OnDemandHLSURL(m Media) string {
+	for _, format := range []string{"hls", "ondemand_hls", "live_playback_hls", "live_ondemand_hls"} {
+		if address := VideoURL(m, format); address != "" {
+			return address
+		}
+	}
+	return ""
+}
+
 func VideoDuration(m Media) int64 {
 	var seconds float64
 	if json.Unmarshal(m.Duration, &seconds) != nil || seconds <= 0 || seconds > 7*24*60*60 {

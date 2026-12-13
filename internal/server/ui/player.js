@@ -14,6 +14,32 @@ function formatVideoTime(value) {
   return minutes < 60 ? minutes + ':' + end : Math.floor(minutes / 60) + ':' + pad(minutes % 60) + ':' + end;
 }
 
+const orbitaAssetVersion = document.currentScript?.src
+  ? new URL(document.currentScript.src).search : '';
+let orbitaAssets;
+
+function loadOrbitaPlayer() {
+  if (!orbitaAssets) {
+    orbitaAssets = Promise.all(['js', 'css'].map(extension => new Promise((resolve, reject) => {
+      const isScript = extension === 'js';
+      const asset = document.createElement(isScript ? 'script' : 'link');
+      const path = '/ui/orbita-player.' + extension + orbitaAssetVersion;
+      if (isScript) {
+        asset.src = path;
+        const integrity = document.querySelector('meta[name="bd-orbita-integrity"]')?.content;
+        if (integrity) asset.integrity = integrity;
+      } else {
+        asset.rel = 'stylesheet';
+        asset.href = path;
+      }
+      asset.onload = resolve;
+      asset.onerror = reject;
+      document.head.append(asset);
+    })));
+  }
+  return orbitaAssets;
+}
+
 function bindVideoPlayer(root) {
   const video = root.querySelector('video');
   const quality = root.querySelector('[data-video-quality]');
@@ -21,18 +47,47 @@ function bindVideoPlayer(root) {
   const warning = root.querySelector('[data-video-error]');
   const chapters = [...root.querySelectorAll('.video-chapter')];
   const watchKey = root.dataset.watchKey;
-  let saved = 0;
-  if (watchKey) {
-    try { saved = Number(localStorage.getItem(watchKey)) || 0; } catch {}
+  function preference(suffix, defaultValue) {
+    if (watchKey) {
+      try {
+        const raw = localStorage.getItem(watchKey + suffix);
+        if (raw !== null && Number.isFinite(Number(raw))) return Number(raw);
+      } catch {}
+    }
+    return defaultValue;
   }
+  function save(suffix, value) {
+    if (watchKey) {
+      try { localStorage.setItem(watchKey + suffix, String(value)); } catch {}
+    }
+  }
+  let saved = preference('', 0);
+  let lastSaved = saved;
   let pending = null;
   let activeChapter;
-  function setChapter() {
-    const current = chapters.findLast(button => Number(button.dataset.seekTime) <= video.currentTime);
+  function markChapter(seconds) {
+    const current = chapters.findLast(button => Number(button.dataset.seekTime) <= seconds);
     if (activeChapter === current) return;
     activeChapter?.removeAttribute('aria-current');
     current?.setAttribute('aria-current', 'true');
     activeChapter = current;
+  }
+  function saveTime(seconds) {
+    markChapter(seconds);
+    const value = Math.floor(seconds);
+    if (Number.isFinite(value) && value >= 0 && value !== lastSaved) {
+      lastSaved = value;
+      save('', value);
+    }
+  }
+  function ended() {
+    if (watchKey) {
+      try { localStorage.removeItem(watchKey); } catch {}
+    }
+    lastSaved = 0;
+  }
+  function error() {
+    if (warning) warning.hidden = false;
   }
   function applyTime(time) {
     video.currentTime = Number.isFinite(video.duration) ? Math.min(time, video.duration) : time;
@@ -42,26 +97,19 @@ function bindVideoPlayer(root) {
     const time = pending?.time ?? (saved < video.duration - 7 ? saved : 0);
     if (pending || time > 0) applyTime(time);
     saved = 0;
-    if (rate) video.playbackRate = Number(rate.value);
+    video.playbackRate = rate ? Number(rate.value) : 1;
     const resume = pending?.resume;
     pending = null;
-    setChapter();
+    markChapter(video.currentTime);
     if (resume) video.play().catch(() => {});
   }
 
   video.addEventListener('loadedmetadata', onMetadata);
   video.addEventListener('timeupdate', () => {
-    setChapter();
-    if (watchKey && !pending && video.readyState >= 1 && !video.ended && Number.isFinite(video.currentTime)) {
-      try { localStorage.setItem(watchKey, String(Math.floor(video.currentTime))); } catch {}
-    }
+    if (!pending && video.readyState >= 1 && !video.ended) saveTime(video.currentTime);
   });
-  video.addEventListener('ended', () => {
-    if (watchKey) {
-      try { localStorage.removeItem(watchKey); } catch {}
-    }
-  });
-  video.addEventListener('error', () => { if (warning) warning.hidden = false; });
+  video.addEventListener('ended', ended);
+  video.addEventListener('error', error);
   if (rate) rate.onchange = () => { video.playbackRate = Number(rate.value); };
   if (quality) quality.onchange = () => {
     if (!quality.value || new URL(quality.value, document.baseURI).href === video.src) return;
@@ -76,6 +124,50 @@ function bindVideoPlayer(root) {
     if (resume) video.play().catch(() => {});
   });
   if (video.readyState >= 1) onMetadata();
+
+  // An extracted archive still plays with the browser's native controls.
+  if (!['https:', 'http:'].includes(location.protocol) || (!orbitaAssetVersion && !root.classList.contains('archive-player'))) return;
+  const nativePlaying = () => !video.paused && video.readyState >= 1;
+  loadOrbitaPlayer().then(async () => {
+    if (!root.isConnected || nativePlaying()) return;
+    const hls = root.dataset.videoHls;
+    const source = video.getAttribute('src');
+    const direct = source && source !== hls ? {src:source, type:'video/mp4'} : null;
+    const target = document.createElement('div');
+    target.className = 'orbita-player-view';
+    const controller = await globalThis.BoostyOrbita.create(target, {
+      direct, hls, poster:video.poster, title:video.getAttribute('aria-label') || 'Видео',
+      chapters:chapters.map(button => ({
+        startTime:Number(button.dataset.seekTime),
+        text:button.lastElementChild?.textContent || ''
+      })),
+      currentTime:pending?.time ?? (video.currentTime || saved),
+      volume:preference(':volume', video.volume),
+      playbackRate:preference(':rate', video.playbackRate),
+      onTime:saveTime, onRate:value => save(':rate', value), onVolume:value => save(':volume', value),
+      onFallback:src => { if (quality) quality.value = src; },
+      onError:error, onEnded:ended
+    });
+    if (!root.isConnected || nativePlaying()) {
+      controller.destroy();
+      return;
+    }
+    if (pending || !video.paused) controller.seek(pending?.time ?? (video.currentTime || saved), pending?.resume ?? true);
+    if (warning) warning.hidden = true;
+    bdPlayers.set(root, controller.seek);
+    if (rate) rate.closest('label').hidden = true;
+    if (quality) {
+      if (controller.adaptive) quality.value = hls;
+      quality.onchange = () => {
+        if (warning) warning.hidden = true;
+        controller.switchFile(quality.value, quality.value === hls);
+      };
+    }
+    video.removeEventListener('error', error);
+    video.replaceWith(target);
+    video.removeAttribute('src');
+    video.load();
+  }).catch(() => {});
 }
 
 function seekPostVideo(scope, index, seconds, resume) {

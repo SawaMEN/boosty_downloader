@@ -22,8 +22,12 @@ var archivePlaybackCSP = func() string {
 	return "'sha256-" + base64.StdEncoding.EncodeToString(digest[:]) + "'"
 }()
 
+// The preceding release bundled native controls inline in archived HTML.
+const legacyArchivePlaybackCSP = "'sha256-vnLhnai7VZvtNAQbwBwpP0Sy7VCEoX3f50vB8lnnxA4='"
+
 var archiveTemplateFunctions = template.FuncMap{
-	"videoTime": videoTimeLabel,
+	"videoTime":       videoTimeLabel,
+	"orbitaIntegrity": func() string { return orbitaPlayerIntegrity },
 	"hasVideo": func(blocks []archiveBlock) bool {
 		for _, block := range blocks {
 			if block.Type == "ok_video" && block.Asset != nil {

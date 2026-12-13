@@ -33,6 +33,12 @@ func TestPostBlockOrderAndOfflineMedia(t *testing.T) {
 	if blocks[2].Index != 0 || blocks[4].Index != 1 || blocks[5].Index != 2 {
 		t.Fatal("media indices lost original order")
 	}
+	// The zero index is required on the wire, including when a post only
+	// has a single attachment.
+	wire, err := json.Marshal(blocks[2])
+	if err != nil || !bytes.Contains(wire, []byte(`"index":0`)) {
+		t.Fatalf("first media index missing from post JSON: %s (%v)", wire, err)
+	}
 	assets := []ArchiveAsset{
 		{Type: "image", Filename: "cover.jpg", Title: "Обложка"},
 		{Type: "ok_video", Filename: "clip.mp4", Title: "Видео"},

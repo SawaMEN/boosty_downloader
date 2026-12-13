@@ -850,16 +850,26 @@ class BrowserE2E(unittest.TestCase):
         page.locator("#downloadAddPost").click()
         page.locator("#postUrl").fill(source)
         page.locator("#openForm button[type=submit]").click()
-        video = page.locator("#postBlocks video")
-        page.wait_for_function("() => document.querySelector('#postBlocks video')?.readyState >= 1")
-        page.get_by_label("Скорость видео").select_option("1.5")
+        player = page.locator("#postBlocks media-player")
+        expect(player).to_be_visible()
+        video = player.locator("video")
+        page.wait_for_function("() => document.querySelector('#postBlocks media-player video')?.readyState >= 1")
+        expect(player.locator("media-video-layout")).to_be_visible()
         page.locator(".video-time-link").click()
-        page.wait_for_function("() => document.querySelector('#postBlocks video').currentTime >= 5")
+        page.wait_for_function("() => document.querySelector('#postBlocks media-player video').currentTime >= 5")
         expect(page.locator(".video-chapter[aria-current]")).to_contain_text("Середина")
         self.assertAlmostEqual(video.evaluate("node => { node.pause(); return node.currentTime; }"), 5, delta=0.8)
+
+        player.hover()
+        settings = player.locator(".vds-settings-menu media-menu-button")
+        settings.click()
+        page.get_by_role("slider", name="Скорость", exact=True).press("Shift+ArrowRight")
+        page.wait_for_function("() => document.querySelector('#postBlocks media-player video').playbackRate === 1.5")
+        if settings.get_attribute("aria-expanded") == "true":
+            settings.click()
         page.get_by_label("Качество видео").select_option(label="480p")
         page.wait_for_function("""() => {
-            const video = document.querySelector('#postBlocks video');
+            const video = document.querySelector('#postBlocks media-player video');
             return video.readyState >= 1 && video.currentSrc.includes('quality=medium') && video.currentTime >= 5;
         }""")
         self.assertAlmostEqual(video.evaluate("node => node.currentTime"), 5, delta=0.8)

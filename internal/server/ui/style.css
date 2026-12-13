@@ -1219,7 +1219,8 @@ body:has(#loginScreen:not([hidden])) .night-sky > .moon { display: none; }
   border-radius: 12px;
   background: var(--input);
 }
-#postViewer .video-player video { margin: 0; border-radius: 0; aspect-ratio: 16 / 9; max-height: 70vh; background: #050912; }
+#postViewer .video-player > video { margin: 0; border-radius: 0; aspect-ratio: 16 / 9; max-height: 70vh; background: #050912; }
+#postViewer .orbita-player-view video { margin: 0; border-radius: 0; }
 .video-toolbar { display: flex; flex-wrap: wrap; align-items: end; gap: 8px 14px; padding: 10px 12px; }
 .video-toolbar .tiny-btn { margin-inline-start: auto; }
 .video-setting { display: grid; grid-template-columns: auto auto; align-items: center; font-size: .86rem; }

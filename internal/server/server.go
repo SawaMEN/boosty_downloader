@@ -472,7 +472,7 @@ func (a *App) Handler() http.Handler {
 			http.NotFound(w, r)
 			return
 		}
-		w.Header().Set("Content-Security-Policy", "default-src 'self'; connect-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; media-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'")
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; connect-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; script-src 'self'; img-src 'self' data:; media-src 'self' blob:; base-uri 'none'; object-src 'none'; frame-ancestors 'none'")
 		w.Header().Set("Cache-Control", "no-store")
 		page := sessionIndex
 		site := r.Header.Get("Sec-Fetch-Site")
@@ -506,7 +506,10 @@ func (a *App) Handler() http.Handler {
 		switch name {
 		case "startup.js", "app.js", "feed.js", "player.js", "library.js", "subscriptions.js", "admin.js", "pwa.js", "theme.js":
 			w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
-		case "style.css":
+		case "orbita-player.js":
+			serveOrbitaPlayer(w, r)
+			return
+		case "style.css", "orbita-player.css":
 			w.Header().Set("Content-Type", "text/css; charset=utf-8")
 		case "manifest.webmanifest":
 			w.Header().Set("Content-Type", "application/manifest+json; charset=utf-8")
@@ -577,6 +580,7 @@ func (a *App) Handler() http.Handler {
 	private.HandleFunc("GET /api/feed", a.require("browsePosts", a.feed))
 	private.HandleFunc("GET /api/settings", a.settings)
 	private.HandleFunc("GET /api/stream", a.require("streamMedia", a.stream))
+	private.HandleFunc("GET "+playbackResourcePath+"{token}", a.require("streamMedia", a.playbackHLSResource))
 	private.HandleFunc("GET /api/shared", a.require("browseShared", a.sharedJobs))
 	private.HandleFunc("GET /api/catalog", a.catalog)
 	private.HandleFunc("PUT /api/jobs/{id}/labels", a.changeJobLabels)
@@ -909,8 +913,9 @@ func (a *App) stream(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	preview := r.URL.Query().Get("preview") == "1"
+	playlist := r.URL.Query().Get("playlist") == "1"
 	timeout := 2 * time.Hour
-	if preview {
+	if preview || playlist {
 		timeout = 15 * time.Second
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), timeout)
@@ -930,6 +935,15 @@ func (a *App) stream(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	m := medias[i]
+	if playlist && !preview {
+		address := boosty.OnDemandHLSURL(m)
+		if m.Type != "ok_video" || address == "" {
+			fail(w, 404, "плейлист Boosty недоступен")
+			return
+		}
+		servePlaybackManifest(w, ctx, c, address, 0, time.Now().Add(playbackLifetime), a.playbackTickets(r))
+		return
+	}
 	mediaURL := boosty.MediaURL(p, m)
 	rangeHeader := r.Header.Get("Range")
 	if preview {

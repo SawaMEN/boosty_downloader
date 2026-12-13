@@ -49,6 +49,7 @@ func (a *App) postDetails(w http.ResponseWriter, r *http.Request) {
 		Qualities    []string       `json:"qualities,omitempty"`
 		Chapters     []videoChapter `json:"chapters,omitempty"`
 		Preview      bool           `json:"preview,omitempty"`
+		HLS          bool           `json:"hls,omitempty"`
 	}
 	media := boosty.ExtractMedia(post)
 	keys := mediaSelectionKeys(media)
@@ -67,6 +68,7 @@ func (a *App) postDetails(w http.ResponseWriter, r *http.Request) {
 			item.Qualities = boosty.DirectVideoQualities(m)
 			item.Chapters = chapters[i]
 			item.Preview = boosty.MediaPreviewURL(m) != ""
+			item.HLS = boosty.OnDemandHLSURL(m) != ""
 		}
 		items = append(items, item)
 	}

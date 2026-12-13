@@ -1,0 +1,15 @@
+{
+  "name": "boosty-orbita-player",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "dependencies": {
+    "hls.js": "1.6.15",
+    "vidstack": "https://codeload.github.com/bezumkin/orbita-vidstack-player/tar.gz/566abd62c6c8fde90574a8a9b08bd4807bbb4196"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.12"
+  }
+}

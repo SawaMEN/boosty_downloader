@@ -56,7 +56,7 @@ type commentView struct {
 
 const postHTML = `<!doctype html>
 <html lang="ru"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer">
-<title>{{.Title}}</title><style>
+<title>{{.Title}}</title>{{if hasVideo .Blocks}}<meta name="bd-orbita-integrity" content="{{orbitaIntegrity}}">{{end}}<style>
 :root {
   color-scheme: dark;
   --bg: #090e1c;
@@ -106,7 +106,8 @@ small, .dim { color: var(--muted); font-size: .86rem; }
 [hidden] { display: none !important; }
 .post-content { min-width: 0; }
 .video-player { overflow: hidden; border: 1px solid var(--stroke); border-radius: 12px; background: #101a2b; }
-.video-player video { border-radius: 0; background: #050912; max-height: 65vh; }
+.video-player > video { border-radius: 0; background: #050912; max-height: 65vh; }
+.orbita-player-view video { border-radius: 0; }
 .video-toolbar { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: end; padding: 10px 12px; }
 .video-setting { display: grid; gap: 3px; color: var(--muted); font-size: .85rem; }
 .video-setting select { color: var(--text); background: var(--panel); border: 1px solid var(--stroke); border-radius: 7px; padding: 7px; font: inherit; max-width: 100%; }
