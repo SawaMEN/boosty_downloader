@@ -787,14 +787,14 @@ async function copyBoostyAddress() {
   button.disabled = true;
   status.hidden = true;
   try {
-    await navigator.clipboard.writeText('4321');
+    await navigator.clipboard.writeText('function getDecodedCookie(o){const e=document.cookie.split(";"),t={"%22":'"',"%3A":":","%2C":",","%7B":"{","%7D":"}"};for(let n of e){const[e,i]=n.trim().split("=");if(e===o&&i){let o=i;return Object.entries(t).forEach((([e,t])=>{o=o.replaceAll(e,t)})),o}}return null}if("boosty.to"===window.location.hostname){const o=getDecodedCookie("auth");if(o){const e=JSON.parse(o),t={authorization:e.accessToken,expires_in:e.expiresAt,full_cookie:`${document.cookie}`};console.group("You token here"),console.log(`\nJust copy this text:\n\n        ${btoa(JSON.stringify(t))}\n        `),console.groupEnd(),console.log("Do not give this token to anyone")}else console.warn("Authorization data could not be found. Are you sure you are logged in?")}else console.warn("There is",window.location.hostname,", not boosty.to =)");');
     if (!$('boostyEntryDialog').open) return;
     $('copyBoostyAddressLabel').textContent = 'Скопировано';
     $('copyBoostyAddressIcon').setAttribute('d', 'm5 12 4 4L19 6');
   } catch {
-    $('copyBoostyAddressLabel').textContent = 'Скопировать код';
+    $('copyBoostyAddressLabel').textContent = 'Скопировать скрипт';
     $('copyBoostyAddressIcon').setAttribute('d', 'M8 8h12v12H8zM16 8V4H4v12h4');
-    status.textContent = 'Не удалось скопировать код. Повторите попытку.';
+    status.textContent = 'Не удалось скопировать скрипт. Повторите попытку.';
     status.hidden = false;
   } finally {
     button.disabled = false;
