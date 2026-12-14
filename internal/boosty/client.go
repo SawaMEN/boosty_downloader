@@ -246,6 +246,11 @@ func (c *Client) SetTokens(t Tokens) error {
 }
 func (c *Client) HasToken() bool   { c.mu.Lock(); defer c.mu.Unlock(); return c.tokens.AccessToken != "" }
 func (c *Client) Snapshot() Tokens { c.mu.Lock(); defer c.mu.Unlock(); return c.tokens }
+func (c *Client) CredentialGeneration() uint64 {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.generation
+}
 func (c *Client) doJSON(ctx context.Context, route string, result any) error {
 	c.mu.Lock()
 	t, generation := c.tokens, c.generation
@@ -577,6 +582,7 @@ type FeedPost struct {
 	MediaCount  int    `json:"mediaCount"`
 	MediaKind   string `json:"mediaKind,omitempty"`
 	CoverIndex  *int   `json:"coverIndex,omitempty"`
+	CoverURL    string `json:"-"`
 	Duration    int64  `json:"duration,omitempty"`
 	URL         string `json:"url"`
 }
@@ -651,6 +657,7 @@ func (c *Client) Feed(ctx context.Context, blog, offset string) (FeedResult, err
 					(m.Type == "ok_video" && media[*item.CoverIndex].Type != "ok_video")) {
 					index := i
 					item.CoverIndex = &index
+					item.CoverURL = MediaPreviewURL(m)
 				}
 			}
 		}

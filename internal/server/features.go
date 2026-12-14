@@ -34,6 +34,7 @@ func (a *App) postDetails(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
+	generation := c.CredentialGeneration()
 	post, err := c.Post(ctx, author, id)
 	if err != nil {
 		fail(w, http.StatusBadGateway, err.Error())
@@ -67,7 +68,11 @@ func (a *App) postDetails(w http.ResponseWriter, r *http.Request) {
 		if post.HasAccess && m.Type == "ok_video" {
 			item.Qualities = boosty.DirectVideoQualities(m)
 			item.Chapters = chapters[i]
-			item.Preview = boosty.MediaPreviewURL(m) != ""
+			address := boosty.MediaPreviewURL(m)
+			item.Preview = address != ""
+			if item.Preview {
+				a.previews.remember(newPreviewKey(c, generation, author, id, i), address)
+			}
 			item.HLS = boosty.OnDemandHLSURL(m) != ""
 		}
 		items = append(items, item)
@@ -479,12 +484,18 @@ func (a *App) feed(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 35*time.Second)
 	defer cancel()
+	generation := c.CredentialGeneration()
 	out, err := c.Feed(ctx, author, r.URL.Query().Get("offset"))
 	if err != nil {
 		fail(w, 502, err.Error())
 		return
 	}
 	out.Avatar = a.authorAvatars.address(principal(r).ID, author, out.AvatarURL)
+	for _, post := range out.Posts {
+		if post.HasAccess && post.CoverIndex != nil && post.CoverURL != "" {
+			a.previews.remember(newPreviewKey(c, generation, author, post.ID, *post.CoverIndex), post.CoverURL)
+		}
+	}
 	sort.Slice(out.Posts, func(i, j int) bool {
 		left, right := out.Posts[i], out.Posts[j]
 		if cmp := boosty.PublicationDate(left.PublishTime).Compare(boosty.PublicationDate(right.PublishTime)); cmp != 0 {

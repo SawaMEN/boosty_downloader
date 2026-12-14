@@ -96,6 +96,7 @@ type App struct {
 	archiveGates       *archiveGates
 	mediaOwnerGates    mediaOwnerGates
 	authorAvatars      authorAvatarCache
+	previews           previewCache
 	catalogSQLReads    bool
 	accounts           *Accounts
 	clients            map[string]*boosty.Client
@@ -913,9 +914,13 @@ func (a *App) stream(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	preview := r.URL.Query().Get("preview") == "1"
+	if preview {
+		a.serveMediaPreview(w, r, c, author, id, i)
+		return
+	}
 	playlist := r.URL.Query().Get("playlist") == "1"
 	timeout := 2 * time.Hour
-	if preview || playlist {
+	if playlist {
 		timeout = 15 * time.Second
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), timeout)
@@ -935,7 +940,7 @@ func (a *App) stream(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	m := medias[i]
-	if playlist && !preview {
+	if playlist {
 		address := boosty.OnDemandHLSURL(m)
 		if m.Type != "ok_video" || address == "" {
 			fail(w, 404, "плейлист Boosty недоступен")
@@ -946,14 +951,7 @@ func (a *App) stream(w http.ResponseWriter, r *http.Request) {
 	}
 	mediaURL := boosty.MediaURL(p, m)
 	rangeHeader := r.Header.Get("Range")
-	if preview {
-		mediaURL = boosty.MediaPreviewURL(m)
-		if mediaURL == "" {
-			fail(w, 404, "обложка недоступна")
-			return
-		}
-		rangeHeader = ""
-	} else if quality := r.URL.Query().Get("quality"); m.Type == "ok_video" && quality != "" {
+	if quality := r.URL.Query().Get("quality"); m.Type == "ok_video" && quality != "" {
 		mediaURL = boosty.VideoURL(m, quality)
 		if mediaURL == "" {
 			fail(w, 400, "указанное качество недоступно")
@@ -968,25 +966,6 @@ func (a *App) stream(w http.ResponseWriter, r *http.Request) {
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK && res.StatusCode != http.StatusPartialContent {
 		fail(w, 502, fmt.Sprintf("CDN HTTP %d", res.StatusCode))
-		return
-	}
-	if preview {
-		const maxPreviewBytes = 8 << 20
-		contentType := res.Header.Get("Content-Type")
-		if res.StatusCode != http.StatusOK || safeInlineMediaType(contentType, "image") == "" ||
-			res.ContentLength > maxPreviewBytes {
-			fail(w, 502, "CDN вернул недоступную обложку")
-			return
-		}
-		body, err := io.ReadAll(io.LimitReader(res.Body, maxPreviewBytes+1))
-		if err != nil || len(body) > maxPreviewBytes {
-			fail(w, 502, "не удалось получить обложку")
-			return
-		}
-		setIsolatedMediaHeaders(w.Header(), "preview", contentType, "image", true)
-		w.Header().Set("Content-Length", strconv.Itoa(len(body)))
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write(body)
 		return
 	}
 	for _, key := range []string{"Content-Length", "Content-Range", "Accept-Ranges"} {

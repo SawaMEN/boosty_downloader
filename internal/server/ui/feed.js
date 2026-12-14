@@ -43,13 +43,13 @@ function feedDate(stamp) {
     : '';
 }
 
-function feedCard(post, author) {
+function feedCard(post, author, eagerCover = false) {
   const button = el('button', 'feed-card', {type:'button'});
   const cover = el('span', 'feed-cover', {'aria-hidden':'true'});
   const kind = {ok_video:'play', audio_file:'audio', image:'image', file:'download'}[post.mediaKind] || 'post';
   cover.append(glyph(kind));
   if (post.hasAccess && Number.isInteger(post.coverIndex) && permissionValue('streamMedia')) {
-    const image = el('img', '', {alt:'', loading:'lazy', decoding:'async'});
+    const image = el('img', '', {alt:'', loading:eagerCover ? 'eager' : 'lazy', decoding:'async'});
     image.addEventListener('error', () => image.remove(), {once:true});
     image.src = previewImageURL(post.url, post.coverIndex);
     cover.append(image);
@@ -317,7 +317,7 @@ async function loadHomeFeedPage(run) {
         const before = run.shown.findIndex(item => newestFeedFirst(post, item) < 0);
         const position = before === -1 ? run.shown.length : before;
         run.shown.splice(position, 0, post);
-        result.insertBefore(feedCard(post, next.author), result.children[position] || null);
+        result.insertBefore(feedCard(post, next.author, run.shown.length <= 4), result.children[position] || null);
         added++;
       }
       if (!next.posts.length && next.more && !next.failed && added < homeFeedPageSize) {
