@@ -27,7 +27,8 @@ assert '/ui/feed.js' in html.scripts
 assert '/ui/player.js' in html.scripts
 assert '/ui/startup.js' in html.scripts
 assert '/ui/admin.js' in html.scripts
-for script in ('app.js', 'feed.js', 'player.js', 'library.js', 'subscriptions.js', 'admin.js'):
+assert '/ui/settings.js' in html.scripts
+for script in ('app.js', 'feed.js', 'player.js', 'library.js', 'subscriptions.js', 'admin.js', 'settings.js'):
     code = (UI/script).read_text()
     needed = set(re.findall(r"\$\(['\"]([^'\"]+)['\"]\)", code))
     missing = sorted(needed - html.ids)

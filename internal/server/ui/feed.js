@@ -2,10 +2,17 @@
 
 const homeFeedPageSize = 24;
 const homeFeedParallel = 4;
-let homeSubscriptions;
-let homeSubscriptionRequest;
+let homeDirectory;
+let homeDirectoryRequest;
 let homeFeedRun;
-let homeAuthorDraft = new Set();
+let homeFeedMode = 'selected';
+let homeFeedAuthor;
+let homeFeedSelection;
+let feedSearchTimer;
+let feedSearchRequest;
+let feedSearchMatches = [];
+let feedSearchStatus = '';
+const feedPinsPending = new Set();
 
 function authorInitial(author) {
   return (Array.from(author?.trim() || '')[0] || '').toLocaleUpperCase('ru-RU');
@@ -68,114 +75,174 @@ function feedFilterKey() {
   return 'boosty-feed-authors:' + state.user.id;
 }
 
+function readFeedSelection() {
+  if (homeFeedSelection === undefined) {
+    try {
+      const value = JSON.parse(preferenceGet(feedFilterKey()));
+      homeFeedSelection = Array.isArray(value) ? new Set(value.filter(validFeedBlog).map(blog => blog.toLowerCase())) : null;
+    } catch {
+      homeFeedSelection = null;
+    }
+  }
+  return homeFeedSelection;
+}
+
+function validFeedBlog(value) {
+  return typeof value === 'string' && /^[a-z\d_.-]{1,128}$/i.test(value) && value !== '.' && value !== '..';
+}
+
+function blogFromSearch(value) {
+  const name = value.trim().replace(/^@/, '');
+  if (validFeedBlog(name)) return name.toLowerCase();
+  try {
+    const url = new URL(name.startsWith('http') ? name : 'https://' + name);
+    const blog = decodeURIComponent(url.pathname.split('/')[1] || '');
+    if (['boosty.to', 'www.boosty.to'].includes(url.hostname) && validFeedBlog(blog)) return blog.toLowerCase();
+  } catch {}
+  return '';
+}
+
+function mergeFeedAuthor(directory, entry, flags) {
+  if (!validFeedBlog(entry?.blog)) return;
+  const blog = entry.blog.toLowerCase();
+  const previous = directory.get(blog);
+  directory.set(blog, {
+    ...previous, ...flags, blog,
+    title: entry.title || previous?.title || blog,
+    avatar: entry.avatar || previous?.avatar
+  });
+}
+
+function selectedFeedAuthors() {
+  const saved = readFeedSelection();
+  return [...(homeDirectory?.authors.values() || [])].filter(author =>
+    saved ? saved.has(author.blog) : author.subscribed || author.saved);
+}
+
 function resetHomeFeed() {
-  homeSubscriptionRequest?.abort();
+  homeDirectoryRequest?.abort();
   homeFeedRun?.controller.abort();
-  homeSubscriptions = homeSubscriptionRequest = homeFeedRun = null;
-  $('homeFeedFilters').hidden = true;
+  clearTimeout(feedSearchTimer);
+  feedSearchRequest?.abort();
+  homeDirectory = homeDirectoryRequest = homeFeedRun = null;
+  feedSearchMatches = [];
+  feedSearchStatus = '';
   $('homeFeedMore').hidden = true;
   $('homeFeedResults').removeAttribute('aria-busy');
   $('homeFeedResults').replaceChildren();
+  renderAuthorSidebar();
 }
 
 function showHomeFeedEmpty(title, message, connect = false, browse = false) {
   $('homeFeedEmpty').hidden = false;
   $('homeFeedEmptyTitle').textContent = title;
   $('homeFeedEmptyText').textContent = message;
-  $('homeFeedConnect').hidden = !connect;
+  $('homeFeedConnect').hidden = !connect || !permissionValue('connectBoosty');
   $('homeFeedBrowse').hidden = !browse;
 }
 
 function syncHomeFeed() {
-  if (!permissionValue('browsePosts')) {
+  const canBrowse = permissionValue('browsePosts');
+  $('feedSources').hidden = !canBrowse;
+  $('openFeedSources').hidden = !canBrowse;
+  $('homeFeedRefresh').hidden = !canBrowse;
+  if (!canBrowse) {
     $('homeFeedStatus').textContent = '';
-    $('homeFeedRefresh').hidden = true;
-    showHomeFeedEmpty('Просмотр публикаций отключён', 'Ваши сохранённые публикации доступны в разделе «Мои архивы».');
-  } else if (state.boostyError) {
-    $('homeFeedStatus').textContent = '';
-    $('homeFeedRefresh').hidden = false;
-    showHomeFeedEmpty('Не удалось проверить подключение', state.boostyError, true, true);
-  } else if (state.boostyRevision === undefined) {
-    $('homeFeedStatus').textContent = 'Проверяем подключение к Boosty…';
-  } else if (!state.boosty) {
-    $('homeFeedStatus').textContent = '';
-    $('homeFeedRefresh').hidden = true;
-    showHomeFeedEmpty('Подключите Boosty', 'Здесь появятся новые публикации авторов, на которых вы подписаны.', true, true);
-  } else if (!homeSubscriptions && !homeSubscriptionRequest) {
-    loadHomeSubscriptions();
+    showHomeFeedEmpty('Просмотр публикаций отключён', 'Сохранённые публикации доступны в разделе «Мои архивы».');
+    return;
   }
+  if (homeDirectory) {
+    if (state.page === 'home') startHomeFeed();
+    else renderAuthorSidebar();
+  }
+  else if (!homeDirectoryRequest && (state.boostyRevision !== undefined || state.boostyError)) loadHomeDirectory();
 }
 
-async function loadHomeSubscriptions() {
+async function loadHomeDirectory() {
   const controller = new AbortController();
-  homeSubscriptionRequest = controller;
-  $('homeFeedRefresh').hidden = false;
+  const owner = state.user.id;
+  homeDirectoryRequest = controller;
   $('homeFeedEmpty').hidden = true;
-  $('homeFeedStatus').textContent = 'Получаем подписки Boosty…';
-  try {
-    const listing = await api('/api/feed/subscriptions', {
-      signal:AbortSignal.any([controller.signal, AbortSignal.timeout(55000)])
-    });
-    if (controller.signal.aborted) return;
-    if (!Array.isArray(listing.authors)) throw new Error('Boosty вернул некорректный список подписок.');
-    homeSubscriptions = listing;
-    if (listing.authors.length === 0) {
-      $('homeFeedStatus').textContent = listing.partial ? 'Boosty вернул неполный список подписок.' : '';
-      showHomeFeedEmpty('В подписках пока пусто', 'Откройте публикации интересующего автора через поиск.', false, true);
-      return;
-    }
-    let saved = null;
-    try {
-      const value = JSON.parse(preferenceGet(feedFilterKey()));
-      if (Array.isArray(value)) saved = new Set(value);
-    } catch {}
-    startHomeFeed(saved);
-  } catch (error) {
-    if (controller.signal.aborted) return;
-    $('homeFeedStatus').textContent = '';
-    showHomeFeedEmpty('Не удалось загрузить подписки', error.message, true, true);
-  } finally {
-    if (homeSubscriptionRequest === controller) homeSubscriptionRequest = null;
-  }
+  $('homeFeedStatus').textContent = 'Загружаем авторов…';
+  const options = timeout => ({signal:AbortSignal.any([controller.signal, AbortSignal.timeout(timeout)])});
+  const [sources, subscriptions] = await Promise.allSettled([
+    api('/api/feed/sources', options(10000)),
+    state.boosty ? api('/api/feed/subscriptions', options(28000)) : Promise.resolve({authors:[]}),
+  ]);
+  if (controller.signal.aborted || state.user?.id !== owner || homeDirectoryRequest !== controller) return;
+  homeDirectoryRequest = null;
+  const authors = new Map();
+  const listing = sources.value || {};
+  for (const blog of listing.public || []) mergeFeedAuthor(authors, {blog}, {public:true});
+  for (const blog of listing.saved || []) mergeFeedAuthor(authors, {blog}, {saved:true});
+  for (const author of subscriptions.value?.authors || []) mergeFeedAuthor(authors, author, {subscribed:true});
+  if (homeFeedAuthor && !authors.has(homeFeedAuthor.blog)) mergeFeedAuthor(authors, homeFeedAuthor, {temporary:true});
+  homeDirectory = {
+    authors,
+    notices: [
+      sources.status === 'rejected' ? 'Публичный список временно недоступен.' : '',
+      subscriptions.status === 'rejected' || state.boostyError ? 'Не удалось получить подписки Boosty.' : '',
+      subscriptions.value?.partial ? 'Boosty вернул неполный список подписок.' : '',
+    ].filter(Boolean),
+  };
+  if (state.page === 'home') startHomeFeed();
+  else renderAuthorSidebar();
 }
 
-function startHomeFeed(selection) {
+function updateSavedFeedAuthors(list) {
+  if (!homeDirectory) return;
+  const saved = new Set(list.filter(item => item.pinned).map(item => item.name.toLowerCase()));
+  for (const author of homeDirectory.authors.values()) {
+    author.saved = saved.has(author.blog);
+    if (!author.saved && !author.subscribed && !author.public && !author.temporary) homeDirectory.authors.delete(author.blog);
+  }
+  for (const blog of saved) mergeFeedAuthor(homeDirectory.authors, {blog}, {saved:true});
+  renderAuthorSidebar();
+  if (state.page === 'home') startHomeFeed();
+}
+
+function showFeedMode(mode, author = undefined) {
+  homeFeedMode = mode;
+  homeFeedAuthor = author;
+  nav('home');
+  if (homeDirectory || author) startHomeFeed();
+}
+
+function startHomeFeed() {
+  const selected = selectedFeedAuthors();
+  let active;
+  if (homeFeedMode === 'all') active = [...(homeDirectory?.authors.values() || [])].filter(author => !author.temporary);
+  else if (homeFeedMode === 'author') active = homeFeedAuthor ? [homeDirectory?.authors.get(homeFeedAuthor.blog) || homeFeedAuthor] : [];
+  else active = selected;
+  const key = homeFeedMode + ':' + active.map(author => author.blog).join(',');
+  renderAuthorSidebar(selected);
+  if (homeFeedRun?.key === key) return;
   homeFeedRun?.controller.abort();
-  const authors = homeSubscriptions.authors;
-  let active = selection ? authors.filter(author => selection.has(author.blog)) : authors;
-  if (!active.length) active = authors;
-  const all = active.length === authors.length;
   const run = {
     controller:new AbortController(),
     sources:active.map(author => ({author, posts:[], offset:'', pages:new Set(['']), more:true, failed:false})),
     shown:[],
     seen:new Set(),
-    all,
+    key,
     busy:false
   };
   homeFeedRun = run;
-  preferenceSet(feedFilterKey(), JSON.stringify(all ? null : active.map(author => author.blog)));
-  $('homeFeedEmpty').hidden = true;
-  $('homeFeedFilters').hidden = false;
-  $('homeFeedAll').setAttribute('aria-pressed', String(all));
-  $('homeFeedPickLabel').textContent = all ? 'Выбрать авторов' : `Авторы · ${active.length}`;
+  $('homeFeedTitle').textContent = homeFeedMode === 'author' ? active[0]?.title || 'Лента' : homeFeedMode === 'all' ? 'Все публикации' : 'Выбранные авторы';
+  $('homeFeedScope').textContent = homeFeedMode === 'author' ? '@' + (active[0]?.blog || '') : active.length ? 'Авторов в ленте: ' + active.length : '';
+  $('homeFeedArchive').hidden = homeFeedMode !== 'author' || !permissionValue('createArchives');
   $('homeFeedResults').replaceChildren();
   $('homeFeedMore').hidden = true;
-  const chips = $('homeFeedAuthors');
-  const quickAuthors = [...new Set([...(!all ? active : []), ...authors])].slice(0, 12);
-  for (const author of quickAuthors) {
-    let chip = [...chips.children].find(button => button.value === author.blog);
-    if (!chip) chip = text('button', author.title || author.blog, 'feed-chip');
-    chip.type = 'button';
-    chip.value = author.blog;
-    chip.textContent = author.title || author.blog;
-    chip.setAttribute('aria-pressed', String(!all && active.includes(author)));
-    chip.onclick = () => startHomeFeed(new Set([author.blog]));
-    chips.append(chip);
+  $('homeFeedStatus').textContent = homeDirectory?.notices.join(' ') || '';
+  if (!active.length) {
+    $('homeFeedResults').removeAttribute('aria-busy');
+    showHomeFeedEmpty(
+      homeFeedMode === 'selected' ? 'Выберите авторов' : 'Добавьте авторов',
+      state.boosty ? 'Найдите автора слева и добавьте его в выбранные.' : 'Откройте публичного автора по нику или подключите Boosty для списка подписок.',
+      !state.boosty, true
+    );
+    return;
   }
-  for (const chip of [...chips.children]) {
-    if (!quickAuthors.some(author => author.blog === chip.value)) chip.remove();
-  }
+  $('homeFeedEmpty').hidden = true;
   loadHomeFeedPage(run);
 }
 
@@ -207,7 +274,15 @@ async function loadHomeFeedPage(run) {
       if (signal.aborted) return;
       if (!Array.isArray(data.posts)) throw new Error('Некорректный список публикаций');
       source.failed = false;
-      source.avatar = data.avatar || source.avatar || source.author.avatar;
+      if (data.authorName && source.author.title === source.author.blog) source.author.title = data.authorName;
+      if (data.avatar) source.author.avatar = data.avatar;
+      const known = homeDirectory?.authors.get(source.author.blog);
+      if (homeDirectory && (!known || known.temporary)) {
+        mergeFeedAuthor(homeDirectory.authors, source.author, {public:true, temporary:false});
+      }
+      if (homeFeedMode === 'author' && source.author.blog === homeFeedAuthor?.blog) {
+        $('homeFeedTitle').textContent = source.author.title;
+      }
       source.posts = data.posts.filter(post => typeof post.url === 'string').sort(newestFeedFirst);
       source.offset = data.nextOffset || '';
       source.more = Boolean(data.hasMore && source.offset && !source.pages.has(source.offset));
@@ -242,7 +317,7 @@ async function loadHomeFeedPage(run) {
         const before = run.shown.findIndex(item => newestFeedFirst(post, item) < 0);
         const position = before === -1 ? run.shown.length : before;
         run.shown.splice(position, 0, post);
-        result.insertBefore(feedCard(post, {...next.author, avatar:next.avatar}), result.children[position] || null);
+        result.insertBefore(feedCard(post, next.author), result.children[position] || null);
         added++;
       }
       if (!next.posts.length && next.more && !next.failed && added < homeFeedPageSize) {
@@ -253,7 +328,7 @@ async function loadHomeFeedPage(run) {
     if (signal.aborted) return;
     const failed = run.sources.filter(source => source.failed || source.incomplete).length;
     status.textContent = [
-      homeSubscriptions.partial ? 'Boosty вернул неполный список подписок.' : '',
+      ...(homeDirectory?.notices || []),
       failed ? `Публикации загружены частично · авторов с ошибкой: ${failed}.` : ''
     ].filter(Boolean).join(' ');
     more.hidden = !run.sources.some(source => source.posts.length || source.more);
@@ -266,71 +341,174 @@ async function loadHomeFeedPage(run) {
       run.busy = false;
       more.disabled = false;
       result.removeAttribute('aria-busy');
+      renderAuthorSidebar();
     }
   }
 }
 
-function renderHomeFeedChoices() {
-  const query = $('homeFeedAuthorSearch').value.trim().toLocaleLowerCase('ru-RU');
-  const list = $('homeFeedChoices');
-  const authors = homeSubscriptions.authors.filter(author => `${author.title} ${author.blog}`.toLocaleLowerCase('ru-RU').includes(query));
-  list.replaceChildren();
-  for (const author of authors) {
-    const label = el('label', 'subscription-row feed-choice');
-    const control = el('input', '', {type:'checkbox'});
-    control.checked = homeAuthorDraft.has(author.blog);
-    control.onchange = () => {
-      if (control.checked) homeAuthorDraft.add(author.blog);
-      else homeAuthorDraft.delete(author.blog);
-      updateHomeFeedApply();
-    };
-    const title = author.title || author.blog;
-    const avatar = renderAuthorAvatar(el('span', 'feed-avatar'), author.blog, author.avatar);
-    const info = el('span', 'subscription-info');
-    info.append(text('strong', title), text('small', 'boosty.to/' + author.blog));
-    label.append(control, avatar, info);
-    list.append(label);
-  }
-  if (!authors.length) list.append(empty('Нет подходящих подписок'));
-  updateHomeFeedApply();
+function openFeedSourceSearch() {
+  if (matchMedia('(max-width: 760px)').matches) toggleSidebar(true);
+  $('homeFeedAuthorSearch').focus();
 }
 
-function updateHomeFeedApply() {
-  $('homeFeedClear').disabled = homeAuthorDraft.size === 0;
-  $('homeFeedApply').disabled = homeAuthorDraft.size === 0;
-  $('homeFeedApply').textContent = homeAuthorDraft.size ? `Показать выбранных (${homeAuthorDraft.size})` : 'Показать выбранных';
+async function toggleFeedSelection(author, chosen) {
+  if (feedPinsPending.has(author.blog)) return;
+  if (!chosen && !author.saved && !author.subscribed) {
+    feedPinsPending.add(author.blog);
+    renderAuthorSidebar();
+    try {
+      await api('/api/authors', {method:'POST', body:{author:author.blog}});
+    } catch (error) {
+      toast(error.message, true);
+      return;
+    } finally {
+      feedPinsPending.delete(author.blog);
+      renderAuthorSidebar();
+    }
+    if (!homeDirectory) return;
+    mergeFeedAuthor(homeDirectory.authors, author, {saved:true, temporary:false});
+  }
+  const selection = new Set(selectedFeedAuthors().map(item => item.blog));
+  if (chosen) selection.delete(author.blog);
+  else selection.add(author.blog);
+  homeFeedSelection = selection;
+  preferenceSet(feedFilterKey(), JSON.stringify([...selection]));
+  if (state.page === 'home') startHomeFeed();
+  else renderAuthorSidebar();
+}
+
+function renderAuthorSidebar(selected) {
+  if (!state.user || !permissionValue('browsePosts')) return;
+  selected ||= selectedFeedAuthors();
+  const selection = new Set(selected.map(author => author.blog));
+  const list = $('homeFeedChoices');
+  const focusKey = list.contains(document.activeElement) ? document.activeElement.dataset.sourceFocus : '';
+  const position = list.scrollTop;
+  const query = $('homeFeedAuthorSearch').value.trim().toLocaleLowerCase('ru-RU');
+  const match = blogFromSearch(query) || query;
+  const known = [...(homeDirectory?.authors.values() || [])];
+  const matches = author => !match || (author.title + ' ' + author.blog).toLocaleLowerCase('ru-RU').includes(match);
+  const knownBlogs = new Set(known.map(author => author.blog));
+  const groups = [
+    ['Мои подписки', known.filter(author => author.subscribed && matches(author))],
+    ['Сохранённые', known.filter(author => author.saved && !author.subscribed && matches(author))],
+    ['Публичные авторы', known.filter(author => !author.saved && !author.subscribed && matches(author))],
+    ['Поиск на Boosty', feedSearchMatches.filter(author => !knownBlogs.has(author.blog))]
+  ];
+  list.replaceChildren();
+  for (const [label, authors] of groups) {
+    if (!authors.length) continue;
+    const group = el('div', 'feed-source-group');
+    group.append(text('h2', label));
+    authors.sort((left, right) => left.title.localeCompare(right.title, 'ru'));
+    for (const author of authors) {
+      const row = el('div', 'feed-source-row');
+      const current = homeFeedMode === 'author' && author.blog === homeFeedAuthor?.blog;
+      const link = el('button', 'feed-source-link', {type:'button', 'aria-pressed':String(current)});
+      link.dataset.sourceFocus = 'open:' + author.blog;
+      const identity = el('span', 'feed-source-identity');
+      identity.append(text('strong', author.title), text('small', '@' + author.blog));
+      link.append(renderAuthorAvatar(el('span', 'feed-avatar'), author.blog, author.avatar), identity);
+      link.onclick = () => showFeedMode('author', author);
+      const chosen = selection.has(author.blog);
+      const marker = el('button', 'icon-btn feed-source-marker', {type:'button', 'aria-pressed':String(chosen),
+        'aria-label':(chosen ? 'Убрать из выбранных: ' : 'Добавить в выбранные: ') + author.title});
+      marker.dataset.sourceFocus = 'select:' + author.blog;
+      marker.title = marker.getAttribute('aria-label');
+      marker.disabled = feedPinsPending.has(author.blog);
+      marker.append(glyph(chosen ? 'star-filled' : 'star'));
+      marker.onclick = () => toggleFeedSelection(author, chosen);
+      row.append(link, marker);
+      group.append(row);
+    }
+    list.append(group);
+  }
+  const exact = blogFromSearch(query);
+  if (exact && !knownBlogs.has(exact) && !feedSearchMatches.some(author => author.blog === exact)) {
+    const open = text('button', 'Открыть @' + exact, 'nav-item source-exact');
+    open.type = 'button';
+    open.onclick = () => selectFeedAuthor(exact);
+    list.append(open);
+  }
+  if (focusKey) [...list.querySelectorAll('button')].find(button => button.dataset.sourceFocus === focusKey)?.focus({preventScroll:true});
+  list.scrollTop = position;
+  $('feedSourceStatus').textContent = feedSearchStatus ||
+    (!list.childElementCount && homeDirectory ? (query ? 'Авторы не найдены' : 'Здесь появятся подписки и сохранённые авторы') : '');
+  $('homeFeedAll').setAttribute('aria-pressed', String(homeFeedMode === 'all'));
+  $('homeFeedSelected').setAttribute('aria-pressed', String(homeFeedMode === 'selected'));
+  $('feedSelectedCount').textContent = selected.length;
+  $('feedSelectedCount').hidden = selected.length === 0;
+  $('feedSelectionSettings').textContent = readFeedSelection() ? 'Выбрано вручную: ' + selected.length : 'Мои подписки и сохранённые авторы включаются автоматически.';
+  $('resetFeedSelection').disabled = !readFeedSelection();
+  $('settingsAuthorsSummary').textContent = selected.length ? 'Выбрано авторов: ' + selected.length : 'Подписки и выбранные авторы';
+}
+
+function selectFeedAuthor(blog) {
+  const author = homeDirectory?.authors.get(blog) || feedSearchMatches.find(item => item.blog === blog) || {blog, title:blog};
+  showFeedMode('author', author);
+}
+
+function searchFeedAuthors() {
+  clearTimeout(feedSearchTimer);
+  feedSearchRequest?.abort();
+  const query = $('homeFeedAuthorSearch').value.trim();
+  feedSearchMatches = [];
+  feedSearchStatus = '';
+  renderAuthorSidebar();
+  if (!state.boosty || query.length < 2) return;
+  const controller = new AbortController();
+  feedSearchRequest = controller;
+  feedSearchTimer = setTimeout(async () => {
+    feedSearchStatus = 'Ищем на Boosty…';
+    renderAuthorSidebar();
+    try {
+      const entries = await api('/api/feed/sources?' + new URLSearchParams({q:blogFromSearch(query) || query}), {
+        signal:AbortSignal.any([controller.signal, AbortSignal.timeout(10000)])
+      });
+      if (controller.signal.aborted) return;
+      const matches = new Map();
+      for (const item of entries || []) mergeFeedAuthor(matches, item, {});
+      feedSearchMatches = [...matches.values()];
+      feedSearchStatus = '';
+    } catch {
+      if (controller.signal.aborted) return;
+      feedSearchStatus = 'Поиск Boosty недоступен. Автора можно открыть по нику.';
+    }
+    renderAuthorSidebar();
+  }, 350);
 }
 
 function homeFeedEvents() {
-  $('headerAuthorSearch').onsubmit = event => {
+  $('feedSourceSearchForm').onsubmit = event => {
     event.preventDefault();
-    const author = $('headerAuthor').value.trim();
-    if (author) chooseAuthor(author);
+    const query = $('homeFeedAuthorSearch').value.trim();
+    if (!query) return;
+    const known = [...(homeDirectory?.authors.values() || []), ...feedSearchMatches];
+    const name = query.toLocaleLowerCase('ru-RU');
+    const match = known.find(author => author.title.toLocaleLowerCase('ru-RU') === name);
+    const blog = match?.blog || blogFromSearch(query);
+    if (blog) selectFeedAuthor(blog);
+    else $('homeFeedChoices').querySelector('.feed-source-link')?.click();
   };
+  $('homeFeedAuthorSearch').oninput = searchFeedAuthors;
+  $('homeFeedBrowse').onclick = openFeedSourceSearch;
+  $('openFeedSources').onclick = openFeedSourceSearch;
   $('homeFeedRefresh').onclick = () => {
     resetHomeFeed();
-    $('homeFeedEmpty').hidden = true;
-    $('homeFeedStatus').textContent = 'Обновляем ленту…';
     refreshBoosty();
+    if (state.boostyRevision !== undefined) syncHomeFeed();
   };
-  $('homeFeedAll').onclick = () => {
-    if (!homeFeedRun.all) startHomeFeed(null);
-  };
+  $('homeFeedAll').onclick = () => showFeedMode('all');
+  $('homeFeedSelected').onclick = () => showFeedMode('selected');
   $('homeFeedMore').onclick = () => loadHomeFeedPage(homeFeedRun);
-  $('homeFeedPick').onclick = () => {
-    homeAuthorDraft = new Set(homeFeedRun.all ? [] : homeFeedRun.sources.map(source => source.author.blog));
-    $('homeFeedAuthorSearch').value = '';
-    renderHomeFeedChoices();
-    openDialog('homeFeedDialog');
+  $('homeFeedArchive').onclick = () => homeFeedAuthor && chooseAuthor(homeFeedAuthor.blog);
+  $('resetFeedSelection').onclick = () => {
+    homeFeedSelection = null;
+    preferenceSet(feedFilterKey(), 'null');
+    renderAuthorSidebar();
+    if (state.page === 'home') startHomeFeed();
   };
-  $('homeFeedClose').onclick = () => $('homeFeedDialog').close();
-  $('homeFeedAuthorSearch').oninput = renderHomeFeedChoices;
-  $('homeFeedClear').onclick = () => {
-    homeAuthorDraft.clear();
-    renderHomeFeedChoices();
-  };
-  $('homeFeedApply').onclick = () => {
-    $('homeFeedDialog').close();
-    startHomeFeed(homeAuthorDraft);
+  $('settingsOpenFeedSources').onclick = () => {
+    if (nav('home')) openFeedSourceSearch();
   };
 }

@@ -9,7 +9,6 @@ let postReturnPage = 'browse';
 let postReturnFocus;
 let feedRequest = 0;
 let sessionCheckPending = false;
-let activeSettings = 'automation';
 let downloadCenterPage = 0;
 let downloadMetricsOK = false;
 let trafficUpdatedAt=0;
@@ -158,7 +157,7 @@ function enterApp({focus = false, page = 'home'} = {}) {
   }
   refreshJobs();
   refreshOwnStorage(true);
-  if (state.page !== 'boosty') refreshBoosty();
+  if (!isSettingsSection('boosty')) refreshBoosty();
   if (state.user.admin) loadAdminUpdates();
 }
 function toggleSidebar(open) {
@@ -177,12 +176,13 @@ function toggleSidebar(open) {
     sidebar.removeAttribute('aria-modal');
   }
 }
-function nav(page, {focus = true, showPost = false} = {}) {
-  const legacyProfile = page === 'profile' || (page === 'settings' && location.hash === '#settingsProfile');
-  if (legacyProfile) page = 'settings';
+function nav(page, {focus = true, showPost = false, settingsSection} = {}) {
+  const legacySection = {profile:'profile', boosty:'boosty', authors:'authors', events:'events'}[page];
+  if (legacySection) page = 'settings';
   const buttons = [...document.querySelectorAll('#navigation [data-page], #headerSettings')];
   const button = buttons.find(node => node.dataset.page === page);
-  if (!button || button.hidden) return;
+  const panel = $(`page-${page}`);
+  if (!panel || (page === 'browse' && !permissionValue('browsePosts')) || button?.hidden) return;
   const previous = state.page;
   if (!showPost) closePostView();
   if (previous === 'settings' && page !== 'settings') {
@@ -205,7 +205,7 @@ function nav(page, {focus = true, showPost = false} = {}) {
   toggleSidebar(false);
 
   if (focus && (page !== previous || menuWasOpen)) {
-    const title = $(`page-${page}`).querySelector('.page-heading h1');
+    const title = panel.querySelector('.page-heading h1');
     title.tabIndex = -1;
     title.focus({preventScroll:true});
     if (title.getBoundingClientRect().top < document.querySelector('.topbar').getBoundingClientRect().bottom) {
@@ -216,43 +216,13 @@ function nav(page, {focus = true, showPost = false} = {}) {
   if (page === 'downloads') { renderDownloadCenter(); refreshJobs(); }
   if (page !== previous) scheduleJobsPoll();
   if (page === 'library') { refreshLibraryCatalog(); loadAuthors(); refreshTrash(); }
-  if (page === 'authors') { loadAuthors(); refreshImports(); }
   if (page === 'shared') refreshShared();
-  if (page === 'events') refreshJobEvents(true);
-  if (page === 'boosty') refreshBoosty();
   if (page === 'settings' && previous !== page) resetProfileForm();
   if (page === 'settings') {
-    showSettings(legacyProfile ? 'profile' : activeSettings);
+    showSettings(settingsSection || legacySection || activeSettings);
     if (state.user?.admin && !currentPolicy) loadAdminPanel();
   }
   return true;
-}
-function renderSettingsVisibility() {
-  const admin = Boolean(state.user?.admin);
-  const loaded = admin && Boolean(currentPolicy);
-  for (const button of document.querySelectorAll('[data-settings]')) {
-    if (button.hasAttribute('data-admin-only')) button.hidden = !admin;
-    if (button.dataset.settings === activeSettings) button.setAttribute('aria-current', 'true');
-    else button.removeAttribute('aria-current');
-  }
-  for (const panel of document.querySelectorAll('[data-settings-panel]')) {
-    const section = panel.dataset.settingsPanel;
-    const available = ['profile','automation','access'].includes(section) || loaded;
-    panel.hidden = section !== activeSettings || !available;
-  }
-  $('adminAutomationControls').hidden = !loaded;
-  $('adminAccessControls').hidden = !loaded;
-  $('adminPolicyFeedback').hidden = !admin || loaded || activeSettings === 'profile';
-  $('settingsServerSave').hidden = !loaded || ['profile','users'].includes(activeSettings);
-}
-function showSettings(section) {
-  const button = [...document.querySelectorAll('[data-settings]')].find(node => node.dataset.settings === section);
-  if (!button || (button.hasAttribute('data-admin-only') && !state.user?.admin)) section = 'automation';
-  if (activeSettings !== section && (activeSettings === 'profile' || section === 'profile')) resetProfileForm();
-  activeSettings = section;
-  renderSettingsVisibility();
-  if (section === 'updates' && state.user?.admin) loadAdminUpdates();
-  if (section === 'users' && state.user?.admin) loadUserStorageAdmin();
 }
 function jobState(j){if(j.state==='failed'&&(j.error==='ожидающее задание приостановлено пользователем'||String(j.error||'').startsWith('ожидающее задание приостановлено пользователем; не весь прогресс сохранён: ')))return 'На паузе';const states={done:'Готово',partial:'Частично',queued:'В очереди',running:'Загружается',failed:'Ошибка'};return states[j.state]||j.state}
 function renderInventory(node, jobs, emptyTitle, emptyHint, {shared = false, compact = false} = {}) {
@@ -263,7 +233,7 @@ function renderInventory(node, jobs, emptyTitle, emptyHint, {shared = false, com
     return;
   }
   const head = el('div', 'inventory-head', {'aria-hidden':'true'});
-  for (const label of ['Публикация', 'Файлы', 'Состояние', 'Обновлено', 'Действия']) head.append(text('span', label));
+  for (const label of ['Публикация', 'Файлы', 'Состояние', 'Опубликовано', 'Действия']) head.append(text('span', label));
   node.append(head);
   for (const job of jobs) {
     const row = buildJob(job, shared, compact);
@@ -452,12 +422,14 @@ async function refreshBoosty() {
     $('disconnectBoosty').hidden = !connected || !permissionValue('connectBoosty');
     $('openBoostyEntry').hidden = !permissionValue('connectBoosty');
     $('openBoostyEntry').textContent = connected ? 'Обновить подключение' : 'Подключить';
-    if (state.page === 'home') syncHomeFeed();
+    renderSettingsOverview();
+    syncHomeFeed();
   } catch (error) {
     if (state.user?.id !== user.id || revision !== boostyConnectionRevision) return;
     state.boostyError = error.message;
-    if (state.page === 'home') syncHomeFeed();
-    else toast(error.message, true);
+    renderSettingsOverview();
+    syncHomeFeed();
+    if (isSettingsSection('boosty')) $('boostyCheckStatus').textContent = error.message;
   }
 }
 function urlParams(url){return encodeURIComponent(url)}
@@ -916,8 +888,9 @@ function events(){
    if ($('sidebar').classList.contains('open')) {
      if (event.key === 'Escape') closeMobileMenu();
      if (event.key === 'Tab') {
-       const first = $('closeSidebar');
-       const last = [...$('navigation').querySelectorAll('button:not([hidden])')].at(-1);
+       const controls = [...$('sidebar').querySelectorAll('button:not([disabled]), input:not([disabled])')]
+         .filter(control => control.getClientRects().length);
+       const first = controls[0], last = controls.at(-1);
        const boundary = event.shiftKey ? first : last;
        if (document.activeElement === boundary) {
          event.preventDefault();
@@ -948,7 +921,6 @@ function events(){
    if(b.dataset.libraryFilter!==undefined)openLibrary(b.dataset.libraryFilter);
    else nav(b.dataset.go);
  };
- for(const b of document.querySelectorAll('[data-settings]'))b.onclick=()=>showSettings(b.dataset.settings);
  $('updateNotice').onclick=()=>{
    nav('settings');
    showSettings('updates');
@@ -1023,7 +995,7 @@ function events(){
  $('closeBoostyEntry').onclick=()=>$('boostyEntryDialog').close();
  $('boostyEntryDialog').addEventListener('cancel', event=>{if(boostyConnectionBusy)event.preventDefault()});
  $('boostyEntryDialog').addEventListener('close', resetBoostyEntry);
- $('boostyPublicBrowse').onclick=()=>{if(!boostyConnectionBusy){$('boostyEntryDialog').close();nav('browse')}};
+ $('boostyPublicBrowse').onclick=()=>{if(!boostyConnectionBusy){$('boostyEntryDialog').close();nav('home');openFeedSourceSearch()}};
  $('pasteBoostyValue').onclick=pasteBoostyValue;
  $('copyBoostySupportRequest').onclick=copyBoostySupportRequest;
  $('showBoostyValue').onclick=()=>{
@@ -1042,6 +1014,7 @@ function events(){
  jobEventControls();
  subscriptionEvents();
  adminEvents();
+ settingsEvents();
  document.addEventListener('visibilitychange',()=>{
    scheduleJobsPoll();
    if(state.user&&document.visibilityState==='visible'&&['library','downloads'].includes(state.page))refreshJobs({poll:true});
@@ -1775,8 +1748,10 @@ async function refreshOwnStorage(force=false) {
     $('sidebarStorageValue').textContent=quotaLabel(data.bytes,data.limitGiB);
     $('sidebarStorageNote').textContent=data.limitGiB===0?'Без ограничений':'Свободно: '+formatDownloadBytes(Math.max(0,data.limitGiB*1073741824-data.bytes));
     setQuotaBar($('sidebarStorageBar'),data.bytes,data.limitGiB);
+    setQuotaBar($('settingsStorageMeter'),data.bytes,data.limitGiB);
+    renderSettingsOverview();
     ownStorageLast=Date.now();
-  }catch(e){if(state.user?.id===owner){$('sidebarStorageValue').textContent='Размер недоступен';$('sidebarStorageNote').textContent='Повторим проверку';$('sidebarStorageBar').value=0}}
+  }catch(e){if(state.user?.id===owner){$('sidebarStorageValue').textContent='Размер недоступен';$('sidebarStorageNote').textContent='Повторим проверку';$('sidebarStorageBar').value=0;$('settingsStorageMeter').value=0;renderSettingsOverview()}}
   finally{ownStoragePending=false}
 }
 
@@ -1906,7 +1881,7 @@ async function refreshJobEvents(reset=false){
   list.replaceChildren();status.textContent='Загрузка журнала…';
   try{
     const result=await api('/api/events?'+qs.toString(),{signal:AbortSignal.timeout(10000)});
-    if(serial!==jobEventSerial||owner!==state.user?.id||state.page!=='events')return;
+    if(serial!==jobEventSerial||owner!==state.user?.id||!isSettingsSection('events'))return;
     jobEventPages=result.pages;
     if(result.pages&&jobEventPage>result.pages){jobEventPage=result.pages;return refreshJobEvents()}
     list.replaceChildren();

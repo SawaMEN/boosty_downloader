@@ -79,6 +79,7 @@ async function loadAuthors() {
   if (!state.user) return;
   try {
     authorsCache = await api('/api/authors');
+    updateSavedFeedAuthors(authorsCache);
     const filter = $('archiveAuthorFilter');
     if (filter) {
       const selected = archiveFilter;

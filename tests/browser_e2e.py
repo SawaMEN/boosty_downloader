@@ -219,6 +219,14 @@ class BrowserE2E(unittest.TestCase):
         expect(page.locator("#loginScreen")).to_be_hidden()
         expect(page.locator("#userName")).to_have_text(ADMIN_USER)
 
+    def open_setting(self, page, section):
+        if not page.locator("#page-settings").is_visible():
+            page.locator("#headerSettings").click()
+        toggle = page.locator("#settingsIndexToggle")
+        if toggle.is_visible() and toggle.get_attribute("aria-expanded") != "true":
+            toggle.click()
+        page.locator(f'[data-settings="{section}"]').click()
+
     def test_profile_changes_credentials_in_real_browser(self):
         self.login()
         headers = {"X-BD-Request": "1"}
@@ -241,23 +249,28 @@ class BrowserE2E(unittest.TestCase):
             before = member.request.get(self.url + "/api/account").json()
             self.assertEqual(page.locator('#navigation [data-page="profile"]').count(), 0)
             page.locator('#headerSettings').click()
-            expect(page.locator("#settingsAutomation")).to_be_visible()
+            expect(page.locator("#settingsOverview")).to_be_visible()
+            self.open_setting(page, "automation")
             expect(page.locator("#archivePreferences")).to_be_visible()
             expect(page.locator("#adminAutomationControls")).to_be_hidden()
-            expect(page.locator('[data-settings="storage"]')).to_be_hidden()
-            page.locator('[data-settings="profile"]').click()
+            expect(page.locator('[data-settings="storage"]')).to_be_visible()
+            expect(page.locator('[data-settings="video"]')).to_be_hidden()
+            self.open_setting(page, "storage")
+            expect(page.locator("#settingsStorageMeter")).to_be_visible()
+            expect(page.locator("#adminStorageControls")).to_be_hidden()
+            self.open_setting(page, "profile")
             expect(page.locator("#settingsProfile")).to_be_visible()
             expect(page.locator("#settingsServerSave")).to_be_hidden()
             expect(page.locator("#profileUsername")).to_have_value(user)
             page.locator("#profileCurrentPassword").fill(password)
-            page.locator('#navigation [data-page="home"]').click()
+            page.get_by_role("button", name="Boosty Downloader", exact=True).click()
             page.locator("#userName").click()
             expect(page.locator("#page-settings")).to_be_visible()
             expect(page.locator("#profileUsername")).to_have_value(user)
             expect(page.locator("#profileCurrentPassword")).to_have_value("")
             page.set_viewport_size({"width": 320, "height": 800})
             expect(page.locator("#userInitial")).to_be_visible()
-            page.locator('[data-settings="automation"]').click()
+            self.open_setting(page, "automation")
             page.locator("#userInitial").click()
             expect(page.locator("#profileUsername")).to_be_visible()
             self.assertTrue(page.evaluate("document.documentElement.scrollWidth === innerWidth"))
@@ -432,8 +445,8 @@ class BrowserE2E(unittest.TestCase):
         page.locator('#navigation [data-page="library"]').click()
         expect(page.locator("#page-library")).to_be_visible()
         expect(page.locator("#archiveSearchStatus")).to_contain_text("Найдено:")
-        page.locator('#navigation [data-page="authors"]').click()
-        expect(page.locator("#page-authors")).to_be_visible()
+        self.open_setting(page, "authors")
+        expect(page.locator("#settingsAuthors")).to_be_visible()
         page.locator("#logout").click()
         expect(page.locator("#loginScreen")).to_be_visible()
         self.assertEqual(self.context.request.get(self.url + "/api/jobs").status, 401,
@@ -602,7 +615,9 @@ class BrowserE2E(unittest.TestCase):
         page.locator('#headerSettings').click()
         expect(page.locator("#page-home")).to_be_hidden()
         expect(page.get_by_role("button", name="Загрузить с сервера")).to_have_count(0)
-        expect(page.locator("#adminSavePolicy")).to_be_enabled()
+        self.open_setting(page, "storage")
+        expect(page.locator("#adminStorageControls")).to_be_visible()
+        expect(page.locator("#adminSavePolicy")).to_be_disabled()
         page.evaluate("window.scrollTo(0, document.documentElement.scrollHeight)")
         self.assertGreater(page.evaluate("window.scrollY"), 0)
         self.assertAlmostEqual(page.locator(".topbar").bounding_box()["y"], 0, delta=1)
@@ -648,7 +663,7 @@ class BrowserE2E(unittest.TestCase):
         self.assertEqual(page.evaluate("async () => await caches.keys()"), [])
         self.assertEqual(page.evaluate("async () => (await fetch('/api/account')).status"), 200)
         page.locator('#headerSettings').click()
-        page.locator('[data-settings="profile"]').click()
+        self.open_setting(page, "profile")
         expect(page.locator("#pwaInstallApp")).to_be_visible()
         page.set_viewport_size({"width": 320, "height": 740})
         self.assertTrue(page.evaluate("document.documentElement.scrollWidth === innerWidth"))
@@ -675,10 +690,12 @@ class BrowserE2E(unittest.TestCase):
         page = self.page
         page.locator("#mobileMenu").click()
         expect(page.locator("#sidebar")).to_have_class(re.compile(r"(^| )open( |$)"))
-        page.locator('#navigation [data-page="authors"]').click()
-        expect(page.locator("#page-authors")).to_be_visible()
+        expect(page.locator("#homeFeedSelected")).to_have_attribute("aria-pressed", "true")
+        expect(page.locator("#homeFeedAuthorSearch")).to_be_visible()
+        expect(page.locator("#navigation button")).to_have_count(3)
+        page.locator('#navigation [data-page="library"]').click()
+        expect(page.locator("#page-library")).to_be_visible()
         expect(page.locator("#sidebar")).not_to_have_class(re.compile(r"(^| )open( |$)"))
-
 
     def test_mobile_drawer_focus_and_all_sections_at_narrow_width(self):
         page = self.page
@@ -689,23 +706,30 @@ class BrowserE2E(unittest.TestCase):
         expect(page.locator("#closeSidebar")).to_be_focused()
         self.assertTrue(page.locator("#mainContent").evaluate("(node) => node.inert"))
         page.keyboard.press("Shift+Tab")
-        expect(page.locator('#navigation [data-page="events"]')).to_be_focused()
+        expect(page.locator(".storage-link")).to_be_focused()
         page.keyboard.press("Tab")
         expect(page.locator("#closeSidebar")).to_be_focused()
         page.keyboard.press("Escape")
         expect(menu).to_be_focused()
         self.assertFalse(page.locator("#mainContent").evaluate("(node) => node.inert"))
 
-        for section in ("home", "library", "browse", "authors", "shared", "downloads", "boosty", "events", "settings"):
+        for section in ("library", "shared", "downloads"):
             with self.subTest(section=section):
-                if section == "settings":
-                    page.locator("#headerSettings").click()
-                else:
-                    menu.click()
-                    page.locator(f'#navigation [data-page="{section}"]').click()
-                heading = page.locator(f"#page-{section} .page-heading h1")
-                expect(heading).to_be_focused()
+                menu.click()
+                page.locator(f'#navigation [data-page="{section}"]').click()
+                expect(page.locator(f"#page-{section} .page-heading h1")).to_be_focused()
                 self.assertTrue(page.evaluate("document.documentElement.scrollWidth === innerWidth"))
+
+        page.locator("#headerSettings").click()
+        for section in ("boosty", "authors", "events", "storage"):
+            with self.subTest(settings=section):
+                self.open_setting(page, section)
+                expect(page.locator(f'[data-settings-panel="{section}"]')).to_be_visible()
+                expect(page.locator("#settingsIndexToggle")).to_have_attribute("aria-expanded", "false")
+                self.assertTrue(page.evaluate("document.documentElement.scrollWidth === innerWidth"))
+
+        page.get_by_role("button", name="Boosty Downloader", exact=True).click()
+        expect(page.locator("#page-home")).to_be_visible()
 
     def test_feed_keeps_the_latest_author_and_pages_the_loaded_results(self):
         self.login()
@@ -730,7 +754,12 @@ class BrowserE2E(unittest.TestCase):
                 route.fulfill(json=result("Current results", has_more=True))
 
         page.route(re.compile(r"/api/feed[?]"), respond)
-        page.locator('[data-page="browse"]').click()
+        lookup = page.locator("#homeFeedAuthorSearch")
+        lookup.fill("current")
+        lookup.press("Enter")
+        expect(page.locator("#homeFeedTitle")).to_have_text("current")
+        page.locator("#homeFeedArchive").click()
+        expect(page.locator("#feedResults")).to_contain_text("Current results")
         author = page.locator("#feedAuthor")
         author.fill("previous")
         with page.expect_request(re.compile(r"/api/feed[?]")):
@@ -750,6 +779,8 @@ class BrowserE2E(unittest.TestCase):
     def test_home_feed_merges_pages_and_remembers_selected_authors(self):
         page = self.page
         page.route("**/api/auth", lambda route: route.fulfill(json={"connected": True}))
+        page.route("**/api/feed/sources", lambda route: route.fulfill(json={"public": ["public-fixture"], "saved": []}))
+        page.route("**/api/feed/sources?*", lambda route: route.fulfill(json=[]))
         page.route("**/api/feed/subscriptions", lambda route: route.fulfill(json={"authors": [
             {"title": "Первый автор", "blog": "first", "avatar": "/api/author-avatar/first?v=fixture"},
             {"title": "Второй автор", "blog": "second"},
@@ -773,6 +804,8 @@ class BrowserE2E(unittest.TestCase):
                 route.fulfill(json={"posts": [post(author, 5, "Первый 5"), post(author, 4, "Первый 4")]})
             elif author == "second":
                 route.fulfill(json={"posts": [post(author, 27, "Второй 27"), post(author, 1, "Второй 1")]})
+            elif author == "public-fixture":
+                route.fulfill(json={"posts": [post(author, 30, "Открытый пост")]})
             else:
                 route.fulfill(json={"posts": [post(author, 28, "Третий 28"), post(author, 2, "Третий 2")]})
 
@@ -801,17 +834,49 @@ class BrowserE2E(unittest.TestCase):
         expect(cards.first).to_be_focused()
         expect(cards).to_have_count(26)
 
-        page.locator("#homeFeedPick").click()
-        page.locator("#homeFeedAuthorSearch").fill("Второй")
-        page.locator("#homeFeedChoices input").check()
-        page.locator("#homeFeedAuthorSearch").fill("Третий")
-        page.locator("#homeFeedChoices input").check()
-        page.locator("#homeFeedApply").click()
+        expect(page.locator("#homeFeedSelected")).to_have_attribute("aria-pressed", "true")
+        expect(page.locator("#homeFeedChoices")).to_contain_text("Публичные авторы")
+        page.locator("#homeFeedAuthorSearch").fill("Первый")
+        page.get_by_role("button", name="Убрать из выбранных: Первый автор").click()
         expect(titles).to_have_text(["Третий 28", "Второй 27", "Третий 2", "Второй 1"])
         page.reload()
         expect(titles).to_have_text(["Третий 28", "Второй 27", "Третий 2", "Второй 1"])
         page.locator("#homeFeedAll").click()
         expect(titles).to_have_count(24)
+        expect(titles.first).to_have_text("Открытый пост")
+        page.locator(".feed-source-link").filter(has_text="@public-fixture").click()
+        expect(titles).to_have_text(["Открытый пост"])
+        page.locator("#homeFeedSelected").click()
+        expect(titles).to_have_text(["Третий 28", "Второй 27", "Третий 2", "Второй 1"])
+
+    def test_public_feed_works_without_a_boosty_session_and_storage_stays_in_sidebar(self):
+        page = self.page
+        page.route("**/api/auth", lambda route: route.fulfill(json={"connected": False}))
+        page.route("**/api/feed/sources", lambda route: route.fulfill(json={"public": ["public-creator"], "saved": []}))
+        def public_feed(route):
+            slug = parse_qs(urlsplit(route.request.url).query)["author"][0]
+            route.fulfill(json={"authorName": "Автор " + slug, "posts": [{
+                "title": "Пост " + slug, "url": f"https://boosty.to/{slug}/posts/fixture",
+                "publishTime": 1700000000, "hasAccess": True,
+            }]})
+        page.route(re.compile(r"/api/feed[?]"), public_feed)
+
+        self.login()
+        expect(page.locator("#homeFeedSelected")).to_have_attribute("aria-pressed", "true")
+        expect(page.locator("#homeFeedChoices")).to_contain_text("@public-creator")
+        expect(page.locator("#homeFeedResults .feed-card")).to_have_count(0)
+        page.locator("#homeFeedAll").click()
+        expect(page.locator("#homeFeedResults .feed-title")).to_have_text("Пост public-creator")
+        search = page.locator("#homeFeedAuthorSearch")
+        search.fill("https://boosty.to/another-public")
+        search.press("Enter")
+        expect(page.locator("#homeFeedResults .feed-title")).to_have_text("Пост another-public")
+        expect(page.locator("#homeFeedTitle")).to_have_text("Автор another-public")
+        storage = page.locator(".sidebar-storage")
+        self.assertAlmostEqual(storage.bounding_box()["y"] + storage.bounding_box()["height"],
+                               page.viewport_size["height"] - 12, delta=4)
+        storage.get_by_role("button", name="Хранилище").click()
+        expect(page.locator("#settingsStorage")).to_be_visible()
 
     def test_player_seeks_and_switches_quality_at_the_same_position(self):
         page = self.page
@@ -927,7 +992,7 @@ class BrowserE2E(unittest.TestCase):
         pending = []
         page.route("**/api/subscriptions/import", lambda route: pending.append(route))
         self.login()
-        page.locator('[data-page="authors"]').click()
+        self.open_setting(page, "authors")
         page.locator("#pickSubscriptions").click()
         expect(page.locator(".subscription-choice")).to_have_count(25)
         page.locator(".subscription-choice").first.check()
@@ -975,11 +1040,13 @@ class BrowserE2E(unittest.TestCase):
         page.route("**/api/admin/policy", lambda route: route.fulfill(
             status=503, json={"error": "Сервер временно недоступен"}))
         page.locator('[data-page="settings"]').click()
+        self.open_setting(page, "automation")
         expect(page.locator("#adminPolicyStatus")).to_have_text("Сервер временно недоступен")
         expect(page.locator("#adminSavePolicy")).to_be_hidden()
         page.unroute("**/api/admin/policy")
         page.locator("#adminRetryPolicy").click()
-        expect(page.locator("#adminSavePolicy")).to_be_enabled()
+        expect(page.locator("#adminAutomationControls")).to_be_visible()
+        expect(page.locator("#adminSavePolicy")).to_be_disabled()
         expect(page.locator("#adminPolicyFeedback")).to_be_hidden()
 
     def test_download_queue_and_settings_on_mobile(self):
@@ -992,22 +1059,47 @@ class BrowserE2E(unittest.TestCase):
         expect(page.locator("#downloadCenterFilter")).to_have_value("active")
 
         page.locator("#headerSettings").click()
-        expect(page.locator("#adminSavePolicy")).to_be_enabled()
+        expect(page.locator("#settingsOverview")).to_be_visible()
+        self.open_setting(page, "automation")
+        expect(page.locator("#adminAutomationControls")).to_be_visible()
+        expect(page.locator("#adminSavePolicy")).to_be_disabled()
         expect(page.locator("#settingsAutomation")).to_be_visible()
         expect(page.locator("#archivePreferences")).to_be_visible()
-        page.locator('[data-settings="profile"]').click()
+        self.open_setting(page, "profile")
         expect(page.locator("#settingsProfile")).to_be_visible()
         expect(page.locator("#adminSavePolicy")).to_be_hidden()
-        page.locator('[data-settings="automation"]').click()
+        self.open_setting(page, "automation")
         page.locator("#adminSyncHours").fill("36")
-        page.locator('[data-settings="storage"]').click()
+        self.open_setting(page, "storage")
         expect(page.locator("#settingsStorage")).to_be_visible()
         expect(page.locator("#settingsAutomation")).to_be_hidden()
-        page.locator('[data-settings="automation"]').click()
+        self.open_setting(page, "automation")
         expect(page.locator("#adminSyncHours")).to_have_value("36")
+        expect(page.locator("#settingsSaveStatus")).to_contain_text("1")
+        page.locator("#settingsDiscardChanges").click()
+        expect(page.locator("#adminSyncHours")).not_to_have_value("36")
         self.assertTrue(page.evaluate(
             "() => document.documentElement.scrollWidth === innerWidth"
         ))
+
+    def test_settings_search_finds_controls_and_presets_remain_drafts(self):
+        self.login()
+        page = self.page
+        page.locator("#headerSettings").click()
+        expect(page.locator("#settingsOverview")).to_be_visible()
+        page.locator("#settingsSearch").fill("потоки загрузки")
+        expect(page.locator(".settings-nav button:visible")).to_have_count(1)
+        page.locator("#settingsSearch").press("Enter")
+        expect(page.locator("#settingsPerformance")).to_be_visible()
+        workers = page.locator("#adminArchiveWorkers")
+        initial = workers.input_value()
+        page.locator('[data-download-preset="fast"]').click()
+        expect(workers).to_have_value("4")
+        expect(page.locator("#adminSegmentWorkers")).to_have_value("3")
+        expect(page.locator("#settingsSaveStatus")).to_contain_text("Несохранённые")
+        page.locator("#settingsDiscardChanges").click()
+        expect(workers).to_have_value(initial)
+        expect(page.locator("#adminSavePolicy")).to_be_disabled()
 
 
     def test_download_workspace_filters_selection_and_details(self):
@@ -1054,7 +1146,7 @@ class BrowserE2E(unittest.TestCase):
         root = page.locator("html")
         expect(root).to_have_attribute("data-theme", "dark")
         page.locator('#headerSettings').click()
-        page.locator('[data-settings="profile"]').click()
+        self.open_setting(page, "profile")
         picker = page.locator("#appTheme")
         picker.select_option("light")
         expect(root).to_have_attribute("data-theme", "light")
@@ -1064,7 +1156,7 @@ class BrowserE2E(unittest.TestCase):
         expect(root).to_have_attribute("data-theme", "light")
         expect(page.locator("#appScreen")).to_be_visible()
         page.locator('#headerSettings').click()
-        page.locator('[data-settings="profile"]').click()
+        self.open_setting(page, "profile")
         expect(picker).to_have_value("light")
         page.emulate_media(color_scheme="dark")
         picker.select_option("system")
@@ -1088,7 +1180,7 @@ class BrowserE2E(unittest.TestCase):
             response = self.context.request.put(endpoint, headers=headers,
                                                 data={"category": "Event browser fixture", "tags": []})
             self.assertEqual(response.status, 200)
-            page.locator('#navigation [data-page="events"]').click()
+            self.open_setting(page, "events")
             page.locator("#jobEventKind").select_option("labels")
             page.locator("#jobEventID").fill(ARCHIVE_JOB_ID)
             expect(page.locator("#jobEventList .job-event-row").first).to_contain_text("Изменены метки")
@@ -1240,7 +1332,7 @@ class BrowserE2E(unittest.TestCase):
         page = self.page
         expect(page.locator("#sidebarStorageValue")).to_contain_text("∞")
         page.locator('#headerSettings').click()
-        page.locator('[data-settings="users"]').click()
+        self.open_setting(page, "users")
         expect(page.locator("#settingsUsers")).to_be_visible()
         row = page.locator("#usersStorageReport .user-storage-row").first
         expect(row).to_be_visible()
@@ -1252,7 +1344,7 @@ class BrowserE2E(unittest.TestCase):
     def test_author_and_boosty_drawers(self):
         self.login()
         page = self.page
-        page.locator('#navigation [data-page="authors"]').click()
+        self.open_setting(page, "authors")
         page.locator("#openAuthorEntry").click()
         expect(page.locator("#saveAuthorInput")).to_be_focused()
         page.locator("#saveAuthorInput").fill("browserdrawer")
@@ -1260,7 +1352,7 @@ class BrowserE2E(unittest.TestCase):
         expect(page.locator("#authorEntryDialog")).to_be_hidden()
         expect(page.locator("#savedAuthors")).to_contain_text("browserdrawer")
 
-        page.locator('#navigation [data-page="boosty"]').click()
+        self.open_setting(page, "boosty")
         page.locator("#openBoostyEntry").click()
         expect(page.locator("#boostyLoginValue")).to_be_visible()
         page.locator("#boostyLoginValue").fill("fixture-value")
@@ -1288,7 +1380,7 @@ class BrowserE2E(unittest.TestCase):
             "diagnostics": {}, "archives": [], "jobs": {}}))
         page.on("dialog", lambda dialog: dialog.accept())
         page.locator('#headerSettings').click()
-        page.locator('[data-settings="video"]').click()
+        self.open_setting(page, "video")
         expect(page.locator("#adminVideoSetup")).to_be_enabled()
         page.locator("#adminVideoSetup").click()
         expect(page.locator("#adminVideoSetupStatus")).to_contain_text("подтверждён CPU / H264")
@@ -1305,7 +1397,7 @@ class BrowserE2E(unittest.TestCase):
             else:
                 route.fulfill(json={"connected": False})
         page.route("**/api/auth", auth)
-        page.locator('#navigation [data-page="boosty"]').click()
+        self.open_setting(page, "boosty")
         page.locator("#openBoostyEntry").click()
         expect(page.locator("#boostyLoginValue")).to_be_visible()
         expect(page.locator('#boostyEntryDialog a[href="https://boosty.to/"]')).to_be_visible()
@@ -1347,7 +1439,7 @@ class BrowserE2E(unittest.TestCase):
         try:
             self.login()
             page.locator('#headerSettings').click()
-            page.locator('[data-settings="updates"]').click()
+            self.open_setting(page, "updates")
             expect(page.locator("#adminUpdateCheck")).to_be_enabled()
             expect(page.locator("#adminUpdateInterval")).to_be_hidden()
             page.locator("#updateSchedule summary").click()
@@ -1391,7 +1483,7 @@ class BrowserE2E(unittest.TestCase):
             expect(satellite).to_have_css("animation-name", "update-orbit")
             page.emulate_media(reduced_motion="reduce")
             expect(satellite).to_have_css("animation-name", "none")
-            page.locator('#navigation [data-page="home"]').click()
+            page.get_by_role("button", name="Boosty Downloader", exact=True).click()
             expect(tooltip).to_be_hidden()
             page.locator("#headerSettings").focus()
             page.keyboard.press("Tab")

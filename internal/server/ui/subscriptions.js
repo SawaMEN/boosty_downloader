@@ -124,7 +124,7 @@ async function submitSubscriptionImport() {
     if ($('subscriptionDialog').open) {
       $('subscriptionDialog').close();
       nav('authors');
-    } else if (state.page === 'authors') {
+    } else if (isSettingsSection('authors')) {
       refreshImports();
     }
     const count = result.imports?.length || 0;
@@ -140,12 +140,12 @@ async function submitSubscriptionImport() {
 }
 async function refreshImports(){
   clearTimeout(importRefreshTimer);
-  if (!state.user || state.page !== 'authors') return;
+  if (!state.user || !isSettingsSection('authors')) return;
   const request = ++importRequest;
   const target = $('authorImports');
   try {
     const [items,settings] = await Promise.all([api('/api/imports'),api('/api/settings')]);
-    if (state.page !== 'authors' || request !== importRequest) return;
+    if (!isSettingsSection('authors') || request !== importRequest) return;
     $('syncSummary').textContent=settings.syncIntervalHours>0?'Проверка по расписанию каждые '+settings.syncIntervalHours+' ч · авторов с автосинхронизацией: '+items.filter(i=>i.autoSync).length:'Автоматический планировщик отключён администратором';
     target.replaceChildren();
     if(!items.length){target.append(empty('Импортов пока нет','Подключите Boosty и выберите авторов для создания копий.'));return;}
@@ -182,7 +182,7 @@ async function refreshImports(){
       importRefreshTimer=setTimeout(refreshImports,3500);
     }
   } catch (error) {
-    if (state.page === 'authors' && request === importRequest) {
+    if (isSettingsSection('authors') && request === importRequest) {
       target.replaceChildren(text('p', error.message, 'error'));
     }
   }

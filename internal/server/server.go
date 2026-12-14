@@ -64,6 +64,7 @@ func renderIndexPages() (string, string) {
 		return strings.NewReplacer(
 			"/ui/style.css", "/ui/style.css?v="+uiVersion,
 			"/ui/player.css", "/ui/player.css?v="+uiVersion,
+			"/ui/workspace.css", "/ui/workspace.css?v="+uiVersion,
 			"/ui/startup.js", "/ui/startup.js?v="+uiVersion,
 			"/ui/theme.js", "/ui/theme.js?v="+uiVersion,
 			"/ui/app.js", "/ui/app.js?v="+uiVersion,
@@ -72,6 +73,7 @@ func renderIndexPages() (string, string) {
 			"/ui/library.js", "/ui/library.js?v="+uiVersion,
 			"/ui/subscriptions.js", "/ui/subscriptions.js?v="+uiVersion,
 			"/ui/admin.js", "/ui/admin.js?v="+uiVersion,
+			"/ui/settings.js", "/ui/settings.js?v="+uiVersion,
 			"/ui/pwa.js", "/ui/pwa.js?v="+uiVersion,
 		).Replace(page.String())
 	}
@@ -503,12 +505,12 @@ func (a *App) Handler() http.Handler {
 			return
 		}
 		switch name {
-		case "startup.js", "app.js", "feed.js", "player.js", "library.js", "subscriptions.js", "admin.js", "pwa.js", "theme.js":
+		case "startup.js", "app.js", "feed.js", "player.js", "library.js", "subscriptions.js", "admin.js", "settings.js", "pwa.js", "theme.js":
 			w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
 		case "orbita-player.js":
 			serveOrbitaPlayer(w, r)
 			return
-		case "style.css", "player.css", "orbita-player.css":
+		case "style.css", "workspace.css", "player.css", "orbita-player.css":
 			w.Header().Set("Content-Type", "text/css; charset=utf-8")
 		case "manifest.webmanifest":
 			w.Header().Set("Content-Type", "application/manifest+json; charset=utf-8")
@@ -576,6 +578,7 @@ func (a *App) Handler() http.Handler {
 	private.HandleFunc("GET /api/post", a.require("browsePosts", a.postDetails))
 	private.HandleFunc("GET /api/comments", a.require("browsePosts", a.postComments))
 	private.HandleFunc("GET /api/feed/subscriptions", a.require("browsePosts", a.subscribedAuthors))
+	private.HandleFunc("GET /api/feed/sources", a.require("browsePosts", a.feedSources))
 	private.HandleFunc("GET /api/feed", a.require("browsePosts", a.feed))
 	private.HandleFunc("GET /api/author-avatar/{author}", a.require("browsePosts", a.authorAvatar))
 	private.HandleFunc("GET /api/settings", a.settings)

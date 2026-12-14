@@ -315,9 +315,6 @@ body:has(#loginScreen:not([hidden])) .night-sky > .moon { display: none; }
 .brand:hover span:first-child { color: var(--accent-hover); }
 .header-actions, .account-line { display: flex; align-items: center; gap: 9px; min-width: 0; }
 .header-actions { margin-inline-start: auto; }
-.header-search { display: flex; align-items: center; width: min(36vw, 370px); margin-inline-start: clamp(6px, 3vw, 40px); }
-.header-search input { border-radius: 9px 0 0 9px; min-height: 38px; }
-.header-search .icon-btn { border-radius: 0 9px 9px 0; min-height: 38px; margin-inline-start: -1px; color: var(--muted); }
 .page-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
 .author-panel { display: grid; align-content: start; gap: 12px; }
 .author-panel .panel-head { margin: 0; }
@@ -633,8 +630,8 @@ body:has(#loginScreen:not([hidden])) .night-sky > .moon { display: none; }
 .library-operations summary { cursor: pointer; color: var(--muted); }
 .library-operations .page-actions { margin-top: 9px; }
 .event-filters { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); }
-#page-events .catalog-controls, #page-library .catalog-surface .feed-status { margin-bottom: 8px; }
-#page-events .catalog-controls, .event-history { align-self: start; }
+#settingsEvents .catalog-controls, #page-library .catalog-surface .feed-status { margin-bottom: 8px; }
+#settingsEvents .catalog-controls, .event-history { align-self: start; }
 #boostyCheckStatus:empty, #syncSummary:empty { display: none; }
 #trashPanel .page-actions { align-items: end; }
 .catalog-pagination { display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 9px; margin-top: 13px; }
@@ -686,25 +683,7 @@ body:has(#loginScreen:not([hidden])) .night-sky > .moon { display: none; }
 .feed-card .meta, .feed-author { color: var(--muted); font-size: .84rem; }
 .feed-author { font-weight: 600; }
 .feed-more { justify-self: center; min-width: min(220px, 100%); }
-.feed-filters, .feed-author-chips { display: flex; align-items: center; gap: 7px; min-width: 0; }
-.feed-author-chips { overflow-x: auto; scrollbar-width: thin; padding: 4px 2px; }
-.feed-chip {
-  flex: 0 0 auto;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  min-height: 37px;
-  max-width: 190px;
-  padding: 6px 12px;
-  border: 1px solid var(--stroke);
-  border-radius: 9px;
-  background: var(--input);
-  color: var(--muted);
-  font-weight: 620;
-  white-space: nowrap;
-}
-.feed-author-chips .feed-chip { display: block; overflow: hidden; text-overflow: ellipsis; }
-.feed-chip:hover, .feed-chip[aria-pressed="true"], #headerSettings[aria-current] {
+#headerSettings[aria-current] {
   border-color: var(--accent);
   background: color-mix(in srgb, var(--accent) 15%, var(--input));
   color: var(--text);
@@ -712,7 +691,6 @@ body:has(#loginScreen:not([hidden])) .night-sky > .moon { display: none; }
 .feed-empty { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px 15px; align-items: start; }
 .feed-empty .feed-empty-icon { width: 27px; height: 27px; margin-top: 1px; color: var(--accent); }
 .feed-empty-actions { grid-column: 2; }
-#homeFeedChoices { margin-block: 12px; }
 .author-list { display: grid; }
 .author-row { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; padding: 12px 0; border-top: 1px solid var(--glass-edge); }
 .author-name { display: grid; flex: 1 1 130px; overflow-wrap: anywhere; }
@@ -937,7 +915,6 @@ body:has(#loginScreen:not([hidden])) .night-sky > .moon { display: none; }
   :root { --topbar-height: 60px; }
   .masthead, .workspace { padding-inline: 14px; }
   .masthead { gap: 9px; }
-  .header-search { display: none; }
   .moon { width: 70px; inset-inline-end: 6vw; inset-block-start: 4.8rem; }
   .workspace-body { display: block; }
   .sidebar {
@@ -987,8 +964,6 @@ body:has(#loginScreen:not([hidden])) .night-sky > .moon { display: none; }
   .account-line { padding-inline-start: 0; border-inline-start: 0; }
   .account-name { display: none; }
   .page-heading, .panel-head, .post-top { flex-wrap: wrap; }
-  .feed-filters { flex-wrap: wrap; }
-  .feed-author-chips { flex-basis: 100%; }
   .feed-grid { grid-template-columns: repeat(auto-fill, minmax(min(160px, 100%), 1fr)); gap: 10px; }
   .feed-card-details { gap: 6px; padding: 8px; }
   .feed-card-details .feed-avatar { flex-basis: 26px; width: 26px; }

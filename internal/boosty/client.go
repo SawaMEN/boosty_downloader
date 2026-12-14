@@ -584,6 +584,7 @@ type FeedResult struct {
 	Posts      []FeedPost `json:"posts"`
 	NextOffset string     `json:"nextOffset,omitempty"`
 	HasMore    bool       `json:"hasMore"`
+	AuthorName string     `json:"authorName,omitempty"`
 	Avatar     string     `json:"avatar,omitempty"`
 	AvatarURL  string     `json:"-"`
 }
@@ -631,6 +632,9 @@ func (c *Client) Feed(ctx context.Context, blog, offset string) (FeedResult, err
 			return FeedResult{}, errors.New("Boosty вернул повторяющуюся публикацию")
 		}
 		seen[p.ID] = true
+		if out.AuthorName == "" {
+			out.AuthorName = p.User.Name
+		}
 		if out.AvatarURL == "" {
 			out.AvatarURL = p.AvatarURL()
 		}

@@ -6,6 +6,7 @@
   <script src="/ui/theme.js"></script>
   <link rel="stylesheet" href="/ui/style.css">
   <link rel="stylesheet" href="/ui/player.css" data-native-video-style>
+  <link rel="stylesheet" href="/ui/workspace.css">
   <link rel="manifest" href="/ui/manifest.webmanifest">
   <link rel="icon" type="image/png" sizes="192x192" href="/ui/icon-192.png">
   <link rel="apple-touch-icon" href="/ui/icon-192.png">
@@ -57,10 +58,6 @@
       <div class="masthead">
         <button id="mobileMenu" type="button" class="icon-btn mobile-only" aria-controls="sidebar" aria-expanded="false" aria-label="Меню"><span class="glyph menu" aria-hidden="true"></span></button>
         <button class="brand" data-go="home" type="button"><span>Boosty</span> <span>Downloader</span></button>
-        <form id="headerAuthorSearch" class="header-search" role="search">
-          <input id="headerAuthor" type="search" aria-label="Найти автора Boosty" placeholder="Поиск автора Boosty" maxlength="128" required>
-          <button class="icon-btn" type="submit" aria-label="Найти автора"><span class="glyph search" aria-hidden="true"></span></button>
-        </form>
         <div class="header-actions">
           <button id="headerSettings" class="icon-btn" data-page="settings" type="button" aria-label="Настройки" title="Настройки"><span class="glyph gear" aria-hidden="true"></span></button>
           <button class="icon-btn update-notice" id="updateNotice" type="button" aria-label="Доступно обновление" hidden>
@@ -86,42 +83,43 @@
             <strong>Меню</strong>
             <button id="closeSidebar" type="button" class="icon-btn" aria-label="Закрыть меню"><span class="glyph close" aria-hidden="true"></span></button>
           </div>
+          <section id="feedSources" class="feed-sources" aria-label="Авторы ленты">
+            <div class="feed-source-modes">
+              <button type="button" class="nav-item" id="homeFeedAll" aria-pressed="false"><span class="glyph home" aria-hidden="true"></span> Все</button>
+              <button type="button" class="nav-item" id="homeFeedSelected" aria-pressed="true"><span class="glyph star" aria-hidden="true"></span> Выбранные авторы<span id="feedSelectedCount" class="source-count" hidden></span></button>
+            </div>
+            <form id="feedSourceSearchForm" class="source-search input-icon" role="search">
+              <span class="glyph search" aria-hidden="true"></span>
+              <input id="homeFeedAuthorSearch" type="search" aria-label="Поиск авторов" placeholder="Имя, ник или ссылка" maxlength="128" autocomplete="off">
+              <button class="icon-btn" type="submit" aria-label="Открыть автора"><span class="glyph arrow-right" aria-hidden="true"></span></button>
+            </form>
+            <div id="homeFeedChoices" class="feed-source-list"></div>
+            <div id="feedSourceStatus" class="muted small source-status" role="status"></div>
+          </section>
           <nav id="navigation" aria-label="Разделы приложения">
-            <div class="nav-group">
-              <button type="button" class="nav-item active" data-page="home" aria-current="page"><span class="glyph home" aria-hidden="true"></span> Лента</button>
-              <button type="button" class="nav-item" data-page="browse"><span class="glyph search" aria-hidden="true"></span> Публикации</button>
-              <button type="button" class="nav-item" data-page="authors"><span class="glyph person" aria-hidden="true"></span> Авторы</button>
-            </div>
-            <div class="nav-group">
-              <button type="button" class="nav-item" data-page="library"><span class="glyph archive" aria-hidden="true"></span> Мои архивы</button>
-              <button type="button" class="nav-item" data-page="shared"><span class="glyph share" aria-hidden="true"></span> Общий доступ</button>
-              <button type="button" class="nav-item" data-page="downloads"><span class="glyph download" aria-hidden="true"></span> Загрузки</button>
-            </div>
-            <div class="nav-group">
-              <button type="button" class="nav-item" data-page="boosty"><span class="glyph link" aria-hidden="true"></span> Аккаунт Boosty</button>
-              <button type="button" class="nav-item" data-page="events"><span class="glyph clock" aria-hidden="true"></span> Журнал событий</button>
-            </div>
+            <button type="button" class="nav-item" data-page="library"><span class="glyph archive" aria-hidden="true"></span> Мои архивы</button>
+            <button type="button" class="nav-item" data-page="shared"><span class="glyph share" aria-hidden="true"></span> Общий доступ</button>
+            <button type="button" class="nav-item" data-page="downloads"><span class="glyph download" aria-hidden="true"></span> Загрузки</button>
           </nav>
-          <div class="sidebar-storage"><strong>Хранилище</strong><progress id="sidebarStorageBar" max="100" value="0" aria-label="Использование личной квоты"></progress><p id="sidebarStorageValue" class="muted small" role="status">Подсчёт места…</p><p id="sidebarStorageNote" class="muted small"></p></div>
+          <div class="sidebar-storage"><button type="button" class="storage-link" data-settings-jump="storage"><span class="glyph archive" aria-hidden="true"></span> Хранилище</button><progress id="sidebarStorageBar" max="100" value="0" aria-label="Использование личной квоты"></progress><p id="sidebarStorageValue" class="muted small" role="status">Подсчёт места…</p><p id="sidebarStorageNote" class="muted small"></p></div>
         </aside>
         <main class="content" id="mainContent">
         <section id="page-home" class="page active">
-          <header class="page-heading">
-            <h1>Лента подписок</h1>
-            <button type="button" class="btn subtle" id="homeFeedRefresh" hidden><span class="glyph refresh" aria-hidden="true"></span> Обновить</button>
+          <header class="page-heading feed-heading">
+            <div><h1 id="homeFeedTitle">Лента</h1><p id="homeFeedScope" class="muted small"></p></div>
+            <div class="page-actions">
+              <button type="button" class="btn subtle mobile-only" id="openFeedSources"><span class="glyph person" aria-hidden="true"></span> Авторы</button>
+              <button type="button" class="btn subtle" id="homeFeedArchive" hidden><span class="glyph archive" aria-hidden="true"></span> Архивировать</button>
+              <button type="button" class="icon-btn" id="homeFeedRefresh" aria-label="Обновить ленту" title="Обновить ленту" hidden><span class="glyph refresh" aria-hidden="true"></span></button>
+            </div>
           </header>
-          <div id="homeFeedFilters" class="feed-filters" hidden>
-            <button type="button" class="feed-chip" id="homeFeedAll" aria-pressed="true">Все подписки</button>
-            <button type="button" class="feed-chip" id="homeFeedPick" aria-haspopup="dialog"><span class="glyph sliders" aria-hidden="true"></span> <span id="homeFeedPickLabel">Выбрать авторов</span></button>
-            <div id="homeFeedAuthors" class="feed-author-chips" aria-label="Быстрый выбор автора"></div>
-          </div>
-          <p id="homeFeedStatus" class="muted small feed-status" role="status">Проверяем подключение к Boosty…</p>
+          <p id="homeFeedStatus" class="muted small feed-status" role="status">Загружаем авторов…</p>
           <div id="homeFeedEmpty" class="card feed-empty" hidden>
             <span class="feed-empty-icon glyph home" aria-hidden="true"></span>
             <div><h2 id="homeFeedEmptyTitle"></h2><p id="homeFeedEmptyText" class="muted"></p></div>
             <div class="page-actions">
-              <button type="button" class="btn primary" data-go="boosty" id="homeFeedConnect">Аккаунт Boosty</button>
-              <button type="button" class="btn subtle" data-go="browse" id="homeFeedBrowse">Найти автора</button>
+              <button type="button" class="btn primary" data-settings-jump="boosty" id="homeFeedConnect">Аккаунт Boosty</button>
+              <button type="button" class="btn subtle" id="homeFeedBrowse">Найти автора</button>
             </div>
           </div>
           <div id="homeFeedResults" class="feed-grid home-feed-grid"></div>
@@ -173,7 +171,7 @@
         </section>
         <section id="page-browse" class="page">
           <div id="browseListing">
-            <header class="page-heading"><h1>Публикации Boosty</h1></header>
+            <header class="page-heading"><h1>Архивирование автора</h1></header>
             <section class="card feed-panel" aria-label="Поиск публикаций по автору">
               <div class="browse-search">
                 <form id="feedForm" class="search-inline" role="search">
@@ -215,26 +213,6 @@
               </details>
             </div>
             <div id="commentsArea" class="comments-area"></div>
-          </section>
-        </section>
-        <section id="page-authors" class="page">
-          <header class="page-heading"><h1>Авторы Boosty</h1><div class="page-actions">
-            <button class="btn subtle" type="button" id="openAuthorEntry">Добавить автора</button>
-            <button id="pickSubscriptions" class="btn primary" type="button">Выбрать из подписок Boosty</button>
-          </div></header>
-          <section class="card author-panel">
-            <h2>Избранное и сохранённые авторы</h2>
-            <div id="savedAuthors" class="author-list"></div>
-          </section>
-          <section class="card author-panel">
-            <div class="panel-head"><h2>Синхронизация авторов</h2><button id="refreshImports" class="btn subtle" type="button">Обновить</button></div>
-            <div class="page-actions">
-              <button id="syncAllAuthors" class="btn primary" type="button">Синхронизировать всё</button>
-              <button id="enableAllSync" class="btn subtle" type="button">Включить автосинхронизацию</button>
-              <button id="disableAllSync" class="btn subtle" type="button">Отключить автосинхронизацию</button>
-            </div>
-            <p id="syncSummary" class="muted small" role="status"></p>
-            <div id="authorImports" class="job-list"></div>
           </section>
         </section>
         <section id="page-library" class="page">
@@ -299,8 +277,71 @@
             </div>
           </div>
         </section>
-        <section id="page-boosty" class="page">
-          <header class="page-heading"><h1>Аккаунт Boosty</h1></header>
+        <section id="page-settings" class="page"><div class="page-heading"><h1>Настройки</h1></div>
+          <div id="adminControlPanel">
+            <div id="adminPolicyFeedback" class="inline-status" hidden>
+              <p id="adminPolicyStatus" class="muted" role="status">Загрузка настроек…</p>
+              <button id="adminRetryPolicy" type="button" class="btn subtle" hidden>Повторить</button>
+            </div>
+            <div id="adminSettingsLayout" class="settings-layout">
+              <aside class="settings-index">
+                <button type="button" class="btn subtle settings-index-toggle" id="settingsIndexToggle" aria-expanded="false" aria-controls="settingsMenu"><span id="settingsCurrentTitle">Обзор</span><span class="glyph menu" aria-hidden="true"></span></button>
+                <div class="settings-menu card" id="settingsMenu">
+                  <label class="input-icon settings-search"><span class="glyph search" aria-hidden="true"></span><input id="settingsSearch" type="search" aria-label="Поиск по настройкам" placeholder="Найти настройку" autocomplete="off"></label>
+                  <nav class="settings-nav" aria-label="Разделы настроек">
+                    <div class="settings-group">
+                      <button type="button" data-settings="overview" aria-controls="settingsOverview" aria-current="true"><span class="glyph home" aria-hidden="true"></span>Обзор</button>
+                    </div>
+                    <div class="settings-group">
+                      <h2>Личное</h2>
+                      <button type="button" data-settings="profile" aria-controls="settingsProfile"><span class="glyph person" aria-hidden="true"></span>Мой профиль</button>
+                      <button type="button" data-settings="boosty" aria-controls="settingsBoosty"><span class="glyph link" aria-hidden="true"></span>Аккаунт Boosty</button>
+                      <button type="button" data-settings="authors" aria-controls="settingsAuthors"><span class="glyph star" aria-hidden="true"></span>Авторы ленты</button>
+                      <button type="button" data-settings="automation" aria-controls="settingsAutomation"><span class="glyph clock" aria-hidden="true"></span>Автоматизация</button>
+                    </div>
+                    <div class="settings-group">
+                      <h2>Система</h2>
+                      <button type="button" data-settings="storage" aria-controls="settingsStorage"><span class="glyph archive" aria-hidden="true"></span>Хранилище</button>
+                      <button type="button" data-settings="performance" aria-controls="settingsPerformance" data-admin-only hidden><span class="glyph download" aria-hidden="true"></span>Производительность</button>
+                      <button type="button" data-settings="video" aria-controls="settingsVideo" data-admin-only hidden><span class="glyph play" aria-hidden="true"></span>Видео</button>
+                      <button type="button" data-settings="updates" aria-controls="settingsUpdates" data-admin-only hidden><span class="glyph refresh" aria-hidden="true"></span>Обновления</button>
+                    </div>
+                    <div class="settings-group">
+                      <h2>Управление</h2>
+                      <button type="button" data-settings="users" aria-controls="settingsUsers" data-admin-only hidden><span class="glyph person" aria-hidden="true"></span>Пользователи</button>
+                      <button type="button" data-settings="access" aria-controls="settingsAccess"><span class="glyph gear" aria-hidden="true"></span>Доступ</button>
+                      <button type="button" data-settings="events" aria-controls="settingsEvents"><span class="glyph post" aria-hidden="true"></span>Журнал событий</button>
+                    </div>
+                  </nav>
+                  <p id="settingsSearchEmpty" class="muted small" hidden>Ничего не найдено</p>
+                </div>
+              </aside>
+              <div class="settings-content">
+                <section class="settings-section settings-overview" id="settingsOverview" data-settings-panel="overview" aria-labelledby="overviewTitle">
+                  <h3 id="overviewTitle">Обзор</h3>
+                  <div class="settings-overview-grid">
+                    <button class="settings-overview-tile card" type="button" data-settings-jump="boosty">
+                      <span class="tile-icon" aria-hidden="true"><span class="glyph link"></span></span><span><strong>Аккаунт Boosty</strong><small id="settingsBoostySummary">Проверяем подключение…</small></span><span class="glyph arrow-right" aria-hidden="true"></span>
+                    </button>
+                    <button class="settings-overview-tile card" type="button" data-settings-jump="authors">
+                      <span class="tile-icon" aria-hidden="true"><span class="glyph star"></span></span><span><strong>Авторы ленты</strong><small id="settingsAuthorsSummary">Подписки и выбранные авторы</small></span><span class="glyph arrow-right" aria-hidden="true"></span>
+                    </button>
+                    <button class="settings-overview-tile card" type="button" data-settings-jump="automation">
+                      <span class="tile-icon" aria-hidden="true"><span class="glyph clock"></span></span><span><strong>Автоматизация</strong><small id="settingsSyncSummary">Параметры архивации</small></span><span class="glyph arrow-right" aria-hidden="true"></span>
+                    </button>
+                    <button class="settings-overview-tile card" type="button" data-settings-jump="storage">
+                      <span class="tile-icon" aria-hidden="true"><span class="glyph archive"></span></span><span><strong>Хранилище</strong><small id="settingsStorageSummary">Подсчитываем место…</small></span><span class="glyph arrow-right" aria-hidden="true"></span>
+                    </button>
+                    <button class="settings-overview-tile card" type="button" data-settings-jump="updates" data-admin-only hidden>
+                      <span class="tile-icon" aria-hidden="true"><span class="glyph refresh"></span></span><span><strong>Обновления</strong><small id="settingsUpdateSummary">Канал и расписание</small></span><span class="glyph arrow-right" aria-hidden="true"></span>
+                    </button>
+                    <button class="settings-overview-tile card" type="button" data-settings-jump="events">
+                      <span class="tile-icon" aria-hidden="true"><span class="glyph post"></span></span><span><strong>Журнал событий</strong><small>Загрузки и изменения архивов</small></span><span class="glyph arrow-right" aria-hidden="true"></span>
+                    </button>
+                  </div>
+                </section>
+                <section class="settings-section card" id="settingsBoosty" data-settings-panel="boosty" aria-labelledby="boostyTitle" hidden>
+                  <h3 id="boostyTitle">Аккаунт Boosty</h3>
           <section class="card connection-card">
             <div class="connection-top">
               <div class="connection-mark"><span class="glyph link" aria-hidden="true"></span></div>
@@ -319,9 +360,30 @@
             <button class="btn subtle" type="button" data-go="home">К ленте подписок</button>
             <button id="pickSubscriptionsFromBoosty" class="btn subtle" type="button">Создать архивы подписок</button>
           </div>
-        </section>
-        <section id="page-events" class="page">
-          <header class="page-heading"><h1>Журнал событий</h1><div class="page-actions">
+                </section>
+                <section class="settings-section card" id="settingsAuthors" data-settings-panel="authors" aria-labelledby="authorsTitle" hidden>
+                  <header class="settings-section-head"><h3 id="authorsTitle">Авторы ленты</h3><div class="page-actions">
+            <button class="btn subtle" type="button" id="openAuthorEntry">Добавить автора</button>
+            <button id="pickSubscriptions" class="btn primary" type="button">Выбрать из подписок Boosty</button>
+          </div></header>
+          <section class="card author-panel">
+            <h2>Избранное и сохранённые авторы</h2>
+            <div id="savedAuthors" class="author-list"></div>
+          </section>
+          <section class="card author-panel">
+            <div class="panel-head"><h2>Синхронизация авторов</h2><button id="refreshImports" class="btn subtle" type="button">Обновить</button></div>
+            <div class="page-actions">
+              <button id="syncAllAuthors" class="btn primary" type="button">Синхронизировать всё</button>
+              <button id="enableAllSync" class="btn subtle" type="button">Включить автосинхронизацию</button>
+              <button id="disableAllSync" class="btn subtle" type="button">Отключить автосинхронизацию</button>
+            </div>
+            <p id="syncSummary" class="muted small" role="status"></p>
+            <div id="authorImports" class="job-list"></div>
+          </section>
+                  <div class="settings-block"><h4>Выбор для ленты</h4><p id="feedSelectionSettings" class="muted small"></p><div class="page-actions"><button type="button" class="btn subtle" id="resetFeedSelection">Выбирать мои подписки автоматически</button><button type="button" class="btn subtle" id="settingsOpenFeedSources">Открыть список авторов</button></div></div>
+                </section>
+                <section class="settings-section card" id="settingsEvents" data-settings-panel="events" aria-labelledby="eventsTitle" hidden>
+                  <header class="settings-section-head"><h3 id="eventsTitle">Журнал событий</h3><div class="page-actions">
             <button id="refreshJobEvents" class="btn subtle" type="button">Обновить</button>
             <a id="exportJobEvents" class="btn subtle" href="/api/events/export" download="job-events.csv">CSV</a>
           </div></header>
@@ -336,26 +398,8 @@
             <div id="jobEventList" class="job-event-list"></div>
             <div class="catalog-pagination"><button id="jobEventPrev" class="btn subtle" type="button">Назад</button><span id="jobEventPage" class="muted small"></span><button id="jobEventNext" class="btn subtle" type="button">Далее</button></div>
           </div>
-        </section>
-        <section id="page-settings" class="page"><div class="page-heading"><h1>Настройки</h1></div>
-          <div id="adminControlPanel">
-            <div id="adminPolicyFeedback" class="inline-status" hidden>
-              <p id="adminPolicyStatus" class="muted" role="status">Загрузка настроек…</p>
-              <button id="adminRetryPolicy" type="button" class="btn subtle" hidden>Повторить</button>
-            </div>
-            <div id="adminSettingsLayout" class="settings-layout">
-              <nav class="settings-nav card" aria-label="Разделы настроек">
-                <button type="button" data-settings="profile" aria-controls="settingsProfile">Мой профиль</button>
-                <button type="button" data-settings="automation" aria-current="true" aria-controls="settingsAutomation">Автоматизация</button>
-                <button type="button" data-settings="storage" data-admin-only hidden aria-controls="settingsStorage">Хранилище</button>
-                <button type="button" data-settings="updates" data-admin-only hidden aria-controls="settingsUpdates">Обновления</button>
-                <button type="button" data-settings="performance" data-admin-only hidden aria-controls="settingsPerformance">Производительность</button>
-                <button type="button" data-settings="video" data-admin-only hidden aria-controls="settingsVideo">Видео</button>
-                <button type="button" data-settings="users" data-admin-only hidden aria-controls="settingsUsers">Пользователи</button>
-                <button type="button" data-settings="access" aria-controls="settingsAccess">Доступ</button>
-              </nav>
-              <div class="settings-content card">
-                <section class="settings-section" id="settingsProfile" data-settings-panel="profile" aria-labelledby="profileTitle" hidden>
+                </section>
+                <section class="settings-section card" id="settingsProfile" data-settings-panel="profile" aria-labelledby="profileTitle" hidden>
                   <h3 id="profileTitle" tabindex="-1">Мой профиль</h3>
                   <div class="theme-settings"><label for="appTheme">Тема оформления</label><select id="appTheme"><option value="dark">Тёмная</option><option value="light">Светлая</option><option value="system">Как в системе</option></select><p class="muted small">Применяется сразу и сохраняется в этом браузере.</p></div>
                   <button id="pwaInstallApp" class="btn subtle pwa-install-button" type="button" hidden>Установить приложение</button>
@@ -372,7 +416,7 @@
               <p id="profileStatus" class="muted small" role="status"></p>
             </form>
                 </section>
-                <section class="settings-section" id="settingsAutomation" data-settings-panel="automation" aria-labelledby="automationTitle">
+                <section class="settings-section card" id="settingsAutomation" data-settings-panel="automation" aria-labelledby="automationTitle" hidden>
                   <h3 id="automationTitle">Архивация по умолчанию</h3>
                   <div id="archivePreferences"><p class="muted">Вы сможете изменить эти параметры перед каждой загрузкой.</p><div class="check-grid"><label class="check"><input id="optionComments" type="checkbox" checked><span><strong>Комментарии и ответы</strong><small>Сохранить всю доступную историю обсуждений</small></span></label><label class="check"><input id="optionFiles" type="checkbox" checked><span><strong>Прикреплённые файлы</strong><small>Документы, архивы и другие вложения</small></span></label><label class="check"><input id="optionVideo" type="checkbox" checked><span><strong>Видео</strong><small>Скачать доступные видеофайлы</small></span></label><label class="check"><input id="optionAudio" type="checkbox" checked><span><strong>Аудио</strong><small>Сохранить аудиозаписи</small></span></label><label class="check"><input id="optionSync" type="checkbox"><span><strong>Автосинхронизация</strong><small>Обновлять копии и находить новые посты по расписанию сервера</small></span></label></div><p class="muted small">Личные параметры сохраняются автоматически в этом браузере.</p></div>
                   <div id="adminAutomationControls" class="settings-admin-group" hidden>
@@ -385,8 +429,10 @@
             </div>
                   </div>
                 </section>
-                <section class="settings-section" id="settingsStorage" data-settings-panel="storage" aria-labelledby="storageTitle" hidden>
-                  <h3 id="storageTitle">Хранилище архивов</h3>
+                <section class="settings-section card" id="settingsStorage" data-settings-panel="storage" aria-labelledby="storageTitle" hidden>
+                  <h3 id="storageTitle">Хранилище</h3>
+                  <div class="settings-block personal-storage"><h4>Личный архив</h4><progress id="settingsStorageMeter" class="quota-meter" max="100" value="0" aria-label="Использование личной квоты"></progress><p id="settingsStorageDetail" class="muted small" role="status"></p></div>
+                  <div id="adminStorageControls" hidden>
             <div class="policy-controls">
               <label>Сжатие текста и метаданных
                 <select id="adminCompressionLevel"><option value="0">Без сжатия</option><option value="1">Zstd 1 — быстро</option><option value="3" selected>Zstd 3 — рекомендуемый баланс</option><option value="9">Zstd 9 — экономный</option><option value="15">Zstd 15 — медленный, высокая плотность</option></select>
@@ -416,8 +462,9 @@
             </div>
             <div class="video-diagnostic-tools"><button class="btn subtle" type="button" id="adminTrashStatusRefresh">Обновить сведения о корзине</button><button class="btn danger-outline" type="button" id="adminTrashCleanupNow">Очистить просроченное сейчас</button></div>
             <div id="adminTrashReport" class="video-diagnostics" role="status"></div>
+                </div>
                 </section>
-                <section class="settings-section updates-panel" id="settingsUpdates" data-settings-panel="updates" aria-labelledby="updatesTitle" hidden>
+                <section class="settings-section card updates-panel" id="settingsUpdates" data-settings-panel="updates" aria-labelledby="updatesTitle" hidden>
                   <div class="update-card">
                     <header class="update-heading">
                       <span class="update-symbol" aria-hidden="true"><span class="glyph download"></span></span>
@@ -472,8 +519,9 @@
                     </div>
                   </details>
                 </section>
-                <section class="settings-section" id="settingsPerformance" data-settings-panel="performance" aria-labelledby="performanceTitle" hidden>
+                <section class="settings-section card" id="settingsPerformance" data-settings-panel="performance" aria-labelledby="performanceTitle" hidden>
                   <h3 id="performanceTitle">Производительность загрузок</h3>
+                  <div class="settings-block"><h4>Профиль загрузки</h4><div class="page-actions" aria-label="Профили скорости"><button type="button" class="btn subtle" data-download-preset="quiet">Щадящий</button><button type="button" class="btn subtle" data-download-preset="balanced">Сбалансированный</button><button type="button" class="btn subtle" data-download-preset="fast">Параллельный</button></div></div>
                   <div class="policy-controls">
                     <label>Качество скачиваемого видео<select id="adminDownloadQuality"><option value="best">Лучшее доступное</option><option value="ultra_hd">Ultra HD</option><option value="full_hd">Full HD</option><option value="high">Высокое</option><option value="medium">Среднее</option><option value="low">Низкое</option><option value="tiny">Минимальное</option></select><small>Если выбранное качество недоступно, используется ближайшее меньшее; если его нет, видео пропускается. Не влияет на перекодирование.</small></label>
                     <label>Общая скорость загрузки, КиБ/с<input id="adminDownloadRate" type="number" min="0" max="1048576" step="1" value="0"><small>0 — без ограничения. От 64 КиБ/с. Общий лимит архивных загрузок, включая HLS/DASH; действует и на текущие задания. Не ограничивает просмотр и выдачу архивов.</small></label>
@@ -481,7 +529,7 @@
               <label>Потоки загрузки HLS/DASH<select id="adminSegmentWorkers"><option value="0">По настройкам сервера (по умолчанию 1)</option><option value="1">1 — минимальная нагрузка</option><option value="2">2 — параллельная загрузка (экспериментально)</option><option value="3">Автоматически — 1 или 2 по ресурсам</option></select><small>Применяется к новым заданиям архивирования. При малом остатке лимита используется один поток. Не относится к перекодированию.</small></label>
                   </div>
                 </section>
-                <section class="settings-section" id="settingsVideo" data-settings-panel="video" aria-labelledby="videoTitle" hidden>
+                <section class="settings-section card" id="settingsVideo" data-settings-panel="video" aria-labelledby="videoTitle" hidden>
                   <h3 id="videoTitle">Загрузка и обработка видео</h3>
             <div class="policy-controls">
 
@@ -515,13 +563,13 @@
             <button class="btn subtle" id="adminVideoConvert" type="button">Добавить видео в очередь</button>
             <div id="adminVideoTasks" class="video-diagnostics"></div>
                 </section>
-                <section class="settings-section" id="settingsUsers" data-settings-panel="users" aria-labelledby="usersTitle" hidden>
+                <section class="settings-section card" id="settingsUsers" data-settings-panel="users" aria-labelledby="usersTitle" hidden>
                   <div class="panel-head"><div><h3 id="usersTitle">Пользователи</h3><p class="muted small">Личные квоты и использование библиотеки. История версий учитывается отдельно.</p></div><button id="refreshUsersStorage" class="btn subtle" type="button">Обновить</button></div>
                   <div id="usersStorageReport" class="user-storage-list"></div>
                   <p class="muted small">Пустое поле — лимит сервера; 0 — без ограничения. Лимит применяется к новым заданиям и не удаляет уже сохранённые данные.</p>
                   <button class="btn subtle" id="manageUserPermissions" type="button">Настроить права пользователей</button>
                 </section>
-                <section class="settings-section" id="settingsAccess" data-settings-panel="access" aria-label="Доступ" hidden>
+                <section class="settings-section card" id="settingsAccess" data-settings-panel="access" aria-label="Доступ" hidden>
                   <div id="adminAccessControls" hidden><h3 id="accessTitle">Разрешения по умолчанию</h3><p class="muted small">Действуют для обычных пользователей, если для них не заданы персональные исключения. Администратор имеет все права.</p>
             <div id="adminDefaults" class="check-grid policy-grid"></div>
             <div class="panel-head user-policy-heading"><div><h3>Индивидуальные разрешения</h3><p class="muted small">Выберите участника и укажите, какие функции ему разрешены или запрещены.</p></div></div>
@@ -530,7 +578,7 @@
             <button class="btn subtle" id="saveUserRights" disabled>Сохранить права участника</button></div>
                   <div id="myRightsCard" hidden><h3>Доступные функции</h3><p class="muted small">Доступом и ограничениями управляет администратор сервера.</p><div id="myRights" class="user-permission-grid"></div></div>
                 </section>
-                <div class="settings-save" id="settingsServerSave" hidden><button class="btn primary" id="adminSavePolicy" type="button" disabled>Сохранить настройки сервера</button></div>
+                <div class="settings-save card" id="settingsServerSave" hidden><p id="settingsSaveStatus" class="muted small" role="status"></p><div class="page-actions"><button id="settingsDiscardChanges" type="button" class="btn subtle" hidden>Отменить изменения</button><button id="adminSavePolicy" type="button" class="btn primary" disabled>Сохранить настройки</button></div></div>
               </div>
             </div>
           </div>
@@ -547,15 +595,6 @@
     <div class="update-actions">
       <button id="cancelUpdateAction" class="btn subtle" type="button" autofocus>Отмена</button>
       <button id="confirmUpdateAction" class="btn primary" type="button"></button>
-    </div>
-  </dialog>
-  <dialog id="homeFeedDialog" class="modal card" aria-labelledby="homeFeedDialogTitle">
-    <div class="panel-head"><h2 id="homeFeedDialogTitle">Авторы в ленте</h2><button id="homeFeedClose" class="icon-btn" type="button" aria-label="Закрыть"><span class="glyph close" aria-hidden="true"></span></button></div>
-    <input id="homeFeedAuthorSearch" type="search" placeholder="Найти подписку" aria-label="Поиск по подпискам" autofocus>
-    <div id="homeFeedChoices" class="subscription-list"></div>
-    <div class="page-actions">
-      <button id="homeFeedClear" class="btn subtle" type="button">Снять выбор</button>
-      <button id="homeFeedApply" class="btn primary" type="button">Показать выбранных</button>
     </div>
   </dialog>
   <dialog id="postEntryDialog" class="modal card drawer" aria-labelledby="postEntryTitle">
@@ -632,6 +671,7 @@
   <script src="/ui/library.js" defer></script>
   <script src="/ui/subscriptions.js" defer></script>
   <script src="/ui/admin.js" defer></script>
+  <script src="/ui/settings.js" defer></script>
   <script src="/ui/pwa.js" defer></script>
 </body>
 </html>

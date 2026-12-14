@@ -21,6 +21,10 @@ let currentPolicy=null;
 let policyLoading = false;
 let adminUserRows=[];
 let editedOverrides={};
+let policyDraftDefaults = {};
+let policyBaseline;
+let policySaving = false;
+let policySaveMessage = '';
 
 function permissionValue(k){return state.user?.admin || Boolean(state.user?.permissions?.[k])}
 function updatePermissionUI(){
@@ -30,7 +34,7 @@ function updatePermissionUI(){
     const navButton=document.querySelector(`[data-page="${page}"]`);
     if(navButton)navButton.hidden=!can(key);
   }
-  $('headerAuthorSearch').hidden = $('downloadAddPost').hidden = !can('browsePosts');
+  $('feedSources').hidden = $('downloadAddPost').hidden = !can('browsePosts');
   const pick=can('importAuthors');
   $('pickSubscriptions').hidden=!pick;
   $('pickSubscriptionsFromBoosty').hidden=!pick;
@@ -67,6 +71,55 @@ function flagControl(key,value,change){
   const detail=el('span');detail.append(text('strong',capabilityLabels[key][0]));detail.append(text('small',capabilityLabels[key][1]));
   line.append(checkbox,detail);return line;
 }
+function applyAdminPolicy(p) {
+  $('adminRegistration').checked=p.registrationOpen;
+  $('adminSyncHours').value=String(p.syncIntervalHours);
+  $('adminMaxScan').value=String(p.maxScanPosts);
+  $('adminMaxImport').value=String(p.maxImportPosts);
+  $('adminCompressionLevel').value=String(p.compressionLevel);
+  $('adminDeduplicateMedia').checked=p.deduplicateMedia;
+  $('adminMinFreeGiB').value=String(p.minFreeGiB??1);
+  $('adminMaxUserGiB').value=String(p.maxUserGiB??0);
+  $('adminDownloadQuality').value=p.downloadQuality||'best';
+  $('adminArchiveWorkers').value=String(p.archiveWorkers??1);
+  $('adminDownloadRate').value=String(p.downloadRateKiB??0);
+  $('adminSegmentWorkers').value=String(p.segmentWorkers??0);
+  $('adminRevisionLimit').value=String(p.revisionLimit??8);
+  $('adminRevisionMaxGiB').value=String(p.revisionMaxGiB??0);
+  const trash=p.trash||{};
+  $('adminTrashAutoPurge').checked=Boolean(trash.autoPurge);
+  $('adminTrashRetentionDays').value=String(trash.retentionDays??30);
+  const updates = p.updates || {};
+  $('adminUpdateChannel').value = updates.channel==='stable' ? 'stable' : 'dev';
+  const interval = $('adminUpdateInterval');
+  interval.querySelector('[data-saved-interval]')?.remove();
+  const seconds = String(updates.checkSeconds ?? Math.min(updates.checkHours ?? 24, 24) * 3600);
+  if (![...interval.options].some(option => option.value === seconds)) {
+    const label = Number(seconds) % 60 === 0 ? `${Number(seconds) / 60} мин` : `${seconds} сек`;
+    const option = new Option(`Раз в ${label}`, seconds);
+    option.dataset.savedInterval = '';
+    interval.add(option);
+  }
+  interval.value = seconds;
+  $('updateScheduleSummary').textContent = `${interval.selectedOptions[0].text} · ${updates.autoApply ? 'Автоустановка включена' : 'Установка вручную'}`;
+  $('adminAutoApplyUpdates').checked = Boolean(updates.autoApply);
+  const v=p.video||{};
+  $('adminVideoEnabled').checked=Boolean(v.enabled);
+  $('adminVideoAutomatic').checked=Boolean(v.automatic);
+  $('adminVideoBackend').value=v.backend||'auto';
+  $('adminVideoCodec').value=v.codec||'h264';
+  $('adminVideoQuality').value=String(v.quality||26);
+  $('adminVideoHeight').value=String(v.maxHeight??1080);
+  $('adminVideoFallback').checked=Boolean(v.fallbackCpu);
+  $('adminVideoOnlySmaller').checked=Boolean(v.onlySmaller);
+
+  policyDraftDefaults = {...p.defaults};
+  $('adminDefaults').replaceChildren();
+  for(const key of Object.keys(capabilityLabels)){
+    $('adminDefaults').append(flagControl(key,p.defaults[key],checked=>{policyDraftDefaults[key]=checked}));
+  }
+  policyBaseline = readAdminPolicyForm();
+}
 async function loadAdminPanel(){
   if (!state.user?.admin || policyLoading) return;
   policyLoading = true;
@@ -80,64 +133,18 @@ async function loadAdminPanel(){
     const [p, users] = await Promise.all([
       api('/api/admin/policy', {signal}), api('/api/admin/users', {signal})
     ]);
-    currentPolicy=p;adminUserRows=users;
-    $('adminRegistration').checked=p.registrationOpen;
-    $('adminSyncHours').value=String(p.syncIntervalHours);
-    $('adminMaxScan').value=String(p.maxScanPosts);
-    $('adminMaxImport').value=String(p.maxImportPosts);
-    $('adminCompressionLevel').value=String(p.compressionLevel);
-    $('adminDeduplicateMedia').checked=p.deduplicateMedia;
-    $('adminMinFreeGiB').value=String(p.minFreeGiB??1);
-    $('adminMaxUserGiB').value=String(p.maxUserGiB??0);
-    $('adminDownloadQuality').value=p.downloadQuality||'best';
-    $('adminArchiveWorkers').value=String(p.archiveWorkers??1);
-    $('adminDownloadRate').value=String(p.downloadRateKiB??0);
-    $('adminSegmentWorkers').value=String(p.segmentWorkers??0);
-    $('adminRevisionLimit').value=String(p.revisionLimit??8);
-    $('adminRevisionMaxGiB').value=String(p.revisionMaxGiB??0);
-    loadAdminStorage();
-    loadAdminSQLite();
-    const trash=p.trash||{};
-    $('adminTrashAutoPurge').checked=Boolean(trash.autoPurge);
-    $('adminTrashRetentionDays').value=String(trash.retentionDays??30);
-    loadAdminTrash();
-    const updates = p.updates || {};
-    $('adminUpdateChannel').value = updates.channel==='stable' ? 'stable' : 'dev';
-    const interval = $('adminUpdateInterval');
-    interval.querySelector('[data-saved-interval]')?.remove();
-    const seconds = String(updates.checkSeconds ?? Math.min(updates.checkHours ?? 24, 24) * 3600);
-    if (![...interval.options].some(option => option.value === seconds)) {
-      const label = Number(seconds) % 60 === 0 ? `${Number(seconds) / 60} мин` : `${seconds} сек`;
-      const option = new Option(`Раз в ${label}`, seconds);
-      option.dataset.savedInterval = '';
-      interval.add(option);
+    if (!policyChangeCount()) {
+      currentPolicy = p;
+      applyAdminPolicy(p);
     }
-    interval.value = seconds;
-    $('updateScheduleSummary').textContent = `${interval.selectedOptions[0].text} · ${updates.autoApply ? 'Автоустановка включена' : 'Установка вручную'}`;
-    $('adminAutoApplyUpdates').checked = Boolean(updates.autoApply);
-    loadAdminUpdates();
-    const v=p.video||{};
-    $('adminVideoEnabled').checked=Boolean(v.enabled);
-    $('adminVideoAutomatic').checked=Boolean(v.automatic);
-    $('adminVideoBackend').value=v.backend||'auto';
-    $('adminVideoCodec').value=v.codec||'h264';
-    $('adminVideoQuality').value=String(v.quality||26);
-    $('adminVideoHeight').value=String(v.maxHeight??1080);
-    $('adminVideoFallback').checked=Boolean(v.fallbackCpu);
-    $('adminVideoOnlySmaller').checked=Boolean(v.onlySmaller);
-    loadVideoReport(false);
-
-    $('adminDefaults').replaceChildren();
-    for(const key of Object.keys(capabilityLabels)){
-      $('adminDefaults').append(flagControl(key,p.defaults[key],checked=>{currentPolicy.defaults[key]=checked}));
-    }
+    adminUserRows = users;
     const selected=$('adminUserPicker').value;
     $('adminUserPicker').replaceChildren();
     for(const u of users){if(u.admin)continue;const opt=el('option');opt.value=u.id;opt.textContent=u.username;$('adminUserPicker').append(opt)}
     if(users.some(u=>u.id===selected&&!u.admin))$('adminUserPicker').value=selected;
     selectPolicyUser();
-    $('adminSavePolicy').disabled = false;
     renderSettingsVisibility();
+    if (['video', 'storage', 'updates', 'users'].includes(activeSettings)) refreshSettingsSection();
   } catch (error) {
     if (initialLoad) {
       $('adminPolicyStatus').textContent = error.message;
@@ -166,10 +173,8 @@ function selectPolicyUser(){
     row.append(select);list.append(row);
   }
 }
-async function savePolicy(){
-  if(!currentPolicy)return;
-  const button=$('adminSavePolicy');button.disabled=true;
-  const data={defaults:currentPolicy.defaults,registrationOpen:$('adminRegistration').checked,
+function readAdminPolicyForm() {
+  return {defaults:{...policyDraftDefaults},registrationOpen:$('adminRegistration').checked,
     syncIntervalHours:Number($('adminSyncHours').value),maxScanPosts:Number($('adminMaxScan').value),maxImportPosts:Number($('adminMaxImport').value),
     compressionLevel:Number($('adminCompressionLevel').value),deduplicateMedia:$('adminDeduplicateMedia').checked,
     minFreeGiB:Number($('adminMinFreeGiB').value),maxUserGiB:Number($('adminMaxUserGiB').value),revisionLimit:Number($('adminRevisionLimit').value),revisionMaxGiB:Number($('adminRevisionMaxGiB').value),
@@ -179,12 +184,56 @@ async function savePolicy(){
       fallbackCpu:$('adminVideoFallback').checked,onlySmaller:$('adminVideoOnlySmaller').checked},
     updates:{channel:$('adminUpdateChannel').value,channelVersion:1,checkSeconds:Number($('adminUpdateInterval').value),autoApply:$('adminAutoApplyUpdates').checked},
     trash:{autoPurge:$('adminTrashAutoPurge').checked,retentionDays:Number($('adminTrashRetentionDays').value)}};
-  try{
-    currentPolicy=await api('/api/admin/policy',{method:'PUT',body:data});
-    state.user=await api('/api/account');
-    updatePermissionUI();toast('Настройки сервера сохранены.');
-    await loadAdminPanel();refreshOwnStorage(true);
-  }catch(e){toast(e.message,true)}finally{button.disabled=false}
+}
+
+function policyChanges(before, after) {
+  return Object.keys(after).reduce((count, key) => count + (after[key] && typeof after[key] === 'object'
+    ? policyChanges(before[key] || {}, after[key])
+    : Number(before[key] !== after[key])), 0);
+}
+
+function policyChangeCount() {
+  return policyBaseline ? policyChanges(policyBaseline, readAdminPolicyForm()) : 0;
+}
+
+function renderPolicySave() {
+  const count = policyChangeCount();
+  const available = Boolean(state.user?.admin && currentPolicy);
+  $('settingsServerSave').hidden = !available || (!count && !settingsPolicySections.has(activeSettings));
+  $('adminSavePolicy').disabled = policySaving || !count;
+  $('settingsDiscardChanges').hidden = !count;
+  $('settingsDiscardChanges').disabled = policySaving;
+  $('settingsSaveStatus').textContent = policySaving ? 'Сохраняем…' : count ? 'Несохранённые параметры: ' + count : policySaveMessage || 'Настройки сервера сохранены';
+}
+
+async function savePolicy() {
+  if (!currentPolicy || policySaving || !policyChangeCount()) return;
+  const invalid = [...$('adminSettingsLayout').querySelectorAll('input[id^="admin"]')]
+    .find(input => !input.validity.valid && input.type === 'number');
+  if (invalid) {
+    showSettings(invalid.closest('[data-settings-panel]').dataset.settingsPanel, {focus:false, refresh:false});
+    invalid.reportValidity();
+    return;
+  }
+  const data = readAdminPolicyForm();
+  policySaving = true;
+  renderPolicySave();
+  try {
+    currentPolicy = await api('/api/admin/policy', {method:'PUT', body:data});
+    if (policyChanges(data, readAdminPolicyForm())) policyBaseline = data;
+    else applyAdminPolicy(currentPolicy);
+    policySaveMessage = 'Настройки сервера сохранены';
+    toast(policySaveMessage);
+    renderSettingsOverview();
+    settingsChecks.delete(activeSettings);
+    refreshSettingsSection();
+    refreshOwnStorage(true);
+  } catch (error) {
+    toast(error.message, true);
+  } finally {
+    policySaving = false;
+    renderPolicySave();
+  }
 }
 async function saveUserRights(){
   const id=$('adminUserPicker').value;if(!id)return;
@@ -638,7 +687,13 @@ function adminEvents(){
   $('adminVideoSetup').onclick=runVideoSetup;
   $('adminVideoArchive').onchange=selectAdminVideoArchive;
   $('adminVideoConvert').onclick=enqueueAdminVideo;
-  $('adminSavePolicy').onclick=savePolicy;
+  $('adminSavePolicy').onclick = savePolicy;
+  $('settingsDiscardChanges').onclick = () => {
+    if (!currentPolicy || policySaving) return;
+    applyAdminPolicy(currentPolicy);
+    policySaveMessage = 'Изменения отменены';
+    renderPolicySave();
+  };
   $('adminRetryPolicy').onclick = loadAdminPanel;
   $('adminUserPicker').onchange=selectPolicyUser;
   $('saveUserRights').onclick=saveUserRights;
