@@ -743,7 +743,7 @@ async function loadFeed(reset = false, batchScan = false) {
 function showArchiveDialog() {if(!permissionValue('createArchives')){toast('Архивация отключена администратором',true);return}if(!state.post||!state.post.hasAccess){toast('Сначала откройте доступную публикацию',true);return}for(const key of optionNames){const source=$('option'+key),target=$('archive'+key);target.checked=source.checked}$('archiveDialogTitle').textContent='Сохранить «'+(state.post.title||'публикацию')+'»';renderArchiveMediaSelection();openDialog('archiveDialog')}
 async function submitArchive(){const url=state.post?.source;if(!url)return;const button=$('confirmArchive');button.disabled=true;try{const body={url,includeComments:$('archiveComments').checked,includeFiles:$('archiveFiles').checked,includeVideos:$('archiveVideo').checked,includeAudio:$('archiveAudio').checked,autoSync:$('archiveSync').checked,excludedMedia:[...$('archiveMediaSelection').querySelectorAll('input[data-media-key]')].filter(n=>!n.checked).map(n=>n.dataset.mediaKey)};const result=await api('/api/jobs',{method:'POST',body});$('archiveDialog').close();toast(['queued','running'].includes(result.state)?'Публикация в очереди загрузки':'Публикация уже в медиатеке. Настройки существующей копии не изменены.');openLibrary('');refreshJobs()}catch(e){toast(e.message,true)}finally{button.disabled=false}}
 function resetBoostyEntry() {
-  $('copyBoostyAddressLabel').textContent = 'Скопировать ссылку';
+  $('copyBoostyAddressLabel').textContent = 'Скопировать код';
   $('copyBoostyAddressIcon').setAttribute('d', 'M8 8h12v12H8zM16 8V4H4v12h4');
   $('copyBoostyAddressStatus').hidden = true;
   $('copyBoostyAddressStatus').textContent = '';
@@ -787,14 +787,14 @@ async function copyBoostyAddress() {
   button.disabled = true;
   status.hidden = true;
   try {
-    await navigator.clipboard.writeText('https://boosty.to/');
+    await navigator.clipboard.writeText('4321');
     if (!$('boostyEntryDialog').open) return;
     $('copyBoostyAddressLabel').textContent = 'Скопировано';
     $('copyBoostyAddressIcon').setAttribute('d', 'm5 12 4 4L19 6');
   } catch {
-    $('copyBoostyAddressLabel').textContent = 'Скопировать ссылку';
+    $('copyBoostyAddressLabel').textContent = 'Скопировать код';
     $('copyBoostyAddressIcon').setAttribute('d', 'M8 8h12v12H8zM16 8V4H4v12h4');
-    status.textContent = 'Не удалось скопировать ссылку. Откройте Boosty на втором шаге.';
+    status.textContent = 'Не удалось скопировать код. Повторите попытку.';
     status.hidden = false;
   } finally {
     button.disabled = false;
