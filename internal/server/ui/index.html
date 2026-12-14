@@ -609,7 +609,7 @@
     <form id="saveAuthorForm" class="form-grid"><label>Имя автора Boosty<input id="saveAuthorInput" autocomplete="off" required minlength="1" maxlength="128" autofocus></label><button class="btn primary" type="submit">Добавить в избранное</button></form>
   </dialog>
   <dialog id="boostyEntryDialog" class="modal card drawer boosty-connect" aria-labelledby="boostyEntryTitle">
-    <div class="panel-head"><div><h2 id="boostyEntryTitle">Вход в Boosty</h2><p class="muted small">Подключите свой аккаунт для работы с доступными вам публикациями.</p></div><button class="icon-btn" id="closeBoostyEntry" type="button" aria-label="Закрыть"><span class="glyph close" aria-hidden="true"></span></button></div>
+    <div class="panel-head"><div><h2 id="boostyEntryTitle">Войти</h2><p class="muted small">Подключите свой аккаунт для работы с доступными вам публикациями.</p></div><button class="icon-btn" id="closeBoostyEntry" type="button" aria-label="Закрыть"><span class="glyph close" aria-hidden="true"></span></button></div>
     <div class="boosty-connect-step">
       <span class="boosty-step-number" aria-hidden="true">1</span>
       <div>
@@ -637,17 +637,17 @@
     <div class="boosty-connect-step">
       <span class="boosty-step-number" aria-hidden="true">3</span>
       <div>
-        <h3>Подключите свой аккаунт</h3>
+        <h3>Войдите в аккаунт</h3>
         <label for="boostyLoginValue">Ключ доступа</label>
         <div class="boosty-key-row">
           <input id="boostyLoginValue" type="password" autocomplete="off" spellcheck="false" maxlength="65536" placeholder="Вставьте ключ целиком">
-          <button id="pasteBoostyValue" class="btn subtle boosty-paste-button" type="button" aria-label="Вставить из буфера" title="Вставить из буфера"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="3" width="8" height="4" rx="1"/><path d="M8 5H5v16h14V5h-3M9 12h6m-6 4h6"/></svg></button>
+          <button id="pasteBoostyValue" class="btn subtle boosty-paste-button" type="button" aria-label="Вставить" title="Вставить"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="3" width="8" height="4" rx="1"/><path d="M8 5H5v16h14V5h-3M9 12h6m-6 4h6"/></svg></button>
         </div>
         <div class="boosty-login-actions">
           <button id="showBoostyValue" class="btn subtle" type="button" aria-pressed="false">Показать</button>
         </div>
         <p class="muted small">Обычный ключ и ранее сохранённые данные подключения распознаются автоматически. Пароли, коды подтверждения и данные чужих аккаунтов не подходят.</p>
-        <button id="connectBoostyValue" class="btn primary full" type="button">Подключить аккаунт</button>
+        <button id="connectBoostyValue" class="btn primary full" type="button">Войти</button>
         <p id="boostyFeedback" class="error" role="alert"></p>
         <p id="boostyLoginStatus" class="muted small" role="status" aria-live="polite"></p>
       </div>
