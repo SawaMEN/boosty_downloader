@@ -1055,12 +1055,16 @@ body:has(#loginScreen:not([hidden])) .night-sky > .moon { display: none; }
 .session-reload { display: block; margin-top: 12px; font-size: .85rem; color: var(--muted); }
 
 /* Account connection: one linear flow, no import tabs. */
-.boosty-connect-step { display: grid; grid-template-columns: 30px minmax(0, 1fr); gap: 12px; padding-block: 15px; border-bottom: 1px solid var(--stroke); }
-.boosty-step-number { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; border: 1px solid var(--stroke); color: var(--accent); font-weight: 700; }
+.boosty-connect-step { display: grid; grid-template-columns: 28px minmax(0, 1fr); align-items: start; gap: 16px; padding-block: 18px; border-bottom: 1px solid var(--stroke); }
+.boosty-step-number { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 9px; background: color-mix(in srgb, var(--accent) 15%, transparent); color: var(--accent); font-size: .75rem; font-weight: 600; }
 .boosty-connect-step > div { display: grid; gap: 10px; min-width: 0; }
 .boosty-connect-step h3, .boosty-connect-step p { margin: 0; }
-.boosty-connect-step > div > a { justify-self: start; }
+.boosty-connect-step h3 { font-size: .95rem; font-weight: 600; }
+.boosty-connect-step > div > p:not(.error) { color: var(--muted); font-size: .85rem; }
+.boosty-connect-step > div > a, #copyBoostyAddress { justify-self: start; }
 .boosty-connect-step input { width: 100%; min-width: 0; }
+.boosty-key-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: stretch; gap: 8px; }
+.boosty-key-row .boosty-paste-button { min-width: 42px; padding-inline: 10px; justify-content: center; }
 #boostyNoKey > p { margin-block: 10px; }
 #boostyNoKey .btn { margin: 4px 4px 4px 0; white-space: normal; }
 #boostySupportCopyStatus { user-select: text; overflow-wrap: anywhere; }
