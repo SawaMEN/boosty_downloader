@@ -192,22 +192,36 @@
 .feed-heading .mobile-only { display: none; }
 .home-feed-grid { grid-template-columns: repeat(auto-fill, minmax(min(224px, 100%), 1fr)); }
 
-.settings-layout {
-  grid-template-columns: minmax(182px, 220px) minmax(0, 1fr);
-  gap: clamp(12px, 2vw, 24px);
-}
+.settings-layout { grid-template-columns: minmax(0, 1fr); }
 
-.settings-index {
-  position: sticky;
-  top: calc(var(--topbar-height) + 10px);
+.sidebar-menu {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
   min-width: 0;
-  max-height: calc(100dvh - var(--topbar-height) - 24px);
-  overflow: auto;
+  gap: 12px;
 }
-
-.settings-index-toggle { display: none; }
-.settings-menu.card { padding: 9px; }
-.settings-menu .settings-search { margin-bottom: 10px; }
+.settings-menu { overflow-y: auto; overscroll-behavior: contain; }
+.settings-back { flex: none; font-weight: 680; border-bottom-color: var(--glass-edge); }
+.settings-menu .settings-search { flex: none; }
+.settings-mobile-actions { display: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .sidebar.settings-mode .settings-menu:not([hidden]) {
+    animation: settings-menu-in 240ms cubic-bezier(.2,.75,.25,1) both;
+  }
+  .sidebar:not(.settings-mode) .main-menu:not([hidden]) {
+    animation: main-menu-in 240ms cubic-bezier(.2,.75,.25,1) both;
+  }
+  @keyframes settings-menu-in {
+    from { opacity: 0; transform: translateX(14px); }
+    to { opacity: 1; transform: translateX(0); }
+  }
+  @keyframes main-menu-in {
+    from { opacity: 0; transform: translateX(-14px); }
+    to { opacity: 1; transform: translateX(0); }
+  }
+}
 .settings-menu .settings-nav { flex-flow: column nowrap; padding: 0; gap: 0; }
 .settings-group { display: grid; gap: 3px; }
 .settings-group + .settings-group { padding-top: 10px; margin-top: 8px; border-top: 1px solid var(--glass-edge); }
@@ -267,18 +281,13 @@
   background: var(--glass-raised);
 }
 
-@media (max-width: 1080px) {
-  .settings-layout { grid-template-columns: minmax(0, 1fr); }
-  .settings-index { position: static; max-height: none; overflow: visible; }
-  .settings-index-toggle { display: flex; justify-content: space-between; width: 100%; }
-  .settings-menu:not(.expanded) { display: none; }
-  .settings-menu { margin-top: 8px; max-height: 60dvh; overflow: auto; }
-}
-
 @media (max-width: 760px) {
   .workspace { padding-inline: 13px; }
   .sidebar { display: none; inset: 0 auto 0 0; width: min(320px, 90vw); height: 100dvh; padding: 12px 10px max(12px, env(safe-area-inset-bottom)); }
   .sidebar.open { display: flex; }
+  #page-settings .page-heading { flex-wrap: wrap; }
+  .settings-mobile-actions.mobile-only { display: flex; flex-wrap: wrap; gap: 8px; width: 100%; }
+  .settings-index-toggle { display: flex; justify-content: space-between; flex: 1; min-width: 0; }
   .sidebar-drawer-head.mobile-only { flex: none; margin-bottom: 0; }
   .feed-heading .mobile-only:not([hidden]) { display: inline-flex; }
   .feed-heading { gap: 8px; }

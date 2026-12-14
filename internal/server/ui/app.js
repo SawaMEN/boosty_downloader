@@ -9,6 +9,8 @@ let postReturnPage = 'browse';
 let postReturnFocus;
 let feedRequest = 0;
 let sessionCheckPending = false;
+let settingsReturnPage = 'home';
+let sidebarReturnFocus;
 let downloadCenterPage = 0;
 let downloadMetricsOK = false;
 let trafficUpdatedAt=0;
@@ -160,14 +162,16 @@ function enterApp({focus = false, page = 'home'} = {}) {
   if (!isSettingsSection('boosty')) refreshBoosty();
   if (state.user.admin) loadAdminUpdates();
 }
-function toggleSidebar(open) {
+function toggleSidebar(open, returnFocus = $('mobileMenu')) {
   const sidebar = $('sidebar');
   sidebar.classList.toggle('open', open);
   $('sidebarBackdrop').hidden = !open;
   $('mobileMenu').setAttribute('aria-expanded', String(open));
+  $('settingsIndexToggle').setAttribute('aria-expanded', String(open && state.page === 'settings'));
   $('mainContent').inert = open;
   document.querySelector('.topbar').inert = open;
   if (open) {
+    sidebarReturnFocus = returnFocus;
     sidebar.setAttribute('role', 'dialog');
     sidebar.setAttribute('aria-modal', 'true');
     $('closeSidebar').focus();
@@ -176,6 +180,23 @@ function toggleSidebar(open) {
     sidebar.removeAttribute('aria-modal');
   }
 }
+function setSidebarMenu(inSettings) {
+  const sidebar = $('sidebar');
+  const next = $(inSettings ? 'settingsMenu' : 'mainMenu');
+  const previous = $(inSettings ? 'mainMenu' : 'settingsMenu');
+  previous.hidden = true;
+  next.hidden = false;
+  sidebar.classList.toggle('settings-mode', inSettings);
+  $('sidebarDrawerTitle').textContent = inSettings ? 'Настройки' : 'Меню';
+  sidebar.setAttribute('aria-label', inSettings ? 'Навигация по настройкам' : 'Навигация');
+  $('mobileMenu').setAttribute('aria-label', inSettings ? 'Меню настроек' : 'Меню');
+}
+
+function closeSettings() {
+  if (state.page !== 'settings') return;
+  if (!nav(settingsReturnPage === 'settings' ? 'home' : settingsReturnPage)) nav('home');
+}
+
 function nav(page, {focus = true, showPost = false, settingsSection} = {}) {
   const legacySection = {profile:'profile', boosty:'boosty', authors:'authors', events:'events'}[page];
   if (legacySection) page = 'settings';
@@ -184,14 +205,23 @@ function nav(page, {focus = true, showPost = false, settingsSection} = {}) {
   const panel = $(`page-${page}`);
   if (!panel || (page === 'browse' && !permissionValue('browsePosts')) || button?.hidden) return;
   const previous = state.page;
+  if (page === 'settings' && previous !== 'settings') {
+    settingsReturnPage = previous || 'home';
+    if (!previous) {
+      try { settingsReturnPage = sessionStorage.getItem('boosty-return-page:' + state.user.id) || 'home'; } catch {}
+    }
+  }
   if (!showPost) closePostView();
   if (previous === 'settings' && page !== 'settings') {
     resetProfileForm();
   }
   state.page = page;
-  if (location.hash === '#library' && page !== 'library') history.replaceState(null, '', location.pathname + location.search);
+  setSidebarMenu(page === 'settings');
+  if ((location.hash === '#library' && page !== 'library') ||
+      (location.hash === '#settingsProfile' && page !== 'settings')) history.replaceState(null, '', location.pathname + location.search);
   try {
     sessionStorage.setItem('boosty-page:' + state.user.id, page);
+    if (page !== 'settings') sessionStorage.setItem('boosty-return-page:' + state.user.id, page);
   } catch {
     // Navigation works even without session storage.
   }
@@ -878,7 +908,7 @@ function events(){
  $('mobileMenu').onclick = () => toggleSidebar(true);
  function closeMobileMenu() {
    toggleSidebar(false);
-   $('mobileMenu').focus();
+   (sidebarReturnFocus || $('mobileMenu')).focus();
  }
  $('closeSidebar').onclick = closeMobileMenu;
  $('sidebarBackdrop').onclick = closeMobileMenu;

@@ -80,9 +80,10 @@
         <button id="sidebarBackdrop" class="sidebar-backdrop" type="button" tabindex="-1" aria-label="Закрыть меню" hidden></button>
         <aside class="sidebar" id="sidebar" aria-label="Навигация">
           <div class="sidebar-drawer-head mobile-only">
-            <strong>Меню</strong>
+            <strong id="sidebarDrawerTitle">Меню</strong>
             <button id="closeSidebar" type="button" class="icon-btn" aria-label="Закрыть меню"><span class="glyph close" aria-hidden="true"></span></button>
           </div>
+          <div class="sidebar-menu main-menu" id="mainMenu">
           <section id="feedSources" class="feed-sources" aria-label="Авторы ленты">
             <div class="feed-source-modes">
               <button type="button" class="nav-item" id="homeFeedAll" aria-pressed="false"><span class="glyph home" aria-hidden="true"></span> Все</button>
@@ -102,6 +103,37 @@
             <button type="button" class="nav-item" data-page="downloads"><span class="glyph download" aria-hidden="true"></span> Загрузки</button>
           </nav>
           <div class="sidebar-storage"><button type="button" class="storage-link" data-settings-jump="storage"><span class="glyph archive" aria-hidden="true"></span> Хранилище</button><progress id="sidebarStorageBar" max="100" value="0" aria-label="Использование личной квоты"></progress><p id="sidebarStorageValue" class="muted small" role="status">Подсчёт места…</p><p id="sidebarStorageNote" class="muted small"></p></div>
+          </div>
+          <div class="sidebar-menu settings-menu" id="settingsMenu" hidden>
+            <button id="settingsBack" type="button" class="nav-item settings-back"><span class="glyph arrow-left" aria-hidden="true"></span>Назад</button>
+            <label class="input-icon settings-search"><span class="glyph search" aria-hidden="true"></span><input id="settingsSearch" type="search" aria-label="Поиск по настройкам" placeholder="Найти настройку" autocomplete="off"></label>
+            <nav class="settings-nav" aria-label="Разделы настроек">
+              <div class="settings-group">
+                <button type="button" data-settings="overview" aria-controls="settingsOverview" aria-current="true"><span class="glyph home" aria-hidden="true"></span>Обзор</button>
+              </div>
+              <div class="settings-group">
+                <h2>Личное</h2>
+                <button type="button" data-settings="profile" aria-controls="settingsProfile"><span class="glyph person" aria-hidden="true"></span>Мой профиль</button>
+                <button type="button" data-settings="boosty" aria-controls="settingsBoosty"><span class="glyph link" aria-hidden="true"></span>Аккаунт Boosty</button>
+                <button type="button" data-settings="authors" aria-controls="settingsAuthors"><span class="glyph star" aria-hidden="true"></span>Авторы ленты</button>
+                <button type="button" data-settings="automation" aria-controls="settingsAutomation"><span class="glyph clock" aria-hidden="true"></span>Автоматизация</button>
+              </div>
+              <div class="settings-group">
+                <h2>Система</h2>
+                <button type="button" data-settings="storage" aria-controls="settingsStorage"><span class="glyph archive" aria-hidden="true"></span>Хранилище</button>
+                <button type="button" data-settings="performance" aria-controls="settingsPerformance" data-admin-only hidden><span class="glyph download" aria-hidden="true"></span>Производительность</button>
+                <button type="button" data-settings="video" aria-controls="settingsVideo" data-admin-only hidden><span class="glyph play" aria-hidden="true"></span>Видео</button>
+                <button type="button" data-settings="updates" aria-controls="settingsUpdates" data-admin-only hidden><span class="glyph refresh" aria-hidden="true"></span>Обновления</button>
+              </div>
+              <div class="settings-group">
+                <h2>Управление</h2>
+                <button type="button" data-settings="users" aria-controls="settingsUsers" data-admin-only hidden><span class="glyph person" aria-hidden="true"></span>Пользователи</button>
+                <button type="button" data-settings="access" aria-controls="settingsAccess"><span class="glyph gear" aria-hidden="true"></span>Доступ</button>
+                <button type="button" data-settings="events" aria-controls="settingsEvents"><span class="glyph post" aria-hidden="true"></span>Журнал событий</button>
+              </div>
+            </nav>
+            <p id="settingsSearchEmpty" class="muted small" hidden>Ничего не найдено</p>
+          </div>
         </aside>
         <main class="content" id="mainContent">
         <section id="page-home" class="page active">
@@ -277,45 +309,13 @@
             </div>
           </div>
         </section>
-        <section id="page-settings" class="page"><div class="page-heading"><h1>Настройки</h1></div>
+        <section id="page-settings" class="page"><div class="page-heading"><h1>Настройки</h1><div class="settings-mobile-actions mobile-only"><button id="settingsBackMobile" type="button" class="btn subtle"><span class="glyph arrow-left" aria-hidden="true"></span>Назад</button><button type="button" class="btn subtle settings-index-toggle" id="settingsIndexToggle" aria-expanded="false" aria-controls="sidebar"><span id="settingsCurrentTitle">Обзор</span><span class="glyph menu" aria-hidden="true"></span></button></div></div>
           <div id="adminControlPanel">
             <div id="adminPolicyFeedback" class="inline-status" hidden>
               <p id="adminPolicyStatus" class="muted" role="status">Загрузка настроек…</p>
               <button id="adminRetryPolicy" type="button" class="btn subtle" hidden>Повторить</button>
             </div>
             <div id="adminSettingsLayout" class="settings-layout">
-              <aside class="settings-index">
-                <button type="button" class="btn subtle settings-index-toggle" id="settingsIndexToggle" aria-expanded="false" aria-controls="settingsMenu"><span id="settingsCurrentTitle">Обзор</span><span class="glyph menu" aria-hidden="true"></span></button>
-                <div class="settings-menu card" id="settingsMenu">
-                  <label class="input-icon settings-search"><span class="glyph search" aria-hidden="true"></span><input id="settingsSearch" type="search" aria-label="Поиск по настройкам" placeholder="Найти настройку" autocomplete="off"></label>
-                  <nav class="settings-nav" aria-label="Разделы настроек">
-                    <div class="settings-group">
-                      <button type="button" data-settings="overview" aria-controls="settingsOverview" aria-current="true"><span class="glyph home" aria-hidden="true"></span>Обзор</button>
-                    </div>
-                    <div class="settings-group">
-                      <h2>Личное</h2>
-                      <button type="button" data-settings="profile" aria-controls="settingsProfile"><span class="glyph person" aria-hidden="true"></span>Мой профиль</button>
-                      <button type="button" data-settings="boosty" aria-controls="settingsBoosty"><span class="glyph link" aria-hidden="true"></span>Аккаунт Boosty</button>
-                      <button type="button" data-settings="authors" aria-controls="settingsAuthors"><span class="glyph star" aria-hidden="true"></span>Авторы ленты</button>
-                      <button type="button" data-settings="automation" aria-controls="settingsAutomation"><span class="glyph clock" aria-hidden="true"></span>Автоматизация</button>
-                    </div>
-                    <div class="settings-group">
-                      <h2>Система</h2>
-                      <button type="button" data-settings="storage" aria-controls="settingsStorage"><span class="glyph archive" aria-hidden="true"></span>Хранилище</button>
-                      <button type="button" data-settings="performance" aria-controls="settingsPerformance" data-admin-only hidden><span class="glyph download" aria-hidden="true"></span>Производительность</button>
-                      <button type="button" data-settings="video" aria-controls="settingsVideo" data-admin-only hidden><span class="glyph play" aria-hidden="true"></span>Видео</button>
-                      <button type="button" data-settings="updates" aria-controls="settingsUpdates" data-admin-only hidden><span class="glyph refresh" aria-hidden="true"></span>Обновления</button>
-                    </div>
-                    <div class="settings-group">
-                      <h2>Управление</h2>
-                      <button type="button" data-settings="users" aria-controls="settingsUsers" data-admin-only hidden><span class="glyph person" aria-hidden="true"></span>Пользователи</button>
-                      <button type="button" data-settings="access" aria-controls="settingsAccess"><span class="glyph gear" aria-hidden="true"></span>Доступ</button>
-                      <button type="button" data-settings="events" aria-controls="settingsEvents"><span class="glyph post" aria-hidden="true"></span>Журнал событий</button>
-                    </div>
-                  </nav>
-                  <p id="settingsSearchEmpty" class="muted small" hidden>Ничего не найдено</p>
-                </div>
-              </aside>
               <div class="settings-content">
                 <section class="settings-section settings-overview" id="settingsOverview" data-settings-panel="overview" aria-labelledby="overviewTitle">
                   <h3 id="overviewTitle">Обзор</h3>

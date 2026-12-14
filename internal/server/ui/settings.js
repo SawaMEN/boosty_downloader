@@ -86,8 +86,7 @@ function refreshSettingsSection() {
 }
 
 function toggleSettingsIndex(open) {
-  $('settingsIndexToggle').setAttribute('aria-expanded', String(open));
-  $('settingsMenu').classList.toggle('expanded', open);
+  toggleSidebar(open, $('settingsIndexToggle'));
 }
 
 function showSettings(section, {focus = false, refresh = true} = {}) {
@@ -113,6 +112,8 @@ function openSettings(section) {
 }
 
 function settingsEvents() {
+  $('settingsBack').onclick = closeSettings;
+  $('settingsBackMobile').onclick = closeSettings;
   $('settingsIndexToggle').onclick = () => {
     const open = $('settingsIndexToggle').getAttribute('aria-expanded') !== 'true';
     toggleSettingsIndex(open);
