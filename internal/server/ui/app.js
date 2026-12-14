@@ -1042,16 +1042,13 @@ function events(){
  $('openBoostyEntry').onclick=()=>{
    resetBoostyEntry();
    $('boostyTransportWarning').hidden = location.protocol === 'https:';
-   $('boostyPublicBrowse').hidden = !permissionValue('browsePosts');
    openDialog('boostyEntryDialog');
  };
  $('closeBoostyEntry').onclick=()=>$('boostyEntryDialog').close();
  $('boostyEntryDialog').addEventListener('cancel', event=>{if(boostyConnectionBusy)event.preventDefault()});
  $('boostyEntryDialog').addEventListener('close', resetBoostyEntry);
- $('boostyPublicBrowse').onclick=()=>{if(!boostyConnectionBusy){$('boostyEntryDialog').close();nav('home');openFeedSourceSearch()}};
  $('pasteBoostyValue').onclick=pasteBoostyValue;
  $('copyBoostyAddress').onclick=copyBoostyAddress;
- $('copyBoostySupportRequest').onclick=copyBoostySupportRequest;
  $('showBoostyValue').onclick=()=>{
    const field=$('boostyLoginValue'), show=field.type==='password';
    field.type=show?'text':'password';
