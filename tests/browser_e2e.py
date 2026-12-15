@@ -1437,7 +1437,11 @@ class BrowserE2E(unittest.TestCase):
         expect(page.locator("#boostyLoginValue")).to_be_visible()
         expect(page.locator('#boostyEntryDialog a[href="https://boosty.to/"]')).to_be_visible()
         page.locator("#boostyNoKey summary").click()
-        expect(page.locator("#boostyNoKey")).to_contain_text("Уточните у поддержки Boosty")
+        self.assertEqual(page.locator("#boostyNoKey p").inner_text(), (
+            "Официальный способ выдачи ключей сторонним загрузчикам не подтверждён.\n"
+            "Обычный вход на сайте сам по себе ключ не выдаёт.\n"
+            "Уточните у поддержки Boosty, можно ли подключить стороннее приложение к вашему аккаунту."
+        ))
         expect(page.locator("#copyBoostyAddress")).to_have_count(0)
         expect(page.locator("#copyBoostySupportRequest")).to_have_count(0)
         expect(page.locator('#boostyEntryDialog a[href="https://boosty.to/knowledge-base/ru"]')).to_have_count(0)
