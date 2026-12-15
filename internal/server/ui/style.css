@@ -1061,13 +1061,12 @@ body:has(#loginScreen:not([hidden])) .night-sky > .moon { display: none; }
 .boosty-connect-step h3, .boosty-connect-step p { margin: 0; }
 .boosty-connect-step h3 { font-size: .95rem; font-weight: 600; }
 .boosty-connect-step > div > p:not(.error) { color: var(--muted); font-size: .85rem; }
-.boosty-connect-step > div > a, #copyBoostyAddress { justify-self: start; }
+.boosty-connect-step > div > a { justify-self: start; }
 .boosty-connect-step input { width: 100%; min-width: 0; }
 .boosty-key-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: stretch; gap: 8px; }
 .boosty-key-row .boosty-paste-button { min-width: 42px; padding-inline: 10px; justify-content: center; }
 #boostyNoKey > p { margin-block: 10px; }
 #boostyNoKey .btn { margin: 4px 4px 4px 0; white-space: normal; }
-#boostySupportCopyStatus { user-select: text; overflow-wrap: anywhere; }
 
 .batch-toolbar { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; margin-block: 14px; }
 .batch-toolbar label { min-width: 130px; }

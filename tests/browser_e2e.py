@@ -1437,8 +1437,14 @@ class BrowserE2E(unittest.TestCase):
         expect(page.locator("#boostyLoginValue")).to_be_visible()
         expect(page.locator('#boostyEntryDialog a[href="https://boosty.to/"]')).to_be_visible()
         page.locator("#boostyNoKey summary").click()
-        expect(page.locator("#boostyNoKey")).to_contain_text("Официальный способ выдачи ключей")
-        expect(page.locator("#copyBoostySupportRequest")).to_be_visible()
+        self.assertEqual(page.locator("#boostyNoKey p").inner_text(), (
+            "Официальный способ выдачи ключей сторонним загрузчикам не подтверждён.\n"
+            "Обычный вход на сайте сам по себе ключ не выдаёт.\n"
+            "Уточните у поддержки Boosty, можно ли подключить стороннее приложение к вашему аккаунту."
+        ))
+        expect(page.locator("#copyBoostyAddress")).to_have_count(0)
+        expect(page.locator("#copyBoostySupportRequest")).to_have_count(0)
+        expect(page.locator('#boostyEntryDialog a[href="https://boosty.to/knowledge-base/ru"]')).to_have_count(0)
         page.locator("#connectBoostyValue").click()
         expect(page.locator("#boostyFeedback")).to_contain_text("Вставьте готовый ключ")
         page.locator("#boostyLoginValue").fill(json.dumps({"accessToken": "fixture-key"}))
@@ -1463,6 +1469,8 @@ class BrowserE2E(unittest.TestCase):
         expect(page.locator("#boostyEntryDialog")).to_be_hidden()
         page.locator("#openBoostyEntry").click()
         expect(page.locator("#boostyLoginValue")).to_have_value("")
+        expect(page.locator("#boostyPublicBrowse")).to_have_count(0)
+        self.assertEqual(len(submitted), 2)
 
     def test_update_controls_follow_host_status(self):
         page = self.page

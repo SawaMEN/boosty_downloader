@@ -613,38 +613,32 @@
     <div class="boosty-connect-step">
       <span class="boosty-step-number" aria-hidden="true">1</span>
       <div>
-        <h3>Скопируйте скрипт для входа</h3>
-        <p>Его нужно будет вставить на сайте Boosty</p>
-        <button id="copyBoostyAddress" class="btn subtle" type="button"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path id="copyBoostyAddressIcon" d="M8 8h12v12H8zM16 8V4H4v12h4"></path></svg><span id="copyBoostyAddressLabel">Скопировать скрипт</span></button>
-        <p id="copyBoostyAddressStatus" class="muted small" role="status" hidden></p>
+        <h3>Подготовьте ключ доступа</h3>
+        <p>Если у вас уже есть ключ подключения, переходите к следующему шагу.</p>
+        <a class="btn subtle" href="https://boosty.to/" target="_blank" rel="noopener noreferrer">Открыть Boosty <span class="glyph external" aria-hidden="true"></span></a>
+        <details class="instruction" id="boostyNoKey">
+          <summary>Где получить ключ?</summary>
+          <p>
+            Официальный способ выдачи ключей сторонним загрузчикам не подтверждён.<br>
+            Обычный вход на сайте сам по себе ключ не выдаёт.<br>
+            Уточните у поддержки Boosty, можно ли подключить стороннее приложение к вашему аккаунту.
+          </p>
+        </details>
       </div>
     </div>
     <div class="boosty-connect-step">
       <span class="boosty-step-number" aria-hidden="true">2</span>
       <div>
-        <h3>Войдите на сайте Boosty и получите токен</h3>
-        <p>Откройте Boosty в браузере и войдите в свой аккаунт. Скопируйте полученный токен.</p>
-        <a class="btn subtle" href="https://boosty.to/" target="_blank" rel="noopener noreferrer">Открыть Boosty <span class="glyph external" aria-hidden="true"></span></a>
-        <details class="instruction" id="boostyNoKey">
-          <summary>Где получить токен?</summary>
-          <p>1) Откройте boosty.to в браузере и войдите в свой аккаунт. <br>2) Откройте инструменты разработника и вкладку Console (⌥⌘J в Chrome для Ctrl+Shift+J в Windows). <br>3) Вставьте скрипт и запустите его. Если браузер попросит разрешить вставку, струкций следуйте его инструкции. <br>4) Скопируйте полученный токен и вставьте его ниже.</p>
-          <p id="boostySupportCopyStatus" class="muted small" role="status"></p>
-        </details>
-      </div>
-    </div>
-    <div class="boosty-connect-step">
-      <span class="boosty-step-number" aria-hidden="true">3</span>
-      <div>
-        <h3>Войдите в аккаунт</h3>
-        <label for="boostyLoginValue">Токен доступа</label>
+        <h3>Подключите аккаунт</h3>
+        <label for="boostyLoginValue">Ключ доступа</label>
         <div class="boosty-key-row">
-          <input id="boostyLoginValue" type="password" autocomplete="off" spellcheck="false" maxlength="65536" placeholder="Вставьте токен целиком">
+          <input id="boostyLoginValue" type="password" autocomplete="off" spellcheck="false" maxlength="65536" placeholder="Вставьте ключ целиком">
           <button id="pasteBoostyValue" class="btn subtle boosty-paste-button" type="button" aria-label="Вставить" title="Вставить"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="3" width="8" height="4" rx="1"/><path d="M8 5H5v16h14V5h-3M9 12h6m-6 4h6"/></svg></button>
         </div>
         <div class="boosty-login-actions">
           <button id="showBoostyValue" class="btn subtle" type="button" aria-pressed="false">Показать</button>
         </div>
-        <p class="muted small">Используйте токен того аккаунта, с которого хотите скачать контент. Пароли, коды подтверждения и данные чужих аккаунтов не подходят.</p>
+        <p class="muted small">Подойдёт ключ доступа или ранее сохранённый ключ подключения вашего аккаунта.</p>
         <button id="connectBoostyValue" class="btn primary full" type="button">Войти</button>
         <p id="boostyFeedback" class="error" role="alert"></p>
         <p id="boostyLoginStatus" class="muted small" role="status" aria-live="polite"></p>
