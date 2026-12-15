@@ -799,7 +799,7 @@ async function pasteBoostyValue() {
 }
 async function connectBoostyValue() {
   if (!permissionValue('connectBoosty') || boostyConnectionBusy) return;
-  const ids = ['connectBoostyValue','pasteBoostyValue','showBoostyValue','closeBoostyEntry','boostyPublicBrowse','boostyLoginValue'];
+  const ids = ['connectBoostyValue','pasteBoostyValue','showBoostyValue','closeBoostyEntry','boostyLoginValue'];
   const controls = ids.map($);
   const error = $('boostyFeedback'), status = $('boostyLoginStatus');
   error.textContent = ''; status.textContent = '';
@@ -1019,7 +1019,6 @@ function events(){
  $('openBoostyEntry').onclick=()=>{
    resetBoostyEntry();
    $('boostyTransportWarning').hidden = location.protocol === 'https:';
-   $('boostyPublicBrowse').hidden = !permissionValue('browsePosts');
    openDialog('boostyEntryDialog');
  };
  $('closeBoostyEntry').onclick=()=>$('boostyEntryDialog').close();
@@ -1027,12 +1026,6 @@ function events(){
  $('boostyEntryDialog').addEventListener('close', resetBoostyEntry);
  $('pasteBoostyValue').onclick=pasteBoostyValue;
  $('copyBoostySupportRequest').onclick=copyBoostySupportRequest;
- $('boostyPublicBrowse').onclick=()=>{
-   if (!permissionValue('browsePosts') || boostyConnectionBusy) return;
-   $('boostyEntryDialog').close();
-   nav('home');
-   openFeedSourceSearch();
- };
  $('showBoostyValue').onclick=()=>{
    const field=$('boostyLoginValue'), show=field.type==='password';
    field.type=show?'text':'password';

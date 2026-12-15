@@ -1464,9 +1464,7 @@ class BrowserE2E(unittest.TestCase):
         expect(page.locator("#boostyEntryDialog")).to_be_hidden()
         page.locator("#openBoostyEntry").click()
         expect(page.locator("#boostyLoginValue")).to_have_value("")
-        page.locator("#boostyPublicBrowse").click()
-        expect(page.locator("#boostyEntryDialog")).to_be_hidden()
-        expect(page.locator("#homeFeedAuthorSearch")).to_be_focused()
+        expect(page.locator("#boostyPublicBrowse")).to_have_count(0)
         self.assertEqual(len(submitted), 2)
 
     def test_update_controls_follow_host_status(self):
