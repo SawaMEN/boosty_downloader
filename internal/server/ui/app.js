@@ -749,7 +749,6 @@ function resetBoostyEntry() {
   $('showBoostyValue').setAttribute('aria-pressed', 'false');
   $('boostyFeedback').textContent = '';
   $('boostyLoginStatus').textContent = '';
-  $('boostySupportCopyStatus').textContent = '';
   $('boostyNoKey').open = false;
 }
 // Interpret only a key explicitly supplied by the user. Never access
@@ -776,16 +775,6 @@ function suppliedBoostyKey(input) {
   const refreshToken = typeof data?.refreshToken === 'string' ? data.refreshToken.trim() : '';
   const deviceId = typeof data?.deviceId === 'string' ? data.deviceId.trim() : '';
   return {method:'verified', accessToken, refreshToken, deviceId};
-}
-async function copyBoostySupportRequest() {
-  const request = 'Здравствуйте! Можно ли выдать ограниченный ключ доступа или подключить стороннее приложение к моему аккаунту Boosty для работы с доступными мне публикациями? Подскажите официальный порядок подключения.';
-  const status = $('boostySupportCopyStatus');
-  try {
-    await navigator.clipboard.writeText(request);
-    status.textContent = 'Вопрос скопирован. Отправьте его поддержке Boosty.';
-  } catch {
-    status.textContent = request;
-  }
 }
 async function pasteBoostyValue() {
   const field = $('boostyLoginValue');
@@ -1025,7 +1014,6 @@ function events(){
  $('boostyEntryDialog').addEventListener('cancel', event=>{if(boostyConnectionBusy)event.preventDefault()});
  $('boostyEntryDialog').addEventListener('close', resetBoostyEntry);
  $('pasteBoostyValue').onclick=pasteBoostyValue;
- $('copyBoostySupportRequest').onclick=copyBoostySupportRequest;
  $('showBoostyValue').onclick=()=>{
    const field=$('boostyLoginValue'), show=field.type==='password';
    field.type=show?'text':'password';
