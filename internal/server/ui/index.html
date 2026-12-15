@@ -613,44 +613,38 @@
     <div class="boosty-connect-step">
       <span class="boosty-step-number" aria-hidden="true">1</span>
       <div>
-        <h3>Скопируйте скрипт для входа</h3>
-        <p>Его нужно будет вставить на сайте Boosty</p>
-        <button id="copyBoostyAddress" class="btn subtle" type="button"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path id="copyBoostyAddressIcon" d="M8 8h12v12H8zM16 8V4H4v12h4"></path></svg><span id="copyBoostyAddressLabel">Скопировать скрипт</span></button>
-        <p id="copyBoostyAddressStatus" class="muted small" role="status" hidden></p>
-      </div>
-    </div>
-    <div class="boosty-connect-step">
-      <span class="boosty-step-number" aria-hidden="true">2</span>
-      <div>
-        <h3>Войдите на сайте Boosty и получите токен</h3>
-        <p>Откройте Boosty в браузере и войдите в свой аккаунт. Скопируйте полученный токен.</p>
+        <h3>Подготовьте ключ доступа</h3>
+        <p>Если у вас уже есть ключ подключения, переходите к следующему шагу.</p>
         <a class="btn subtle" href="https://boosty.to/" target="_blank" rel="noopener noreferrer">Открыть Boosty <span class="glyph external" aria-hidden="true"></span></a>
         <details class="instruction" id="boostyNoKey">
-          <summary>Где получить токен?</summary>
-          <p>1) Откройте boosty.to в браузере и войдите в свой аккаунт. <br>2) Откройте инструменты разработника и вкладку Console (⌥⌘J в Chrome для Ctrl+Shift+J в Windows). <br>3) Вставьте скрипт и запустите его. Если браузер попросит разрешить вставку, струкций следуйте его инструкции. <br>4) Скопируйте полученный токен и вставьте его ниже.</p>
+          <summary>Где получить ключ?</summary>
+          <p>Уточните у поддержки Boosty, можно ли получить ключ для подключения стороннего приложения.</p>
+          <a class="btn subtle" href="https://boosty.to/knowledge-base/ru" target="_blank" rel="noopener noreferrer">Справка Boosty <span class="glyph external" aria-hidden="true"></span></a>
+          <button id="copyBoostySupportRequest" class="btn subtle" type="button">Скопировать вопрос для поддержки</button>
           <p id="boostySupportCopyStatus" class="muted small" role="status"></p>
         </details>
       </div>
     </div>
     <div class="boosty-connect-step">
-      <span class="boosty-step-number" aria-hidden="true">3</span>
+      <span class="boosty-step-number" aria-hidden="true">2</span>
       <div>
-        <h3>Войдите в аккаунт</h3>
-        <label for="boostyLoginValue">Токен доступа</label>
+        <h3>Подключите аккаунт</h3>
+        <label for="boostyLoginValue">Ключ доступа</label>
         <div class="boosty-key-row">
-          <input id="boostyLoginValue" type="password" autocomplete="off" spellcheck="false" maxlength="65536" placeholder="Вставьте токен целиком">
+          <input id="boostyLoginValue" type="password" autocomplete="off" spellcheck="false" maxlength="65536" placeholder="Вставьте ключ целиком">
           <button id="pasteBoostyValue" class="btn subtle boosty-paste-button" type="button" aria-label="Вставить" title="Вставить"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="3" width="8" height="4" rx="1"/><path d="M8 5H5v16h14V5h-3M9 12h6m-6 4h6"/></svg></button>
         </div>
         <div class="boosty-login-actions">
           <button id="showBoostyValue" class="btn subtle" type="button" aria-pressed="false">Показать</button>
         </div>
-        <p class="muted small">Используйте токен того аккаунта, с которого хотите скачать контент. Пароли, коды подтверждения и данные чужих аккаунтов не подходят.</p>
+        <p class="muted small">Подойдёт ключ доступа или ранее сохранённый ключ подключения вашего аккаунта.</p>
         <button id="connectBoostyValue" class="btn primary full" type="button">Войти</button>
         <p id="boostyFeedback" class="error" role="alert"></p>
         <p id="boostyLoginStatus" class="muted small" role="status" aria-live="polite"></p>
       </div>
     </div>
     <p id="boostyTransportWarning" class="error" hidden>Подключение открыто через HTTP. Передавайте ключ только по HTTPS или через защищённый локальный туннель.</p>
+    <button id="boostyPublicBrowse" class="btn subtle full" type="button" hidden>Продолжить без входа</button>
   </dialog>
   <dialog id="archiveDialog" class="modal card drawer" aria-labelledby="archiveDialogTitle"><div class="panel-head"><div><h2 id="archiveDialogTitle">Сохранить публикацию</h2></div><button id="closeArchive" class="icon-btn" aria-label="Закрыть"><span class="glyph close" aria-hidden="true"></span></button></div><p class="muted">Будет сохранён исходный текст и выбранные медиа. Общие параметры берутся из настроек.</p><label class="check compact"><input type="checkbox" id="archiveComments" checked> Комментарии и ответы</label><label class="check compact"><input type="checkbox" id="archiveFiles" checked> Прикреплённые файлы</label><label class="check compact"><input type="checkbox" id="archiveVideo" checked> Видео</label><label class="check compact"><input type="checkbox" id="archiveAudio" checked> Аудио</label><label class="check compact"><input type="checkbox" id="archiveSync"> Автоматически проверять обновления</label><details id="archiveMediaDetails"><summary>Выбор отдельных файлов</summary><p class="muted small">Снимите отметки с ненужных файлов. Новые медиа при синхронизации включаются автоматически. Файлы без однозначного ID управляются только общими параметрами.</p><div class="boosty-login-actions"><button id="archiveMediaAll" class="btn subtle" type="button">Выбрать всё</button><button id="archiveMediaNone" class="btn subtle" type="button">Снять выбор</button></div><div id="archiveMediaSelection"></div><p id="archiveMediaCount" class="muted small"></p></details><button id="confirmArchive" class="btn primary full">Добавить в очередь <span class="glyph arrow-right" aria-hidden="true"></span></button></dialog>
   <dialog id="revisionsDialog" class="modal card" aria-labelledby="revisionsDialogTitle"><div class="panel-head"><div><h2 id="revisionsDialogTitle">История версий</h2></div><button id="closeRevisions" class="icon-btn" type="button" aria-label="Закрыть"><span class="glyph close" aria-hidden="true"></span></button></div><p class="muted small">История доступна только владельцу. Медиафайлы повторно не копируются, используются жёсткие ссылки. Лимит истории задаётся в настройках сервера.</p><div id="revisionsList" class="participant-list"></div></dialog>

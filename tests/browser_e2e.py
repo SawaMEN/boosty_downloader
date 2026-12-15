@@ -1437,7 +1437,8 @@ class BrowserE2E(unittest.TestCase):
         expect(page.locator("#boostyLoginValue")).to_be_visible()
         expect(page.locator('#boostyEntryDialog a[href="https://boosty.to/"]')).to_be_visible()
         page.locator("#boostyNoKey summary").click()
-        expect(page.locator("#boostyNoKey")).to_contain_text("Официальный способ выдачи ключей")
+        expect(page.locator("#boostyNoKey")).to_contain_text("Уточните у поддержки Boosty")
+        expect(page.locator("#copyBoostyAddress")).to_have_count(0)
         expect(page.locator("#copyBoostySupportRequest")).to_be_visible()
         page.locator("#connectBoostyValue").click()
         expect(page.locator("#boostyFeedback")).to_contain_text("Вставьте готовый ключ")
@@ -1463,6 +1464,10 @@ class BrowserE2E(unittest.TestCase):
         expect(page.locator("#boostyEntryDialog")).to_be_hidden()
         page.locator("#openBoostyEntry").click()
         expect(page.locator("#boostyLoginValue")).to_have_value("")
+        page.locator("#boostyPublicBrowse").click()
+        expect(page.locator("#boostyEntryDialog")).to_be_hidden()
+        expect(page.locator("#homeFeedAuthorSearch")).to_be_focused()
+        self.assertEqual(len(submitted), 2)
 
     def test_update_controls_follow_host_status(self):
         page = self.page

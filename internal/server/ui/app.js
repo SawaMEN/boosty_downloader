@@ -743,10 +743,6 @@ async function loadFeed(reset = false, batchScan = false) {
 function showArchiveDialog() {if(!permissionValue('createArchives')){toast('Архивация отключена администратором',true);return}if(!state.post||!state.post.hasAccess){toast('Сначала откройте доступную публикацию',true);return}for(const key of optionNames){const source=$('option'+key),target=$('archive'+key);target.checked=source.checked}$('archiveDialogTitle').textContent='Сохранить «'+(state.post.title||'публикацию')+'»';renderArchiveMediaSelection();openDialog('archiveDialog')}
 async function submitArchive(){const url=state.post?.source;if(!url)return;const button=$('confirmArchive');button.disabled=true;try{const body={url,includeComments:$('archiveComments').checked,includeFiles:$('archiveFiles').checked,includeVideos:$('archiveVideo').checked,includeAudio:$('archiveAudio').checked,autoSync:$('archiveSync').checked,excludedMedia:[...$('archiveMediaSelection').querySelectorAll('input[data-media-key]')].filter(n=>!n.checked).map(n=>n.dataset.mediaKey)};const result=await api('/api/jobs',{method:'POST',body});$('archiveDialog').close();toast(['queued','running'].includes(result.state)?'Публикация в очереди загрузки':'Публикация уже в медиатеке. Настройки существующей копии не изменены.');openLibrary('');refreshJobs()}catch(e){toast(e.message,true)}finally{button.disabled=false}}
 function resetBoostyEntry() {
-  $('copyBoostyAddressLabel').textContent = 'Скопировать код';
-  $('copyBoostyAddressIcon').setAttribute('d', 'M8 8h12v12H8zM16 8V4H4v12h4');
-  $('copyBoostyAddressStatus').hidden = true;
-  $('copyBoostyAddressStatus').textContent = '';
   $('boostyLoginValue').value = '';
   $('boostyLoginValue').type = 'password';
   $('showBoostyValue').textContent = 'Показать';
@@ -781,25 +777,6 @@ function suppliedBoostyKey(input) {
   const deviceId = typeof data?.deviceId === 'string' ? data.deviceId.trim() : '';
   return {method:'verified', accessToken, refreshToken, deviceId};
 }
-async function copyBoostyAddress() {
-  const button = $('copyBoostyAddress');
-  const status = $('copyBoostyAddressStatus');
-  button.disabled = true;
-  status.hidden = true;
-  try {
-    await navigator.clipboard.writeText(`function getDecodedCookie(o){const e=document.cookie.split(";"),t={"%22":'"',"%3A":":","%2C":",","%7B":"{","%7D":"}"};for(let n of e){const[e,i]=n.trim().split("=");if(e===o&&i){let o=i;return Object.entries(t).forEach((([e,t])=>{o=o.replaceAll(e,t)})),o}}return null}if("boosty.to"===window.location.hostname){const o=getDecodedCookie("auth");if(o){const e=JSON.parse(o),t={authorization:e.accessToken,expires_in:e.expiresAt,full_cookie:\`\${document.cookie}\`};console.group("You token here"),console.log(\`\\nJust copy this text:\\n\\n        \${btoa(JSON.stringify(t))}\\n        \`),console.groupEnd(),console.log("Do not give this token to anyone")}else console.warn("Authorization data could not be found. Are you sure you are logged in?")}else console.warn("There is",window.location.hostname,", not boosty.to =)");`);
-    if (!$('boostyEntryDialog').open) return;
-    $('copyBoostyAddressLabel').textContent = 'Скопировано';
-    $('copyBoostyAddressIcon').setAttribute('d', 'm5 12 4 4L19 6');
-  } catch {
-    $('copyBoostyAddressLabel').textContent = 'Скопировать скрипт';
-    $('copyBoostyAddressIcon').setAttribute('d', 'M8 8h12v12H8zM16 8V4H4v12h4');
-    status.textContent = 'Не удалось скопировать скрипт. Повторите попытку.';
-    status.hidden = false;
-  } finally {
-    button.disabled = false;
-  }
-}
 async function copyBoostySupportRequest() {
   const request = 'Здравствуйте! Можно ли выдать ограниченный ключ доступа или подключить стороннее приложение к моему аккаунту Boosty для работы с доступными мне публикациями? Подскажите официальный порядок подключения.';
   const status = $('boostySupportCopyStatus');
@@ -822,7 +799,7 @@ async function pasteBoostyValue() {
 }
 async function connectBoostyValue() {
   if (!permissionValue('connectBoosty') || boostyConnectionBusy) return;
-  const ids = ['connectBoostyValue','pasteBoostyValue','showBoostyValue','closeBoostyEntry','boostyLoginValue'];
+  const ids = ['connectBoostyValue','pasteBoostyValue','showBoostyValue','closeBoostyEntry','boostyPublicBrowse','boostyLoginValue'];
   const controls = ids.map($);
   const error = $('boostyFeedback'), status = $('boostyLoginStatus');
   error.textContent = ''; status.textContent = '';
@@ -1042,13 +1019,20 @@ function events(){
  $('openBoostyEntry').onclick=()=>{
    resetBoostyEntry();
    $('boostyTransportWarning').hidden = location.protocol === 'https:';
+   $('boostyPublicBrowse').hidden = !permissionValue('browsePosts');
    openDialog('boostyEntryDialog');
  };
  $('closeBoostyEntry').onclick=()=>$('boostyEntryDialog').close();
  $('boostyEntryDialog').addEventListener('cancel', event=>{if(boostyConnectionBusy)event.preventDefault()});
  $('boostyEntryDialog').addEventListener('close', resetBoostyEntry);
  $('pasteBoostyValue').onclick=pasteBoostyValue;
- $('copyBoostyAddress').onclick=copyBoostyAddress;
+ $('copyBoostySupportRequest').onclick=copyBoostySupportRequest;
+ $('boostyPublicBrowse').onclick=()=>{
+   if (!permissionValue('browsePosts') || boostyConnectionBusy) return;
+   $('boostyEntryDialog').close();
+   nav('home');
+   openFeedSourceSearch();
+ };
  $('showBoostyValue').onclick=()=>{
    const field=$('boostyLoginValue'), show=field.type==='password';
    field.type=show?'text':'password';
